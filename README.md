@@ -1,25 +1,24 @@
 # SimHub
 
-**A free, open-source scenario management and run-time system for clinical
-simulation teams.**
+**A free, open-source scenario management system for clinical simulation
+teams.**
 
 Write your scenarios once in a structured, ASPiH-aligned format, organise them
-into course programmes, run them live with an on-screen patient monitor, and
-debrief with a built-in PEARLS guide — all from one web app that runs entirely
-on your own hardware.
+into course programmes, and plan each debrief with a built-in PEARLS structure —
+all from one web app that runs entirely on your own hardware.
 
 It is built for simulation centres, clinical skills departments and education
 teams who want the structure of a commercial simulation platform without the
 licence fees, per-seat pricing, or handing their scenario library to a
 third-party cloud.
 
-| Login gateway | Faculty dashboard |
+| Sign in | Programme dashboard |
 | --- | --- |
-| ![The SimHub sign-in screen](public/screenshots/01_login_screen.png) | ![A dashboard listing scenarios grouped into curriculum programmes](public/screenshots/02_dashboard.png) |
-| **Scenario details** | **Interactive run HUD** |
-| ![A scenario detail sheet showing learning outcomes, SBAR handover and phases](public/screenshots/03_details.png) | ![The facilitator HUD with a live ECG trace, target vitals, run timer and expected actions](public/screenshots/04_hud.png) |
-| **PEARLS debrief guide** | **High-contrast light mode** |
-| ![The debrief guide with PEARLS phases, pre-filled questions and a phase timer](public/screenshots/05_debrief.png) | ![The same dashboard in high-contrast light mode](public/screenshots/06_dashboard_light.png) |
+| ![The SimHub sign-in screen](public/screenshots/01_login_screen.png) | ![The dashboard showing programme cards with their scenarios and total run time](public/screenshots/02_dashboard.png) |
+| **Programme scenarios** | **Scenario details** |
+| ![A programme's scenario list](public/screenshots/03_programme.png) | ![A scenario document showing governance, overview and phases](public/screenshots/04_details.png) |
+| **User administration** | **Scenario editor** |
+| ![The user administration table with roles and programme access](public/screenshots/05_users.png) | ![The step-by-step scenario editor](public/screenshots/06_editor.png) |
 
 ## Why it exists
 
@@ -32,7 +31,7 @@ paying for a commercial platform — here is what SimHub offers:
 | **Your data** | Stays on your own machine or server | Vendor's cloud | Scattered, versioning by filename |
 | **Users and scenarios** | Unlimited | Often tiered | Unlimited |
 | **Structure and governance** | Enforced ASPiH-aligned template, version history, review dates | Varies | Manual, inconsistent |
-| **Run-time support** | Live vitals HUD, phase progression, timers, cue prompts | Usually yes | Printed sheets |
+| **Scenario detail** | Phase-by-phase vitals, cues, expected actions and PEARLS debrief plan in one document, exportable to PDF | Usually yes | Printed sheets |
 | **If the vendor disappears** | Nothing changes — you have the code and the data | Migration project | — |
 
 Because your entire scenario library lives in plain, human-readable JSON files
@@ -44,9 +43,9 @@ team considerably shorter.
 
 Honesty helps you evaluate. SimHub does not currently do manikin or hardware
 control, audiovisual capture or video-assisted debriefing, learner-facing
-accounts or assessment scoring, or LMS integration. It manages, runs and
-debriefs your *scenarios* — it does not replace your AV system or your manikin
-software.
+accounts or assessment scoring, or LMS integration. SimHub also has no live run
+screen: it prepares and documents your *scenarios* and their debriefs — it does
+not replace your AV system or your manikin software.
 
 ## What it does
 
@@ -57,19 +56,15 @@ clinical background, SBAR handovers, faculty and simulated-participant roles
 with scripts, equipment and medication checklists, environment setup, and
 multi-phase clinical progression with target vitals.
 
-**Organise** — Group scenarios into curriculum programmes (for example *Year 5
-Undergraduate Medicine*, *FY1 Induction*), search the whole library instantly,
-and track review-due dates so nothing quietly goes out of date.
+**Organise** — The dashboard opens on your curriculum programmes (for example
+*Year 5 Undergraduate Medicine*, *FY1 Induction*); open one to see its
+scenarios, or browse the full library. Search across programmes and scenarios
+instantly, and track review-due dates so nothing quietly goes out of date.
 
-**Run** — A real-time facilitator HUD with a simulated bedside monitor (live ECG
-trace paced by the scripted heart rate), phase-by-phase progression that updates
-target vitals at a click, a run timer, expected-action checklists, rescue-cue
-prompts, and confederate scripts to hand.
-
-**Debrief** — A built-in guide based on the
-[PEARLS](https://debrief2learn.org/pearls-debriefing-tool/) framework,
-pre-filled with the questions and analysis points you wrote into the scenario,
-with its own timer for each debrief phase.
+**Debrief** — Each scenario carries a debrief plan based on the
+[PEARLS](https://debrief2learn.org/pearls-debriefing-tool/) framework:
+reactions, description, analysis points with matched strategies, and take-home
+messages.
 
 **Govern** — Role-based access (Admin / programme-scoped Editor / Read-Only),
 full user administration with bulk operations, forced password rotation for
@@ -181,7 +176,7 @@ can never quietly linger.
 | :--- | :--- |
 | **Admin** | Everything: scenarios, programmes, users, backups, recycle bin. |
 | **Editor** | Create and edit scenarios, but **only within programmes an Admin has allocated to them**. Read-only everywhere else. Ideal for course leads who own their own content. |
-| **Read-Only** | Browse the library, view scenario detail sheets, run the HUD and debrief guide. Cannot change anything. |
+| **Read-Only** | Browse programmes and scenarios, view scenario detail sheets and export them to PDF. Cannot change anything. |
 
 ## Configuration
 
@@ -227,9 +222,11 @@ simhub/
 │   ├── users.json             # Faculty accounts (hashed credentials)
 │   └── sessions.json          # Persisted sign-in sessions
 ├── public/                    # Frontend static files
-│   ├── css/style.css          # Themes and styles
+│   ├── css/tokens.css         # Design tokens (colour, type, space) — see design.md
+│   ├── css/style.css          # Component and layout styles
 │   ├── js/                    # SPA logic (api / components / app)
 │   └── index.html             # Application shell
+├── design.md                  # Design system: tokens, type, components, a11y rules
 ├── Dockerfile                 # Production container image
 ├── compose.yaml               # Departmental deployment recipe (pull-based)
 ├── scenario_template.md       # ASPiH scenario blueprint (reference)

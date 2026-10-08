@@ -1,130 +1,122 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SimHub - Clinical Simulation Scenario Storage & Controller</title>
-  <link rel="stylesheet" href="css/style.css">
+  <meta name="color-scheme" content="light">
+  <title>SimHub — Clinical Simulation Scenarios</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=swap">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
         integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw=="
         crossorigin="anonymous" referrerpolicy="no-referrer">
+  <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 
-  <!-- 1. LOGIN OVERLAY SCREEN -->
+  <!-- 1. SIGN-IN -->
   <div id="login-screen" class="login-overlay">
-    <div class="glass-panel login-card">
-      <div class="login-logo">
-        <div class="logo-icon"><i class="fa-solid fa-heart-pulse"></i></div>
-        <div class="logo-text">SimHub</div>
-        <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: -8px;">Faculty Scenario & Program Storage</p>
+    <div class="panel login-card">
+      <div class="login-brand">
+        <span class="brand-mark" aria-hidden="true"><i class="fa-solid fa-heart-pulse"></i></span>
+        <span class="logo-text">SimHub</span>
       </div>
-      
+      <h1 class="login-heading">Sign in</h1>
+      <p class="login-sub">Scenario library and programme management for simulation faculty.</p>
+
       <form id="login-form">
         <div class="form-group">
-          <label for="login-email">Faculty Email</label>
-          <input type="text" id="login-email" required placeholder="e.g. admin@simhub.local">
+          <label for="login-email">Email</label>
+          <input type="email" id="login-email" required autocomplete="username" placeholder="name@example.org">
         </div>
         <div class="form-group">
-          <label for="login-password">Access Password</label>
-          <input type="password" id="login-password" required placeholder="Enter password">
+          <label for="login-password">Password</label>
+          <input type="password" id="login-password" required autocomplete="current-password">
         </div>
-        <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 10px;">
-          <i class="fa-solid fa-right-to-bracket"></i> Authenticate
-        </button>
+        <button type="submit" class="btn btn-primary btn-lg btn-block">Sign in</button>
       </form>
-
+      <p class="login-foot">Accounts are created by your SimHub administrator.</p>
     </div>
   </div>
 
-  <!-- 2. MAIN APPLICATION SHELL -->
+  <!-- 2. APPLICATION SHELL -->
   <div id="app-shell" class="app-container" style="display: none;">
-    <header>
+    <header class="app-header">
       <div class="logo-section">
-        <div class="logo-icon"><i class="fa-solid fa-heart-pulse"></i></div>
-        <span class="logo-text" style="font-weight: 700;">SimHub</span>
+        <span class="brand-mark" aria-hidden="true"><i class="fa-solid fa-heart-pulse"></i></span>
+        <span class="logo-text">SimHub</span>
       </div>
 
-      <nav class="nav-links">
-        <button class="nav-button active" onclick="app.navigate('dashboard')">
-          <i class="fa-solid fa-chart-line"></i> Dashboard
-        </button>
-        <button class="nav-button" onclick="app.navigate('programmes')">
-          <i class="fa-solid fa-graduation-cap"></i> Programmes
+      <nav class="nav-links" aria-label="Main">
+        <button class="nav-button active" id="nav-btn-home" onclick="app.navigate('dashboard')">
+          <i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> Programmes
         </button>
         <button class="nav-button admin-only" id="nav-btn-new-scenario" onclick="app.navigate('scenario-form-new')" style="display: none;">
-          <i class="fa-solid fa-square-plus"></i> New Scenario
+          <i class="fa-solid fa-plus" aria-hidden="true"></i> New scenario
         </button>
         <button class="nav-button admin-only" id="nav-btn-admin-users" onclick="app.navigate('admin-users')" style="display: none;">
-          <i class="fa-solid fa-users-gear"></i> Users
+          <i class="fa-solid fa-users" aria-hidden="true"></i> Users
         </button>
       </nav>
 
       <div class="user-profile">
-        <button class="theme-toggle-btn" id="theme-toggle" onclick="app.toggleTheme()">
-          <i class="fa-solid fa-sun" id="theme-icon-sun" style="display:none;"></i>
-          <i class="fa-solid fa-moon" id="theme-icon-moon"></i>
-        </button>
         <div class="user-menu" id="user-menu">
-          <button class="glass-card user-chip-btn" id="user-chip" onclick="app.toggleUserMenu(event)" aria-haspopup="true" aria-expanded="false">
-            <span id="user-display-name" style="font-size: 0.9rem; font-weight: 500;">Clinical Faculty</span>
+          <button class="user-chip-btn" id="user-chip" onclick="app.toggleUserMenu(event)" aria-haspopup="menu" aria-expanded="false" aria-controls="user-dropdown">
+            <span class="user-avatar" id="user-avatar" aria-hidden="true">?</span>
+            <span class="user-chip-name" id="user-display-name">Clinical Faculty</span>
             <span id="user-display-badge" class="badge badge-readonly">Read-Only</span>
-            <i class="fa-solid fa-chevron-down user-chip-caret"></i>
+            <i class="fa-solid fa-chevron-down user-chip-caret" aria-hidden="true"></i>
           </button>
-          <div class="user-dropdown" id="user-dropdown" style="display: none;">
-            <button class="user-dropdown-item" onclick="app.openChangePassword()">
-              <i class="fa-solid fa-key"></i> Change Password
+          <div class="user-dropdown" id="user-dropdown" role="menu" style="display: none;">
+            <div class="user-dropdown-meta">
+              <span class="user-dropdown-name" id="user-dropdown-name">Clinical Faculty</span>
+              <span class="text-xs muted" id="user-dropdown-email"></span>
+            </div>
+            <button class="user-dropdown-item" role="menuitem" onclick="app.openChangePassword()">
+              <i class="fa-solid fa-key" aria-hidden="true"></i> Change password
+            </button>
+            <button class="user-dropdown-item" role="menuitem" onclick="app.logout()">
+              <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i> Sign out
             </button>
           </div>
         </div>
-        <button class="btn btn-secondary" onclick="app.logout()" style="padding: 8px 12px;">
-          <i class="fa-solid fa-right-from-bracket"></i>
-        </button>
       </div>
     </header>
 
     <main>
-      <!-- ============================================== -->
-      <!-- VIEW: DASHBOARD & LIBRARY                      -->
-      <!-- ============================================== -->
+      <!-- VIEW: DASHBOARD (programmes) -->
       <section id="view-dashboard" class="view-section active">
         <div class="dashboard-grid">
-          <div class="sidebar-panel">
-            <div class="glass-panel" style="padding: 16px;">
-              <h3 style="font-size: 1rem; margin-bottom: 12px; color: var(--accent-blue);">
-                <i class="fa-solid fa-folder-open"></i> Curricular Programmes
-              </h3>
-              <ul class="programme-list-nav" id="sidebar-programme-list">
-                <!-- Dynamically populated -->
-              </ul>
+          <aside class="sidebar-panel admin-only" id="dashboard-sidebar" aria-label="Library tools" style="display: none;">
+            <div class="sidebar-section">
+              <h2 class="overline">Manage</h2>
+              <div class="sidebar-actions">
+                <button class="btn btn-primary btn-block" onclick="app.navigate('scenario-form-new')">
+                  <i class="fa-solid fa-plus" aria-hidden="true"></i> New scenario
+                </button>
+                <button class="sidebar-link" onclick="components.openProgrammeModal()">
+                  <i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New programme
+                </button>
+                <button class="sidebar-link" onclick="app.navigate('recycle-bin')">
+                  <i class="fa-solid fa-trash-can" aria-hidden="true"></i> Recycle bin
+                </button>
+              </div>
             </div>
-            
-            <div class="glass-panel admin-only" id="sidebar-admin-panel" style="padding: 16px; display: none;">
-              <h3 style="font-size: 1rem; margin-bottom: 12px; color: var(--accent-emerald);">
-                <i class="fa-solid fa-screwdriver-wrench"></i> Quick Actions
-              </h3>
-              <button class="btn btn-emerald" style="width: 100%; margin-bottom: 8px;" onclick="app.navigate('scenario-form-new')">
-                <i class="fa-solid fa-plus"></i> Create Scenario
-              </button>
-              <button class="btn btn-secondary" style="width: 100%;" onclick="components.openProgrammeModal()">
-                <i class="fa-solid fa-folder-plus"></i> Create Programme
-              </button>
-              <button class="btn btn-secondary" style="width: 100%; margin-top: 8px;" onclick="app.navigate('recycle-bin')">
-                <i class="fa-solid fa-trash-can"></i> Recycle Bin
-              </button>
 
-              <h3 style="font-size: 1rem; margin-top: 20px; margin-bottom: 12px; color: var(--accent-blue);">
-                <i class="fa-solid fa-database"></i> Backup & Restore
-              </h3>
-              <button class="btn btn-secondary" style="width: 100%; margin-bottom: 8px;" onclick="components.exportBackup()">
-                <i class="fa-solid fa-download"></i> Export Backups
-              </button>
-              <button class="btn btn-secondary" style="width: 100%;" onclick="components.triggerImportBackup()">
-                <i class="fa-solid fa-upload"></i> Import Backups
-              </button>
-              <input type="file" id="backup-file-input" accept=".json" style="display:none;" onchange="components.handleImportBackup(event)">
+            <div class="sidebar-section">
+              <h2 class="overline">Backup</h2>
+              <div class="sidebar-actions">
+                <button class="sidebar-link" onclick="components.exportBackup()">
+                  <i class="fa-solid fa-download" aria-hidden="true"></i> Export library
+                </button>
+                <button class="sidebar-link" onclick="components.triggerImportBackup()">
+                  <i class="fa-solid fa-upload" aria-hidden="true"></i> Import backup
+                </button>
+                <input type="file" id="backup-file-input" accept=".json" class="sr-only" tabindex="-1" aria-hidden="true" onchange="components.handleImportBackup(event)">
+              </div>
             </div>
-          </div>
+          </aside>
 
           <div class="main-catalog-panel">
             <div class="stats-strip" id="dashboard-stats">
@@ -133,97 +125,125 @@
 
             <div class="scenario-catalog-header">
               <div>
-                <h2 id="catalog-title" style="font-size: 1.5rem; font-weight: 600;">Scenario Library</h2>
-                <p id="catalog-description" style="color: var(--text-secondary); font-size: 0.9rem;">Browse all registered clinical simulation scenarios.</p>
+                <h1 class="page-title">Programmes</h1>
+                <p class="page-desc">Choose a programme to see its scenarios.</p>
               </div>
-              <div>
+              <div class="catalog-tools">
                 <div class="search-box">
-                  <i class="fa-solid fa-magnifying-glass search-icon"></i>
-                  <input type="text" id="scenario-search" placeholder="Search title, code, keyword..." oninput="components.filterScenarios()">
-                  <span class="search-kbd">/</span>
+                  <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
+                  <label for="programme-search" class="sr-only">Search programmes and scenarios</label>
+                  <input type="search" id="programme-search" placeholder="Search programmes or scenarios" oninput="components.renderProgrammeCards()">
+                  <kbd class="search-kbd" aria-hidden="true">/</kbd>
                 </div>
-                <div class="results-count" id="scenario-results-count" style="text-align: right;"></div>
+                <div class="results-count" id="programme-results-count" aria-live="polite"></div>
               </div>
             </div>
 
-            <div class="scenarios-grid" id="scenarios-list">
-              <!-- Dynamically populated scenario cards -->
+            <div class="scenarios-grid" id="programmes-grid">
+              <!-- Dynamically populated programme cards -->
             </div>
           </div>
         </div>
       </section>
 
-      <!-- ============================================== -->
-      <!-- VIEW: USER ADMINISTRATION                     -->
-      <!-- ============================================== -->
-      <section id="view-admin-users" class="view-section admin-only" style="display: none;">
-        <div class="flex-between m-b-20" style="margin-bottom: 20px;">
+      <!-- VIEW: ONE PROGRAMME'S SCENARIOS -->
+      <section id="view-programme" class="view-section">
+        <div class="page-header divided">
+          <button class="btn btn-ghost" onclick="app.navigate('dashboard')">
+            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Programmes
+          </button>
+          <button class="btn btn-secondary" id="btn-edit-programme" style="display: none;">
+            <i class="fa-solid fa-pen" aria-hidden="true"></i> Edit programme
+          </button>
+        </div>
+
+        <div class="scenario-catalog-header">
           <div>
-            <h2 style="font-size: 1.6rem; font-weight: 600; margin-bottom: 4px;">User Administration</h2>
-            <p style="color: var(--text-secondary); font-size: 0.9rem;">Manage clinical faculty access accounts, credentials, and system permissions.</p>
+            <h1 id="catalog-title" class="page-title">All scenarios</h1>
+            <p id="catalog-description" class="page-desc"></p>
           </div>
-          <div style="display: flex; gap: 10px;">
+          <div class="catalog-tools">
+            <div class="search-box">
+              <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
+              <label for="scenario-search" class="sr-only">Search scenarios</label>
+              <input type="search" id="scenario-search" placeholder="Search title, code or keyword" oninput="components.filterScenarios()">
+              <kbd class="search-kbd" aria-hidden="true">/</kbd>
+            </div>
+            <div class="results-count" id="scenario-results-count" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <div class="scenarios-grid" id="scenarios-list">
+          <!-- Dynamically populated scenario cards -->
+        </div>
+      </section>
+
+      <!-- VIEW: USER ADMINISTRATION -->
+      <section id="view-admin-users" class="view-section admin-only" style="display: none;">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">Users</h1>
+            <p class="page-desc">Faculty accounts, roles and programme access.</p>
+          </div>
+          <div class="page-actions">
             <button class="btn btn-secondary" onclick="components.exportUsersCsv()">
-              <i class="fa-solid fa-download"></i> Export CSV
+              <i class="fa-solid fa-download" aria-hidden="true"></i> Export CSV
             </button>
             <button class="btn btn-secondary" onclick="components.openBulkAddModal()">
-              <i class="fa-solid fa-user-group"></i> Bulk Add
+              <i class="fa-solid fa-user-group" aria-hidden="true"></i> Bulk add
             </button>
-            <button class="btn btn-emerald" onclick="components.openUserModal()">
-              <i class="fa-solid fa-user-plus"></i> Add User
+            <button class="btn btn-primary" onclick="components.openUserModal()">
+              <i class="fa-solid fa-user-plus" aria-hidden="true"></i> Add user
             </button>
           </div>
         </div>
 
-        <div class="glass-panel" style="padding: 0; overflow: hidden;">
+        <div class="panel table-panel">
           <div class="users-toolbar">
-            <div class="search-box" style="width: 280px;">
-              <i class="fa-solid fa-magnifying-glass search-icon"></i>
-              <input type="text" id="user-search" placeholder="Search name or email..." oninput="components.filterUsers()">
+            <div class="search-box">
+              <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
+              <label for="user-search" class="sr-only">Search users</label>
+              <input type="search" id="user-search" placeholder="Search name or email" oninput="components.filterUsers()">
             </div>
+            <label for="user-role-filter" class="sr-only">Filter by role</label>
             <select id="user-role-filter" class="toolbar-select" onchange="components.filterUsers()">
               <option value="all">All roles</option>
               <option value="Admin">Admin</option>
               <option value="Editor">Editor</option>
               <option value="Read-Only">Read-Only</option>
             </select>
-            <span class="results-count" id="user-results-count" style="margin-left: auto; margin-top: 0;"></span>
+            <span class="results-count" id="user-results-count" aria-live="polite"></span>
           </div>
 
           <div id="user-bulk-bar" class="bulk-bar" style="display: none;">
-            <span id="bulk-selected-count" style="font-weight: 600; font-size: 0.85rem;">0 selected</span>
-            <div style="display: flex; gap: 8px; align-items: center;">
+            <span id="bulk-selected-count" class="bulk-bar-count">0 selected</span>
+            <div class="bulk-bar-actions">
+              <label for="bulk-role-select" class="sr-only">Role to apply</label>
               <select id="bulk-role-select" class="toolbar-select">
                 <option value="Read-Only">Read-Only</option>
                 <option value="Editor">Editor</option>
                 <option value="Admin">Admin</option>
               </select>
-              <button class="btn btn-secondary" onclick="components.bulkSetRole()" style="padding: 7px 14px; font-size: 0.85rem;">
-                <i class="fa-solid fa-shield-halved"></i> Apply Role
-              </button>
-              <button class="btn btn-secondary" onclick="components.bulkSetDisabled(true)" style="padding: 7px 14px; font-size: 0.85rem;">
-                <i class="fa-solid fa-user-slash"></i> Disable
-              </button>
-              <button class="btn btn-secondary" onclick="components.bulkSetDisabled(false)" style="padding: 7px 14px; font-size: 0.85rem;">
-                <i class="fa-solid fa-user-check"></i> Enable
-              </button>
-              <button class="btn btn-danger" onclick="components.bulkDeleteUsers()" style="padding: 7px 14px; font-size: 0.85rem;">
-                <i class="fa-solid fa-trash"></i> Delete Selected
+              <button class="btn btn-secondary btn-sm" onclick="components.bulkSetRole()">Apply role</button>
+              <button class="btn btn-secondary btn-sm" onclick="components.bulkSetDisabled(true)">Disable</button>
+              <button class="btn btn-secondary btn-sm" onclick="components.bulkSetDisabled(false)">Enable</button>
+              <button class="btn btn-danger btn-sm" onclick="components.bulkDeleteUsers()">
+                <i class="fa-solid fa-trash" aria-hidden="true"></i> Delete
               </button>
             </div>
           </div>
 
-          <div style="overflow-x: auto;">
+          <div class="table-wrap">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th style="width: 40px;"><input type="checkbox" id="user-select-all" title="Select all visible"></th>
+                  <th class="col-check"><input type="checkbox" id="user-select-all" aria-label="Select all visible users"></th>
                   <th>Name</th>
                   <th>Email</th>
-                  <th style="width: 130px;">Role</th>
-                  <th style="width: 120px;">Created</th>
-                  <th style="width: 140px;">Last Login</th>
-                  <th style="width: 110px; text-align: right;">Actions</th>
+                  <th>Role</th>
+                  <th>Created</th>
+                  <th>Last sign-in</th>
+                  <th class="col-actions"><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody id="admin-users-tbody">
@@ -234,17 +254,15 @@
         </div>
       </section>
 
-      <!-- ============================================== -->
-      <!-- VIEW: RECYCLE BIN                             -->
-      <!-- ============================================== -->
+      <!-- VIEW: RECYCLE BIN -->
       <section id="view-recycle-bin" class="view-section admin-only" style="display: none;">
-        <div class="flex-between m-b-20" style="margin-bottom: 20px;">
+        <div class="page-header">
           <div>
-            <h2 style="font-size: 1.6rem; font-weight: 600; margin-bottom: 4px;">Scenario Recycle Bin</h2>
-            <p style="color: var(--text-secondary); font-size: 0.9rem;">Recover previously deleted clinical simulation scenarios or permanently erase them from disk.</p>
+            <h1 class="page-title">Recycle bin</h1>
+            <p class="page-desc">Restore deleted scenarios, or erase them permanently.</p>
           </div>
           <button class="btn btn-secondary" onclick="app.navigate('dashboard')">
-            <i class="fa-solid fa-arrow-left"></i> Back to Dashboard
+            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back to programmes
           </button>
         </div>
 
@@ -253,93 +271,61 @@
         </div>
       </section>
 
-      <!-- ============================================== -->
-      <!-- VIEW: PROGRAMMES MANAGEMENT                   -->
-      <!-- ============================================== -->
-      <section id="view-programmes" class="view-section">
-        <div class="flex-between m-b-20">
-          <div>
-            <h2 style="font-size: 1.6rem; font-weight: 600; margin-bottom: 4px;">Simulation Programmes</h2>
-            <p style="color: var(--text-secondary); font-size: 0.9rem;">Group scenarios into educational tracks and curriculums.</p>
-          </div>
-          <button class="btn btn-primary admin-only" id="btn-create-prog" onclick="components.openProgrammeModal()" style="display: none;">
-            <i class="fa-solid fa-folder-plus"></i> New Programme
-          </button>
-        </div>
-
-        <div class="scenarios-grid" id="programmes-grid">
-          <!-- Dynamically populated programmes -->
-        </div>
-      </section>
-
-      <!-- ============================================== -->
-      <!-- VIEW: SCENARIO DETAILS VIEWER                 -->
-      <!-- ============================================== -->
+      <!-- VIEW: SCENARIO DETAIL -->
       <section id="view-scenario-detail" class="view-section">
-        <!-- Back and controls header -->
-        <div class="flex-between m-b-20" style="border-bottom: 1px solid var(--glass-border); padding-bottom: 16px;">
-          <button class="btn btn-secondary" onclick="app.navigate('dashboard')">
-            <i class="fa-solid fa-arrow-left"></i> Back to Library
+        <div class="page-header divided">
+          <button class="btn btn-ghost" id="btn-detail-back" onclick="components.backFromDetail()">
+            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> <span id="btn-detail-back-label">Programmes</span>
           </button>
-          <div style="display: flex; gap: 10px;">
-            <button class="btn btn-secondary" id="btn-export-pdf" style="padding: 10px 20px;">
-              <i class="fa-solid fa-file-pdf"></i> Export PDF
-            </button>
-            <button class="btn btn-primary" id="btn-run-scenario-hud" style="padding: 10px 24px;">
-              <i class="fa-solid fa-play"></i> Run Simulator HUD
-            </button>
+          <div class="page-actions">
             <!-- Visibility is owned per-scenario by viewScenarioDetail (Admins
                  always; Editors only for scenarios in their programmes), not the
                  blanket admin-only sweep, so they aren't class="admin-only". -->
-            <button class="btn btn-emerald" id="btn-edit-scenario" style="display: none;">
-              <i class="fa-solid fa-pen-to-square"></i> Edit Scenario
-            </button>
             <button class="btn btn-danger" id="btn-delete-scenario" style="display: none;">
-              <i class="fa-solid fa-trash"></i> Delete
+              <i class="fa-solid fa-trash" aria-hidden="true"></i> Delete
+            </button>
+            <button class="btn btn-secondary" id="btn-edit-scenario" style="display: none;">
+              <i class="fa-solid fa-pen" aria-hidden="true"></i> Edit
+            </button>
+            <button class="btn btn-secondary" id="btn-export-pdf">
+              <i class="fa-solid fa-file-pdf" aria-hidden="true"></i> Export PDF
             </button>
           </div>
         </div>
 
-        <!-- Rendered Scenario Detail Sheet -->
         <div id="scenario-detail-content">
           <!-- Dynamically populated detailed report sheet -->
         </div>
       </section>
 
-      <!-- ============================================== -->
-      <!-- VIEW: SCENARIO EDITOR FORM (WIZARD)           -->
-      <!-- ============================================== -->
+      <!-- VIEW: SCENARIO EDITOR -->
       <section id="view-scenario-form" class="view-section">
-        <div class="flex-between m-b-20" style="border-bottom: 1px solid var(--glass-border); padding-bottom: 16px;">
+        <div class="page-header">
           <div>
-            <h2 id="editor-title" style="font-size: 1.6rem; font-weight: 600;">Scenario Creator</h2>
-            <p style="color: var(--text-secondary); font-size: 0.9rem;">Map simulation metadata, patient records, and progressions to the master template.</p>
+            <h1 id="editor-title" class="page-title">New scenario</h1>
+            <p class="page-desc">Governance, patient record and progression, mapped to the master template.</p>
           </div>
-          <div style="display: flex; gap: 10px;">
-            <button class="btn btn-secondary" onclick="components.cancelForm()">
-              <i class="fa-solid fa-xmark"></i> Cancel
-            </button>
-            <button class="btn btn-emerald" onclick="components.saveScenario()">
-              <i class="fa-solid fa-floppy-disk"></i> Save Scenario
+          <div class="page-actions">
+            <button class="btn btn-secondary" onclick="components.cancelForm()">Cancel</button>
+            <button class="btn btn-primary" id="btn-save-scenario" onclick="components.saveScenario()">
+              <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save scenario
             </button>
           </div>
         </div>
 
-        <div class="glass-panel">
-          <div class="editor-tabs" id="editor-tabs-container">
-            <button class="editor-tab active" onclick="components.switchEditorTab('tab-general')" title="General & Governance"><span class="step-num">1</span> <span class="step-label">General & Governance</span></button>
-            <button class="editor-tab" onclick="components.switchEditorTab('tab-outcomes')" title="Learning Outcomes"><span class="step-num">2</span> <span class="step-label">Learning Outcomes</span></button>
-            <button class="editor-tab" onclick="components.switchEditorTab('tab-patient')" title="Patient Info & SBAR"><span class="step-num">3</span> <span class="step-label">Patient Info & SBAR</span></button>
-            <button class="editor-tab" onclick="components.switchEditorTab('tab-setup')" title="Faculty & Setup"><span class="step-num">4</span> <span class="step-label">Faculty & Setup</span></button>
-            <button class="editor-tab" onclick="components.switchEditorTab('tab-progression')" title="Scenario Progression"><span class="step-num">5</span> <span class="step-label">Scenario Progression</span></button>
-            <button class="editor-tab" onclick="components.switchEditorTab('tab-debrief')" title="Prebrief & Debrief"><span class="step-num">6</span> <span class="step-label">Prebrief & Debrief</span></button>
-            <button class="editor-tab" onclick="components.switchEditorTab('tab-aspih')" title="ASPiH & References"><span class="step-num">7</span> <span class="step-label">ASPiH & References</span></button>
+        <div class="panel editor-shell">
+          <div class="editor-tabs" id="editor-tabs-container" role="tablist" aria-label="Scenario sections">
+            <button class="editor-tab active" role="tab" onclick="components.switchEditorTab('tab-general')" title="General & governance"><span class="step-num">1</span> <span class="step-label">General & governance</span></button>
+            <button class="editor-tab" role="tab" onclick="components.switchEditorTab('tab-outcomes')" title="Learning outcomes"><span class="step-num">2</span> <span class="step-label">Learning outcomes</span></button>
+            <button class="editor-tab" role="tab" onclick="components.switchEditorTab('tab-patient')" title="Patient & SBAR"><span class="step-num">3</span> <span class="step-label">Patient & SBAR</span></button>
+            <button class="editor-tab" role="tab" onclick="components.switchEditorTab('tab-setup')" title="Faculty & setup"><span class="step-num">4</span> <span class="step-label">Faculty & setup</span></button>
+            <button class="editor-tab" role="tab" onclick="components.switchEditorTab('tab-progression')" title="Progression"><span class="step-num">5</span> <span class="step-label">Progression</span></button>
+            <button class="editor-tab" role="tab" onclick="components.switchEditorTab('tab-debrief')" title="Prebrief & debrief"><span class="step-num">6</span> <span class="step-label">Prebrief & debrief</span></button>
+            <button class="editor-tab" role="tab" onclick="components.switchEditorTab('tab-aspih')" title="ASPiH & references"><span class="step-num">7</span> <span class="step-label">ASPiH & references</span></button>
           </div>
 
-          <form id="scenario-form" onsubmit="event.preventDefault();">
+          <form id="scenario-form" class="editor-body" onsubmit="event.preventDefault();">
             <input type="hidden" id="form-scenario-id">
-            
-            <!-- Dynamic Form Tab Contents will be populated in app.js -->
             <div id="form-tabs-content">
               <!-- Dynamically populated forms -->
             </div>
@@ -347,47 +333,28 @@
 
           <div class="wizard-footer">
             <button class="btn btn-secondary" id="btn-prev-tab" onclick="components.prevEditorTab()">
-              <i class="fa-solid fa-angle-left"></i> Previous Tab
+              <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Previous
             </button>
             <button class="btn btn-primary" id="btn-next-tab" onclick="components.nextEditorTab()">
-              Next Tab <i class="fa-solid fa-angle-right"></i>
+              Next <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
             </button>
           </div>
         </div>
       </section>
 
-      <!-- ============================================== -->
-      <!-- VIEW: INTERACTIVE RUN SIMULATOR HUD           -->
-      <!-- ============================================== -->
-      <section id="view-run-hud" class="view-section">
-        <!-- Rendered HUD will take full width -->
-        <div id="run-hud-content">
-          <!-- Dynamically populated live control interface -->
-        </div>
-      </section>
-
-      <!-- ============================================== -->
-      <!-- VIEW: INTERACTIVE PEARLS DEBRIEF FLOW          -->
-      <!-- ============================================== -->
-      <section id="view-debrief" class="view-section">
-        <div id="debrief-content">
-          <!-- Dynamically populated debrief guidelines -->
-        </div>
-      </section>
     </main>
   </div>
 
-  <!-- 3. UNIVERSAL MODAL WINDOW -->
-  <div id="modal-container" class="login-overlay" style="display: none; background: rgba(0, 0, 0, 0.6); z-index: 1500;">
-    <div class="glass-panel" id="modal-card" style="width: 500px; padding: 30px;">
+  <!-- 3. MODAL -->
+  <div id="modal-container" class="modal-overlay" style="display: none;">
+    <div class="modal-card" id="modal-card" role="dialog" aria-modal="true">
       <!-- Dynamically filled modal structure -->
     </div>
   </div>
 
-  <!-- 4. TOAST NOTIFICATIONS (stacked, created dynamically) -->
-  <div id="toast-container"></div>
+  <!-- 4. TOASTS -->
+  <div id="toast-container" role="status" aria-live="polite"></div>
 
-  <!-- CORE SCRIPTS -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"
           integrity="sha512-GsLlZN/3F2ErC5ifS5QtgpiJtWd43JWSuIgh7mbzZ8zBps+dvLusV+eNQATqgA/HdeKFVgA5v3S/cIrLF7QnIg=="
           crossorigin="anonymous" referrerpolicy="no-referrer"></script>

@@ -11,20 +11,18 @@ const app = {
       loginForm.addEventListener('submit', (e) => this.handleLogin(e));
     }
 
-    // 3. Setup Theme Sync
-    this.syncThemeOnLoad();
-
-    // 4. "/" focuses the scenario search from anywhere outside a field
+    // 3. "/" focuses the search on the programme dashboard or a programme's list
     document.addEventListener('keydown', (e) => {
       if (e.key !== '/' || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
-      const search = document.getElementById('scenario-search');
-      if (this.currentView === 'dashboard' && search) {
+      const searchId = { dashboard: 'programme-search', programme: 'scenario-search' }[this.currentView];
+      const search = searchId && document.getElementById(searchId);
+      if (search) {
         e.preventDefault();
         search.focus();
       }
     });
 
-    // 5. Close the user-chip dropdown on any click outside it, or on Escape
+    // 4. Close the user-chip dropdown on any click outside it, or on Escape
     document.addEventListener('click', (e) => {
       const menu = document.getElementById('user-menu');
       if (menu && !menu.contains(e.target)) this.closeUserMenu();
@@ -32,6 +30,21 @@ const app = {
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') this.closeUserMenu();
     });
+
+    // 5. Escape or a backdrop click dismisses an open (non-forced) modal.
+    // The confirm dialog and the forced password change manage their own
+    // dismissal, so they opt out via data-locked / their own handlers.
+    const modal = document.getElementById('modal-container');
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && modal && modal.style.display !== 'none' && !modal.dataset.locked && !modal.onclick) {
+        components.closeModal();
+      }
+    });
+    if (modal) {
+      modal.addEventListener('mousedown', (e) => {
+        if (e.target === modal && !modal.dataset.locked && !modal.onclick) components.closeModal();
+      });
+    }
   },
 
   // --- USER CHIP DROPDOWN ---
@@ -106,6 +119,9 @@ const app = {
 
     // Populate user details in Header
     document.getElementById('user-display-name').innerText = user.name;
+    document.getElementById('user-dropdown-name').innerText = user.name;
+    document.getElementById('user-dropdown-email').innerText = user.email || '';
+    document.getElementById('user-avatar').innerText = (user.name || '?').trim().charAt(0).toUpperCase();
     
     const badge = document.getElementById('user-display-badge');
     badge.innerText = user.role;
@@ -137,6 +153,7 @@ const app = {
   },
 
   async logout() {
+    this.closeUserMenu();
     try {
       await api.logout();
       this.showLoginScreen();
@@ -164,11 +181,9 @@ const app = {
       }
     });
 
-    // Handle Quick actions sidebar panel specifically
-    const sidebarAdmin = document.getElementById('sidebar-admin-panel');
-    if (sidebarAdmin) {
-      sidebarAdmin.style.display = isAdmin ? 'block' : 'none';
-    }
+    // The dashboard's tool sidebar is admin-only; without it the programme
+    // grid takes the full width.
+    document.querySelector('.dashboard-grid')?.classList.toggle('has-sidebar', isAdmin);
 
     // New scenario navbar nav-button — also available to Editors who hold at
     // least one programme allocation (the .admin-only loop above hid/disabled
@@ -190,31 +205,24 @@ const app = {
   // --- SPA ROUTING ---
   
   navigate(viewId) {
-    // Stop timers if navigating away from HUD or Debrief
-    if (this.currentView === 'run-hud' && viewId !== 'run-hud') {
-      components.pauseTimer();
-    }
-    if (this.currentView === 'debrief' && viewId !== 'debrief') {
-      if (components.debriefState.timerInterval) clearInterval(components.debriefState.timerInterval);
-    }
+    // The separate Programmes view was merged into the dashboard.
+    if (viewId === 'programmes') viewId = 'dashboard';
 
     this.currentView = viewId;
 
-    // Remove active style from header links
-    const navButtons = document.querySelectorAll('header nav button');
-    navButtons.forEach(btn => btn.classList.remove('active'));
-
-    // Highlight active link
-    if (viewId === 'dashboard') {
-      if (navButtons[0]) navButtons[0].classList.add('active');
-    } else if (viewId === 'programmes') {
-      if (navButtons[1]) navButtons[1].classList.add('active');
-    } else if (viewId.startsWith('scenario-form')) {
-      if (navButtons[2]) navButtons[2].classList.add('active');
-    } else if (viewId === 'admin-users') {
-      const usersBtn = document.getElementById('nav-btn-admin-users');
-      if (usersBtn) usersBtn.classList.add('active');
-    }
+    // Highlight the matching header tab
+    const activeNavId = (viewId === 'dashboard' || viewId === 'programme') ? 'nav-btn-home'
+      // The editor counts as "New scenario" only for a new one; editing an
+      // existing scenario stays under Programmes, where it was opened.
+      : viewId.startsWith('scenario-form')
+        ? (document.getElementById('form-scenario-id')?.value ? 'nav-btn-home' : 'nav-btn-new-scenario')
+      : viewId === 'admin-users' ? 'nav-btn-admin-users' : null;
+    document.querySelectorAll('header nav button').forEach(btn => {
+      const on = btn.id === activeNavId;
+      btn.classList.toggle('active', on);
+      if (on) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    });
 
     // Toggle CSS views sections
     const sections = document.querySelectorAll('main > .view-section');
@@ -232,46 +240,13 @@ const app = {
 
     // Load data specific to view
     if (viewId === 'dashboard') {
-      components.selectProgramme(components.activeProgrammeId); // re-filter scenario library
-    } else if (viewId === 'programmes') {
-      components.renderProgrammesView();
+      components.renderDashboard();
+    } else if (viewId === 'programme') {
+      components.renderProgrammeView();
     } else if (viewId === 'admin-users') {
       components.renderAdminUsersView();
     } else if (viewId === 'recycle-bin') {
       components.renderRecycleBinView();
-    }
-  },
-
-  // --- THEME MANAGEMENT ---
-  
-  toggleTheme() {
-    const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
-    const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
-    
-    document.documentElement.setAttribute('data-theme', newTheme);
-    localStorage.setItem('simhub_theme', newTheme);
-
-    this.updateThemeIcons(newTheme);
-    this.showToast(`Switched to ${newTheme} mode.`, 'success');
-  },
-
-  syncThemeOnLoad() {
-    const savedTheme = localStorage.getItem('simhub_theme') || 'dark';
-    document.documentElement.setAttribute('data-theme', savedTheme);
-    this.updateThemeIcons(savedTheme);
-  },
-
-  updateThemeIcons(theme) {
-    const sunIcon = document.getElementById('theme-icon-sun');
-    const moonIcon = document.getElementById('theme-icon-moon');
-    if (!sunIcon || !moonIcon) return;
-
-    if (theme === 'dark') {
-      sunIcon.style.display = 'none';
-      moonIcon.style.display = 'block';
-    } else {
-      sunIcon.style.display = 'block';
-      moonIcon.style.display = 'none';
     }
   },
 
@@ -319,16 +294,17 @@ const app = {
       if (!modal || !card) return resolve(window.confirm(message || title));
 
       card.innerHTML = `
-        <div class="confirm-icon ${danger ? 'danger' : ''}">
+        <div class="confirm-icon ${danger ? 'danger' : ''}" aria-hidden="true">
           <i class="fa-solid ${danger ? 'fa-triangle-exclamation' : 'fa-circle-question'}"></i>
         </div>
-        <h3 id="confirm-title" style="font-size: 1.15rem; margin-bottom: 8px;"></h3>
-        <p id="confirm-message" style="color: var(--text-secondary); font-size: 0.9rem; line-height: 1.55;"></p>
-        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px;">
+        <h2 id="confirm-title" class="confirm-title"></h2>
+        <p id="confirm-message" class="confirm-message"></p>
+        <div class="modal-actions">
           <button type="button" class="btn btn-secondary" id="confirm-cancel-btn"></button>
-          <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" id="confirm-accept-btn"></button>
+          <button type="button" class="btn ${danger ? 'btn-danger-solid' : 'btn-primary'}" id="confirm-accept-btn"></button>
         </div>
       `;
+      card.setAttribute('aria-labelledby', 'confirm-title');
       document.getElementById('confirm-title').textContent = title;
       document.getElementById('confirm-message').textContent = message;
       document.getElementById('confirm-cancel-btn').textContent = cancelText;
