@@ -1,0 +1,14 @@
+[
+  {
+    "date": "2026-10-08",
+    "scope": "app",
+    "macrostructure": "Workbench (app) · Document (detail) · Wizard (editor)",
+    "theme": "custom",
+    "theme_axes": "light / grotesk-sans / chromatic-other (teal)",
+    "vibe": "calm clinical instrument, teal on cool paper",
+    "enrichment": "none",
+    "nav": "N1b",
+    "footer": "none (app)",
+    "brief": "SimHub · clinical simulation scenario library and run HUD — redesign, dark mode removed"
+  }
+]

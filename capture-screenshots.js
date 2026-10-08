@@ -53,66 +53,52 @@ async function run() {
     await page.type('#login-password', 'admin123');
     await page.click('button[type="submit"]');
 
-    // Wait for scenarios to be fetched and rendered
-    await page.waitForSelector('.scenario-card', { timeout: 8000 });
-    await new Promise(r => setTimeout(r, 1000)); // Wait for transition animation
+    // Wait for the programme dashboard to render
+    await page.waitForSelector('.programme-card', { timeout: 8000 });
+    await new Promise(r => setTimeout(r, 4000)); // let the welcome toast clear
 
-    // Capture Dashboard
+    // Capture Dashboard (programmes)
     const dashboardPath = path.join(SCREENSHOTS_DIR, '02_dashboard.png');
     await page.screenshot({ path: dashboardPath });
     console.log(`📸 Saved Dashboard to: ${dashboardPath}`);
 
-    // Toggle to Light Mode for visual confirmation of the header appearance
-    console.log('Toggling to Light Mode...');
-    await page.click('#theme-toggle');
-    await new Promise(r => setTimeout(r, 600)); // wait for theme transition
-    const dashboardLightPath = path.join(SCREENSHOTS_DIR, '06_dashboard_light.png');
-    await page.screenshot({ path: dashboardLightPath });
-    console.log(`📸 Saved Light Mode Dashboard to: ${dashboardLightPath}`);
-
-    // Toggle back to Dark Mode for remaining captures
-    console.log('Toggling back to Dark Mode...');
-    await page.click('#theme-toggle');
+    // 3. Open the first programme
+    console.log('Opening the first programme...');
+    const programmeLink = await page.waitForSelector('.programme-card .card-link');
+    await programmeLink.click();
+    await page.waitForSelector('#view-programme.active .scenario-card', { timeout: 5000 });
     await new Promise(r => setTimeout(r, 600));
+    const programmePath = path.join(SCREENSHOTS_DIR, '03_programme.png');
+    await page.screenshot({ path: programmePath });
+    console.log(`📸 Saved Programme view to: ${programmePath}`);
 
-    // 3. Navigate to Scenario Details (click the first "View Detail" button)
-    console.log('Opening Sam Phillips Scenario Details...');
-    const viewDetailBtn = await page.waitForSelector('.scenario-card .btn-secondary');
-    await viewDetailBtn.click();
-    
-    await page.waitForSelector('#scenario-detail-content', { timeout: 5000 });
-    await new Promise(r => setTimeout(r, 1000));
-
-    // Capture Details sheet
-    const detailsPath = path.join(SCREENSHOTS_DIR, '03_details.png');
+    // 4. Open the first scenario's document
+    console.log('Opening scenario details...');
+    const scenarioLink = await page.waitForSelector('#view-programme .scenario-card .card-link');
+    await scenarioLink.click();
+    await page.waitForSelector('#view-scenario-detail.active', { timeout: 5000 });
+    await new Promise(r => setTimeout(r, 800));
+    const detailsPath = path.join(SCREENSHOTS_DIR, '04_details.png');
     await page.screenshot({ path: detailsPath });
     console.log(`📸 Saved Details view to: ${detailsPath}`);
 
-    // 4. Navigate to Interactive Run HUD
-    console.log('Launching Interactive Run HUD...');
-    const runHudBtn = await page.waitForSelector('#btn-run-scenario-hud');
-    await runHudBtn.click();
+    // 5. User administration
+    console.log('Opening user administration...');
+    await page.evaluate(() => app.navigate('admin-users'));
+    await page.waitForSelector('#admin-users-tbody tr', { timeout: 5000 });
+    await new Promise(r => setTimeout(r, 600));
+    const usersPath = path.join(SCREENSHOTS_DIR, '05_users.png');
+    await page.screenshot({ path: usersPath });
+    console.log(`📸 Saved Users view to: ${usersPath}`);
 
-    await page.waitForSelector('.hud-layout', { timeout: 5000 });
-    await new Promise(r => setTimeout(r, 1500)); // Wait for waveform animation to boot
-
-    // Capture Active Run HUD
-    const hudPath = path.join(SCREENSHOTS_DIR, '04_hud.png');
-    await page.screenshot({ path: hudPath });
-    console.log(`📸 Saved Active Run HUD to: ${hudPath}`);
-
-    // 5. Navigate to Debrief Plan
-    console.log('Entering PEARLS Debrief session...');
-    const endRunBtn = await page.waitForSelector('.hud-layout button.btn-emerald');
-    await endRunBtn.click();
-
-    await page.waitForSelector('.debrief-layout', { timeout: 5000 });
-    await new Promise(r => setTimeout(r, 1000));
-
-    // Capture PEARLS Debrief guide
-    const debriefPath = path.join(SCREENSHOTS_DIR, '05_debrief.png');
-    await page.screenshot({ path: debriefPath });
-    console.log(`📸 Saved PEARLS Debrief Guide to: ${debriefPath}`);
+    // 6. Scenario editor (new scenario wizard)
+    console.log('Opening the scenario editor...');
+    await page.evaluate(() => app.navigate('scenario-form-new'));
+    await page.waitForSelector('#view-scenario-form.active', { timeout: 5000 });
+    await new Promise(r => setTimeout(r, 600));
+    const editorPath = path.join(SCREENSHOTS_DIR, '06_editor.png');
+    await page.screenshot({ path: editorPath });
+    console.log(`📸 Saved Scenario Editor to: ${editorPath}`);
 
     console.log('\n🎉 HEADLESS WEB UI AUTOMATED TESTING COMPLETED SUCCESSFULLY!');
     console.log('All screenshots captured, verified, and saved.');

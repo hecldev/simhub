@@ -41,8 +41,8 @@ async function run() {
     await page.type('#login-password', 'admin123');
     await page.click('button[type="submit"]');
 
-    // Wait for scenarios to load
-    await page.waitForSelector('.scenario-card', { timeout: 8000 });
+    // Wait for the programme dashboard to load
+    await page.waitForSelector('.programme-card', { timeout: 8000 });
     console.log('Logged in successfully!');
 
     // Click "New Scenario" button in header
@@ -82,7 +82,7 @@ async function run() {
     // Submit scenario (click "Save Scenario" button)
     console.log('Submitting the scenario...');
     // We can click the Save button in the header
-    const saveBtn = await page.waitForSelector('#view-scenario-form button.btn-emerald');
+    const saveBtn = await page.waitForSelector('#btn-save-scenario');
     await saveBtn.click();
 
     // Verify it transitioned back to the detail view of the new scenario

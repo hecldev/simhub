@@ -4,6 +4,22 @@ All notable changes to SimHub are documented in this file, newest first.
 
 ---
 
+## [2026-10-08] - Programme Dashboard; Live Run Removed
+
+*   **Programme Dashboard**: The home screen now shows programme cards (description, first scenarios, total run time) instead of individual scenarios. Opening a card lists that programme's scenarios. An **All scenarios** card keeps unassigned scenarios reachable. Search covers programme names and the scenarios inside them. The separate Programmes tab is merged into the dashboard, and admin edit/delete controls are on each card.
+*   **Live Run Removed**: The run HUD (bedside monitor, ECG trace, phase control, run timer, expected-action checklist) and the live PEARLS debrief screen that followed it are gone. Scenario documents keep their progression phases, target vitals, cues and full debrief plan, and the editor still captures all of them.
+*   **Navigation**: Scenario cards and programme cards are whole-card links. The back button on a scenario returns to the programme it was opened from.
+
+## [2026-10-08] - Interface Redesign
+
+*   **New Design System**: A single light theme built on documented tokens (`public/css/tokens.css`, described in `design.md`). The new look uses cool near-white surfaces, 1px borders instead of glassmorphism and glows, one deep-teal accent kept for the primary action, focus and active state, and status colours used only for meaning. Text is Geist, with Geist Mono for codes, timers and vitals. Every text/background pairing meets WCAG 2.1 AA.
+*   **Dark Mode Removed**: The theme toggle, the saved preference and all `[data-theme]` styles are gone. The bedside patient monitor in the run HUD stays dark on purpose, matching real ward monitors.
+*   **Accessibility**: Clickable list items and divs are now real buttons. Icon-only buttons have labels. Search fields have labels. Modals move focus inside, close on Escape or a backdrop click (except the forced password change), and return focus when they close. The run timer, phase timeline, SBAR accordion, action checklist and reference tabs expose their state to assistive technology.
+*   **Navigation**: Sign out moved into the user menu next to Change password. "Dashboard" is now "Library".
+*   **Run HUD**: Patient dialogue no longer shows HTML entities (e.g. `can&#39;t`). The SBAR handover starts collapsed. Rescue prompts no longer read "If If…". Ticking an expected action no longer raises a toast.
+*   **Fixes**: An unclosed `@media` block meant the user-admin table styles only applied below 1600px wide. Wide tables no longer widen the page on phones.
+*   **Screenshots**: The light-mode screenshot is replaced by the scenario editor (`06_editor.png`).
+
 ## [2026-07-06] - Docker Distribution
 
 *   **Official Container Image**: New `Dockerfile` producing a small (~60 MB) production image on `node:20-alpine` — production dependencies only, runs as the unprivileged `node` user, persistent data isolated in a `/app/data` volume, built-in Docker `HEALTHCHECK`, and `node server.js` as PID 1 so shutdown signals reach the app.

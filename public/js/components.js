@@ -29,6 +29,57 @@ function deepEscape(value) {
   return value;
 }
 
+// Convert one CSS oklch() colour to rgb()/rgba(). html2canvas (bundled in
+// html2pdf) cannot parse oklch, so the PDF export swaps converted values in.
+// Out-of-gamut colours are clamped to sRGB.
+function oklchToRgb(match, lRaw, cRaw, hRaw, aRaw) {
+  const L = lRaw.endsWith('%') ? parseFloat(lRaw) / 100 : parseFloat(lRaw);
+  const C = cRaw.endsWith('%') ? parseFloat(cRaw) * 0.004 : parseFloat(cRaw);
+  const h = (parseFloat(hRaw) || 0) * Math.PI / 180;
+  const a = C * Math.cos(h), b = C * Math.sin(h);
+
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+
+  const toSrgb = (x) => {
+    const v = x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055;
+    return Math.round(Math.min(1, Math.max(0, v)) * 255);
+  };
+  const r = toSrgb( 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s);
+  const g = toSrgb(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s);
+  const bl = toSrgb(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s);
+
+  if (aRaw === undefined) return `rgb(${r}, ${g}, ${bl})`;
+  const alpha = aRaw.endsWith('%') ? parseFloat(aRaw) / 100 : parseFloat(aRaw);
+  return `rgba(${r}, ${g}, ${bl}, ${alpha})`;
+}
+
+const OKLCH_PATTERN = /oklch\(\s*([\d.]+%?)\s+([\d.]+%?)\s+([\d.]+)(?:deg)?\s*(?:\/\s*([\d.]+%?))?\s*\)/g;
+
+// Every :root custom property whose value uses oklch(), rewritten to sRGB.
+// Follows @import (tokens.css is imported by style.css). Cross-origin sheets
+// (Google Fonts) throw on cssRules access and are skipped.
+function srgbTokenOverrides() {
+  const overrides = {};
+  const collect = (sheet) => {
+    let rules;
+    try { rules = sheet.cssRules; } catch { return; }
+    for (const rule of rules) {
+      if (rule.styleSheet) { collect(rule.styleSheet); continue; }
+      if (rule.selectorText !== ':root') continue;
+      for (const prop of rule.style) {
+        const value = rule.style.getPropertyValue(prop);
+        if (prop.startsWith('--') && value.includes('oklch(')) {
+          overrides[prop] = value.replace(OKLCH_PATTERN, oklchToRgb);
+        }
+      }
+    }
+  };
+  for (const sheet of document.styleSheets) collect(sheet);
+  return overrides;
+}
+
 const components = {
   activeProgrammeId: null,
   allScenarios: [],
@@ -38,33 +89,14 @@ const components = {
   // Ordered steps of the scenario editor wizard.
   EDITOR_TABS: ['tab-general', 'tab-outcomes', 'tab-patient', 'tab-setup', 'tab-progression', 'tab-debrief', 'tab-aspih'],
 
-  // Interactive Run State
-  runState: {
-    scenario: null,
-    activePhaseIndex: 0,
-    elapsedSeconds: 0,
-    timerInterval: null,
-    timerRunning: false,
-    completedActions: new Set()
-  },
-
-  // Interactive Debrief State
-  debriefState: {
-    scenario: null,
-    currentStep: 'reactions', // 'reactions', 'description', 'analysis', 'summary'
-    elapsedSeconds: 0,
-    timerInterval: null
-  },
-
   // Initialize and load data
   async init() {
     this.renderSkeletons();
     try {
       this.allScenarios = await api.getScenarios();
       this.allProgrammes = await api.getProgrammes();
-      this.renderSidebarProgrammes();
-      this.renderScenariosList();
-      this.renderDashboardStats();
+      this.renderDashboard();
+      if (app.currentView === 'programme') this.renderProgrammeView();
     } catch (err) {
       app.showToast(err.message, 'error');
     }
@@ -72,19 +104,16 @@ const components = {
 
   // Shimmer placeholders shown while the catalog is being fetched
   renderSkeletons() {
-    const container = document.getElementById('scenarios-list');
+    const container = document.getElementById('programmes-grid');
     if (!container) return;
     container.innerHTML = Array.from({ length: 3 }).map(() => `
-      <div class="skeleton-card">
-        <div style="display:flex; justify-content:space-between;">
-          <div class="skeleton-line" style="width: 90px;"></div>
-          <div class="skeleton-line" style="width: 120px;"></div>
-        </div>
-        <div class="skeleton-line" style="width: 70%; height: 20px;"></div>
-        <div class="skeleton-line" style="width: 100%;"></div>
-        <div class="skeleton-line" style="width: 85%;"></div>
-        <div style="flex:1;"></div>
-        <div class="skeleton-line" style="width: 100%; height: 36px;"></div>
+      <div class="skeleton-card" aria-hidden="true">
+        <div class="skeleton-line w-30"></div>
+        <div class="skeleton-line w-70"></div>
+        <div class="skeleton-line w-100"></div>
+        <div class="skeleton-line w-85"></div>
+        <div class="sk-spacer"></div>
+        <div class="skeleton-line w-100 h-btn"></div>
       </div>
     `).join('');
   },
@@ -108,181 +137,48 @@ const components = {
 
     strip.innerHTML = `
       <div class="stat-tile">
-        <div class="stat-icon"><i class="fa-solid fa-file-medical"></i></div>
-        <div>
-          <div class="stat-value">${this.allScenarios.length}</div>
-          <div class="stat-label">Scenarios</div>
-        </div>
+        <span class="stat-label">Scenarios</span>
+        <span class="stat-value">${this.allScenarios.length}</span>
       </div>
       <div class="stat-tile">
-        <div class="stat-icon"><i class="fa-solid fa-graduation-cap"></i></div>
-        <div>
-          <div class="stat-value">${this.allProgrammes.length}</div>
-          <div class="stat-label">Programmes</div>
-        </div>
+        <span class="stat-label">Programmes</span>
+        <span class="stat-value">${this.allProgrammes.length}</span>
       </div>
       <div class="stat-tile">
-        <div class="stat-icon"><i class="fa-solid fa-stopwatch"></i></div>
-        <div>
-          <div class="stat-value">${totalMinutes}<span style="font-size:0.8rem; font-weight:600; color:var(--text-muted);"> min</span></div>
-          <div class="stat-label">Total Run Time</div>
-        </div>
+        <span class="stat-label">Total run time</span>
+        <span class="stat-value">${totalMinutes}<span class="stat-unit">min</span></span>
       </div>
       <div class="stat-tile ${dueCount > 0 ? 'stat-warn' : ''}">
-        <div class="stat-icon"><i class="fa-solid fa-calendar-check"></i></div>
-        <div>
-          <div class="stat-value">${dueCount}</div>
-          <div class="stat-label">Review Due ≤ 90d</div>
-        </div>
+        <span class="stat-label">Review due within 90 days</span>
+        <span class="stat-value">${dueCount}</span>
       </div>
     `;
   },
 
-  // --- 1. RENDER DASHBOARD / LIBRARY ---
-  
-  renderSidebarProgrammes() {
-    const list = document.getElementById('sidebar-programme-list');
-    if (!list) return;
+  // --- 1. DASHBOARD: PROGRAMME CARDS ---
 
-    let html = `
-      <li class="programme-item-nav ${!this.activeProgrammeId ? 'active' : ''}" onclick="components.selectProgramme(null)">
-        <span><i class="fa-solid fa-layer-group"></i> All Scenarios</span>
-        <span class="count-badge">${this.allScenarios.length}</span>
-      </li>
-    `;
-
-    this.allProgrammes.forEach(prog => {
-      const count = this.allScenarios.filter(s => prog.scenarioIds && prog.scenarioIds.includes(s.id)).length;
-      const isActive = this.activeProgrammeId === prog.id;
-      html += `
-        <li class="programme-item-nav ${isActive ? 'active' : ''}" onclick="components.selectProgramme('${esc(prog.id)}')">
-          <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 170px;">
-            <i class="fa-solid fa-graduation-cap"></i> ${esc(prog.name)}
-          </span>
-          <span class="count-badge">${count}</span>
-        </li>
-      `;
-    });
-
-    list.innerHTML = html;
+  // Scenarios belonging to a programme (from the cached lists).
+  programmeScenarios(prog) {
+    const ids = Array.isArray(prog?.scenarioIds) ? prog.scenarioIds : [];
+    return this.allScenarios.filter(s => ids.includes(s.id));
   },
 
-  selectProgramme(id) {
-    const desc = document.getElementById('catalog-description');
-    const title = document.getElementById('catalog-title');
-
-    // The selected programme may have been deleted since it was activated;
-    // fall back to the full library rather than crashing.
-    const prog = id ? this.allProgrammes.find(p => p.id === id) : null;
-    this.activeProgrammeId = prog ? id : null;
-
-    if (prog) {
-      title.innerText = prog.name;
-      desc.innerText = prog.description || 'Simulations aligned to this programme.';
-    } else {
-      title.innerText = 'Scenario Library';
-      desc.innerText = 'Browse all registered clinical simulation scenarios.';
-    }
-
-    this.renderSidebarProgrammes();
-    this.renderScenariosList();
+  minutesOf(scenarios) {
+    return scenarios.reduce((sum, s) => sum + (parseInt(s.duration) || 0), 0);
   },
 
-  renderScenariosList() {
-    const container = document.getElementById('scenarios-list');
-    if (!container) return;
-
-    let filtered = this.allScenarios;
-    if (this.activeProgrammeId) {
-      const prog = this.allProgrammes.find(p => p.id === this.activeProgrammeId);
-      filtered = prog
-        ? this.allScenarios.filter(s => prog.scenarioIds && prog.scenarioIds.includes(s.id))
-        : this.allScenarios;
-    }
-
-    const searchQuery = document.getElementById('scenario-search')?.value.toLowerCase() || '';
-    if (searchQuery) {
-      filtered = filtered.filter(s => 
-        s.title.toLowerCase().includes(searchQuery) ||
-        s.code.toLowerCase().includes(searchQuery) ||
-        s.summary.toLowerCase().includes(searchQuery) ||
-        s.targetLearners.toLowerCase().includes(searchQuery)
-      );
-    }
-
-    // Live result count under the search box
-    const countEl = document.getElementById('scenario-results-count');
-    if (countEl) {
-      countEl.textContent = searchQuery
-        ? `${filtered.length} of ${this.allScenarios.length} scenario${this.allScenarios.length === 1 ? '' : 's'}`
-        : `${filtered.length} scenario${filtered.length === 1 ? '' : 's'}`;
-    }
-
-    if (filtered.length === 0) {
-      const emptyCta = api.canCreateScenarios() && !searchQuery
-        ? `<button class="btn btn-primary" onclick="app.navigate('scenario-form-new')"><i class="fa-solid fa-plus"></i> Create your first scenario</button>`
-        : '';
-      container.innerHTML = `
-        <div class="glass-panel empty-state">
-          <div class="empty-icon"><i class="fa-solid ${searchQuery ? 'fa-magnifying-glass' : 'fa-file-medical'}"></i></div>
-          <h3 style="font-size:1.1rem;">${searchQuery ? 'No matching scenarios' : 'No scenarios yet'}</h3>
-          <p style="font-size:0.9rem; color:var(--text-muted);">${searchQuery ? 'Try a different title, code, or keyword.' : 'Scenarios you create will appear here.'}</p>
-          ${emptyCta}
-        </div>
-      `;
-      return;
-    }
-
-    container.innerHTML = filtered.map(s => `
-      <div class="glass-panel scenario-card">
-        <div>
-          <div class="scenario-card-header">
-            <span class="scenario-code">${esc(s.code)}</span>
-            <span class="badge badge-neutral" style="font-size: 0.65rem;">
-              ${esc(s.modality)}
-            </span>
-          </div>
-          <h3>${esc(s.title)}</h3>
-          <p class="scenario-summary-text">${esc(s.summary) || 'No summary description provided.'}</p>
-        </div>
-
-        <div>
-          <div class="scenario-meta-row">
-            <div class="scenario-meta-item">
-              <i class="fa-solid fa-users"></i> ${esc(s.targetLearners) || 'Not specified'}
-            </div>
-            <div class="scenario-meta-item">
-              <i class="fa-solid fa-clock"></i> ${esc(s.duration)} min
-            </div>
-            <div class="scenario-meta-item">
-              <i class="fa-solid fa-calendar-day"></i> Reviewed: ${esc(s.lastReviewed)}
-            </div>
-          </div>
-
-          <div class="scenario-actions">
-            <button class="btn btn-secondary" onclick="components.viewScenarioDetail('${esc(s.id)}')" style="flex: 1; padding: 8px;">
-              <i class="fa-solid fa-eye"></i> View Detail
-            </button>
-            <button class="btn btn-primary" onclick="components.startRunHUD('${esc(s.id)}')" style="padding: 8px 12px;">
-              <i class="fa-solid fa-play"></i> Run
-            </button>
-          </div>
-        </div>
-      </div>
-    `).join('');
+  scenarioMatches(s, q) {
+    return [s.title, s.code, s.summary, s.targetLearners]
+      .some(v => String(v || '').toLowerCase().includes(q));
   },
 
-  filterScenarios() {
-    this.renderScenariosList();
+  renderDashboard() {
+    this.renderDashboardStats();
+    this.renderProgrammeCards();
   },
 
-
-  // --- 2. RENDER PROGRAMMES VIEW ---
-  
-  async renderProgrammesView() {
-    const grid = document.getElementById('programmes-grid');
-    if (!grid) return;
-
+  // Re-fetch programmes and scenarios, then redraw whichever list is showing.
+  async refreshDashboard() {
     try {
       this.allProgrammes = await api.getProgrammes();
       this.allScenarios = await api.getScenarios();
@@ -290,64 +186,205 @@ const components = {
       app.showToast('Failed to load programmes: ' + err.message, 'error');
       return;
     }
+    this.renderDashboard();
+    if (app.currentView === 'programme') this.renderProgrammeView();
+  },
 
+  renderProgrammeCards() {
+    const grid = document.getElementById('programmes-grid');
+    if (!grid) return;
+
+    const q = (document.getElementById('programme-search')?.value || '').trim().toLowerCase();
+    const programmes = this.allProgrammes.filter(p => !q
+      || String(p.name || '').toLowerCase().includes(q)
+      || String(p.description || '').toLowerCase().includes(q)
+      || this.programmeScenarios(p).some(s => this.scenarioMatches(s, q)));
+
+    const countEl = document.getElementById('programme-results-count');
+    if (countEl) {
+      const n = this.allProgrammes.length;
+      countEl.textContent = q
+        ? `${programmes.length} of ${n} programme${n === 1 ? '' : 's'}`
+        : `${n} programme${n === 1 ? '' : 's'}`;
+    }
+
+    const cards = programmes.map(p => {
+      const scenarios = this.programmeScenarios(p);
+      const shown = scenarios.slice(0, 4);
+      const more = scenarios.length - shown.length;
+      const adminButtons = api.isAdmin() ? `
+            <div class="programme-card-tools">
+              <button class="icon-btn" onclick="components.openProgrammeModal('${esc(p.id)}')" aria-label="Edit ${esc(p.name)}" title="Edit programme">
+                <i class="fa-solid fa-pen" aria-hidden="true"></i>
+              </button>
+              <button class="icon-btn danger" onclick="components.deleteProgramme('${esc(p.id)}')" aria-label="Delete ${esc(p.name)}" title="Delete programme">
+                <i class="fa-solid fa-trash" aria-hidden="true"></i>
+              </button>
+            </div>` : '';
+
+      return `
+        <article class="panel programme-card">
+          <div class="programme-card-head">
+            <h3><button class="card-link" onclick="components.openProgramme('${esc(p.id)}')">${esc(p.name)}</button></h3>
+            <span class="badge badge-neutral">${scenarios.length} scenario${scenarios.length === 1 ? '' : 's'}</span>
+          </div>
+          <p class="programme-card-desc">${esc(p.description) || 'No description provided.'}</p>
+
+          <ul class="programme-scenarios">
+            ${shown.map(s => `
+              <li class="programme-scenario-row">
+                <span class="row-title"><span class="scenario-code">${esc(s.code)}</span> <span>${esc(s.title)}</span></span>
+                <span class="text-xs muted nowrap">${esc(s.duration)} min</span>
+              </li>
+            `).join('') || '<li class="empty-note programme-scenario-row">No scenarios assigned yet.</li>'}
+            ${more > 0 ? `<li class="programme-more">+ ${more} more</li>` : ''}
+          </ul>
+
+          <div class="programme-card-foot">
+            <span class="text-xs text-2"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${this.minutesOf(scenarios)} min total</span>
+            ${adminButtons}
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    // Scenarios outside every programme stay reachable through this card.
+    const assigned = new Set(this.allProgrammes.flatMap(p => Array.isArray(p.scenarioIds) ? p.scenarioIds : []));
+    const unassigned = this.allScenarios.filter(s => !assigned.has(s.id)).length;
+    const allCard = `
+        <article class="panel programme-card programme-card-all">
+          <div class="programme-card-head">
+            <h3><button class="card-link" onclick="components.openProgramme(null)">All scenarios</button></h3>
+            <span class="badge badge-neutral">${this.allScenarios.length} scenario${this.allScenarios.length === 1 ? '' : 's'}</span>
+          </div>
+          <p class="programme-card-desc">Every scenario in the library${unassigned ? `, including ${unassigned} not yet in a programme` : ''}.</p>
+          <div class="programme-card-foot">
+            <span class="text-xs text-2"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Browse the full library</span>
+          </div>
+        </article>`;
+
+    let lead = '';
     if (this.allProgrammes.length === 0) {
-      grid.innerHTML = `
-        <div class="glass-panel" style="grid-column: 1 / -1; text-align: center; padding: 40px; color: var(--text-secondary);">
-          <i class="fa-solid fa-graduation-cap" style="font-size: 2.5rem; margin-bottom: 12px;"></i>
-          <p>No training programmes created yet. Click "New Programme" to create one.</p>
+      lead = `
+        <div class="empty-state">
+          <div class="empty-icon" aria-hidden="true"><i class="fa-solid fa-graduation-cap"></i></div>
+          <h3>No programmes yet</h3>
+          <p>${api.isAdmin() ? 'Group scenarios into a teaching track to see it here.' : 'An administrator can group scenarios into programmes.'}</p>
+          ${api.isAdmin() ? '<button class="btn btn-primary" onclick="components.openProgrammeModal()"><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New programme</button>' : ''}
+        </div>`;
+    } else if (q && programmes.length === 0) {
+      lead = `
+        <div class="empty-state">
+          <div class="empty-icon" aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></div>
+          <h3>No matching programmes</h3>
+          <p>Try a different name, scenario title or code.</p>
+        </div>`;
+    }
+
+    grid.innerHTML = lead + cards + allCard;
+  },
+
+  // Open one programme's scenario list (id null = every scenario).
+  openProgramme(id) {
+    const prog = id ? this.allProgrammes.find(p => p.id === id) : null;
+    this.activeProgrammeId = prog ? id : null;
+    const search = document.getElementById('scenario-search');
+    if (search) search.value = '';
+    app.navigate('programme');
+  },
+
+  // Kept for callers that still filter by programme.
+  selectProgramme(id) {
+    this.openProgramme(id);
+  },
+
+  renderProgrammeView() {
+    // The programme may have been deleted since it was opened.
+    const prog = this.activeProgrammeId ? this.allProgrammes.find(p => p.id === this.activeProgrammeId) : null;
+    if (!prog) this.activeProgrammeId = null;
+
+    const scenarios = prog ? this.programmeScenarios(prog) : this.allScenarios;
+    document.getElementById('catalog-title').innerText = prog ? prog.name : 'All scenarios';
+    document.getElementById('catalog-description').innerText = prog
+      ? (prog.description || 'Scenarios in this programme.')
+      : 'Every scenario in the library.';
+
+    const editBtn = document.getElementById('btn-edit-programme');
+    if (editBtn) {
+      editBtn.style.display = prog && api.isAdmin() ? '' : 'none';
+      editBtn.onclick = () => this.openProgrammeModal(prog.id);
+    }
+
+    this.renderScenariosList(scenarios);
+  },
+
+  renderScenariosList(source = null) {
+    const container = document.getElementById('scenarios-list');
+    if (!container) return;
+
+    if (!source) {
+      const prog = this.activeProgrammeId ? this.allProgrammes.find(p => p.id === this.activeProgrammeId) : null;
+      source = prog ? this.programmeScenarios(prog) : this.allScenarios;
+    }
+
+    const searchQuery = (document.getElementById('scenario-search')?.value || '').trim().toLowerCase();
+    const filtered = searchQuery ? source.filter(s => this.scenarioMatches(s, searchQuery)) : source;
+
+    const countEl = document.getElementById('scenario-results-count');
+    if (countEl) {
+      countEl.textContent = searchQuery
+        ? `${filtered.length} of ${source.length} scenario${source.length === 1 ? '' : 's'}`
+        : `${source.length} scenario${source.length === 1 ? '' : 's'} · ${this.minutesOf(source)} min`;
+    }
+
+    if (filtered.length === 0) {
+      const emptyCta = api.canCreateScenarios() && !searchQuery
+        ? `<button class="btn btn-primary" onclick="app.navigate('scenario-form-new')"><i class="fa-solid fa-plus" aria-hidden="true"></i> New scenario</button>`
+        : '';
+      container.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-icon" aria-hidden="true"><i class="fa-solid ${searchQuery ? 'fa-magnifying-glass' : 'fa-file-medical'}"></i></div>
+          <h3>${searchQuery ? 'No matching scenarios' : 'No scenarios here yet'}</h3>
+          <p>${searchQuery ? 'Try a different title, code or keyword.' : (this.activeProgrammeId ? 'Assign scenarios to this programme to see them here.' : 'Scenarios you create will appear here.')}</p>
+          ${emptyCta}
         </div>
       `;
       return;
     }
 
-    grid.innerHTML = this.allProgrammes.map(p => {
-      const pScenarios = this.allScenarios.filter(s => p.scenarioIds && p.scenarioIds.includes(s.id));
-      
-      let scenariosListHtml = pScenarios.map(s => `
-        <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.85rem; border-bottom:1px solid rgba(255,255,255,0.03); padding: 6px 0;">
-          <span style="color:var(--text-primary); font-weight:500;">
-            <span class="scenario-code" style="font-size:0.65rem; padding: 1px 4px; margin-right:4px;">${esc(s.code)}</span> ${esc(s.title)}
+    container.innerHTML = filtered.map(s => `
+      <article class="panel scenario-card">
+        <div>
+          <div class="scenario-card-header">
+            <span class="scenario-code">${esc(s.code)}</span>
+            <span class="scenario-modality" title="${esc(s.modality)}">${esc(s.modality)}</span>
+          </div>
+          <h3><button class="card-link" onclick="components.viewScenarioDetail('${esc(s.id)}')">${esc(s.title)}</button></h3>
+          <p class="scenario-summary-text">${esc(s.summary) || 'No summary provided.'}</p>
+        </div>
+
+        <div class="scenario-meta-row">
+          <span class="scenario-meta-item">
+            <i class="fa-solid fa-users" aria-hidden="true"></i> ${esc(s.targetLearners) || 'Learners not specified'}
           </span>
-          <span style="color:var(--text-muted); font-size:0.75rem;">${esc(s.duration)} min</span>
+          <span class="scenario-meta-item">
+            <i class="fa-regular fa-clock" aria-hidden="true"></i> ${esc(s.duration)} min
+          </span>
+          <span class="scenario-meta-item">
+            <i class="fa-regular fa-calendar" aria-hidden="true"></i> Reviewed ${esc(s.lastReviewed) || '—'}
+          </span>
         </div>
-      `).join('');
+      </article>
+    `).join('');
+  },
 
-      if (pScenarios.length === 0) {
-        scenariosListHtml = '<p style="font-size:0.85rem; color:var(--text-muted); font-style:italic;">No scenarios assigned to this programme.</p>';
-      }
+  filterScenarios() {
+    this.renderScenariosList();
+  },
 
-      return `
-        <div class="glass-panel" style="display:flex; flex-direction:column; justify-content:space-between;">
-          <div>
-            <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:10px;">
-              <h3 style="color:var(--text-primary); font-size:1.2rem;">${esc(p.name)}</h3>
-              <span class="badge badge-neutral" style="font-size: 0.7rem;">${pScenarios.length} Scenarios</span>
-            </div>
-            <p style="color:var(--text-secondary); font-size:0.85rem; margin-bottom:16px; min-height: 40px;">${esc(p.description) || 'No description provided.'}</p>
-            
-            <div style="margin-bottom: 20px;">
-              <h5 style="font-size:0.75rem; text-transform:uppercase; color:var(--accent-blue); margin-bottom:8px;">Curriculum Scenarios</h5>
-              <div style="max-height: 150px; overflow-y:auto; padding-right:4px;">
-                ${scenariosListHtml}
-              </div>
-            </div>
-          </div>
-
-          <div style="display:flex; gap:10px; border-top: 1px solid var(--glass-border); padding-top:14px;">
-            <button class="btn btn-secondary" onclick="components.selectProgramme('${esc(p.id)}'); app.navigate('dashboard');" style="flex:1; padding: 8px;">
-              <i class="fa-solid fa-eye"></i> View in Library
-            </button>
-            <button class="btn btn-secondary admin-only" onclick="components.openProgrammeModal('${esc(p.id)}')" style="padding:8px 12px; display: ${api.isAdmin() ? 'inline-flex' : 'none'};">
-              <i class="fa-solid fa-pen"></i>
-            </button>
-            <button class="btn btn-danger admin-only" onclick="components.deleteProgramme('${esc(p.id)}')" style="padding:8px 12px; display: ${api.isAdmin() ? 'inline-flex' : 'none'};">
-              <i class="fa-solid fa-trash"></i>
-            </button>
-          </div>
-        </div>
-      `;
-    }).join('');
+  // Back from a scenario document to wherever it was opened from.
+  backFromDetail() {
+    app.navigate(this.detailReturnView === 'programme' ? 'programme' : 'dashboard');
   },
 
   async deleteProgramme(id) {
@@ -361,8 +398,7 @@ const components = {
     try {
       await api.deleteProgramme(id);
       app.showToast('Programme deleted successfully.', 'success');
-      this.renderProgrammesView();
-      this.renderSidebarProgrammes();
+      this.refreshDashboard();
     } catch (err) {
       app.showToast(err.message, 'error');
     }
@@ -379,41 +415,33 @@ const components = {
     const scenariosCheckboxes = this.allScenarios.map(s => `
       <label class="programme-scenario-option">
         <input type="checkbox" value="${esc(s.id)}" ${activeIds.includes(s.id) ? 'checked' : ''}>
-        <span><strong>${esc(s.code)}</strong> - ${esc(s.title)}</span>
+        <span class="scenario-code">${esc(s.code)}</span>
+        <span>${esc(s.title)}</span>
       </label>
     `).join('');
 
     modalContent.innerHTML = `
-      <div class="flex-between m-b-20" style="margin-bottom: 20px;">
-        <h3 style="font-size:1.3rem; color: var(--accent-blue);">
-          <i class="fa-solid fa-folder-plus"></i> ${existing ? 'Edit Programme' : 'New Curricular Programme'}
-        </h3>
-        <button onclick="components.closeModal()" style="background:transparent; border:none; color:var(--text-secondary); cursor:pointer; font-size:1.2rem;">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
-      </div>
+      ${this.modalHeader(existing ? 'Edit programme' : 'New programme')}
 
       <form id="programme-modal-form">
         <div class="form-group">
-          <label for="prog-name">Programme Name</label>
-          <input type="text" id="prog-name" required value="${existing ? esc(existing.name) : ''}" placeholder="e.g. Foundation Year 1 Induction">
+          <label for="prog-name">Name</label>
+          <input type="text" id="prog-name" required value="${existing ? esc(existing.name) : ''}" placeholder="e.g. Foundation Year 1 induction">
         </div>
         <div class="form-group">
           <label for="prog-desc">Description</label>
-          <textarea id="prog-desc" rows="3" placeholder="Brief summary of educational cohort..." style="resize:none;">${existing ? esc(existing.description || '') : ''}</textarea>
+          <textarea id="prog-desc" rows="3" placeholder="Who the programme is for and what it covers">${existing ? esc(existing.description || '') : ''}</textarea>
         </div>
-        <div class="form-group">
-          <label>Assign Scenarios</label>
+        <fieldset class="form-group" style="border: 0;">
+          <legend class="field-label">Scenarios</legend>
           <div class="programme-scenarios-select">
-            ${scenariosCheckboxes || '<p style="font-size:0.85rem; color:var(--text-muted);">No scenarios available. Please create a scenario first.</p>'}
+            ${scenariosCheckboxes || '<p class="empty-note">No scenarios yet. Create a scenario first.</p>'}
           </div>
-        </div>
-        
-        <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:24px;">
+        </fieldset>
+
+        <div class="modal-actions">
           <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
-          <button type="submit" class="btn btn-emerald">
-            <i class="fa-solid fa-floppy-disk"></i> Save Programme
-          </button>
+          <button type="submit" class="btn btn-primary">Save programme</button>
         </div>
       </form>
     `;
@@ -423,11 +451,43 @@ const components = {
     document.getElementById('programme-modal-form')
       .addEventListener('submit', (e) => this.saveProgramme(e, existing ? existing.id : null));
 
+    this.showModal('prog-name');
+  },
+
+  // Shared modal title row. The close button is omitted for modals that must
+  // be completed (the forced first-login password change).
+  modalHeader(title, closable = true) {
+    return `
+      <div class="modal-head">
+        <h2 class="modal-title" id="modal-title">${esc(title)}</h2>
+        ${closable ? `
+        <button type="button" class="icon-btn" onclick="components.closeModal()" aria-label="Close">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>` : ''}
+      </div>`;
+  },
+
+  // Open the modal, label it by its title, and move focus inside it.
+  showModal(focusId = null, locked = false) {
+    const modal = document.getElementById('modal-container');
+    const card = document.getElementById('modal-card');
+    if (!modal || !card) return;
+    card.setAttribute('aria-labelledby', 'modal-title');
+    if (locked) modal.dataset.locked = '1';
+    else delete modal.dataset.locked;
+    this._modalReturnFocus = document.activeElement;
     modal.style.display = 'flex';
+    const target = (focusId && document.getElementById(focusId))
+      || card.querySelector('input:not([type=hidden]):not(:disabled), select, textarea, button');
+    setTimeout(() => target?.focus(), 0);
   },
 
   closeModal() {
-    document.getElementById('modal-container').style.display = 'none';
+    const modal = document.getElementById('modal-container');
+    modal.style.display = 'none';
+    delete modal.dataset.locked;
+    this._modalReturnFocus?.focus?.();
+    this._modalReturnFocus = null;
   },
 
   async saveProgramme(e, id) {
@@ -449,8 +509,7 @@ const components = {
         app.showToast('Programme created successfully.', 'success');
       }
       this.closeModal();
-      this.renderProgrammesView();
-      this.renderSidebarProgrammes();
+      this.refreshDashboard();
     } catch (err) {
       app.showToast(err.message, 'error');
     }
@@ -485,9 +544,14 @@ const components = {
       const container = document.getElementById('scenario-detail-content');
       if (!container) return;
 
-      // Bind HUD and Edit trigger parameters
-      document.getElementById('btn-run-scenario-hud').onclick = () => this.startRunHUD(id);
-      
+      // Return to the programme list the scenario was opened from, if any.
+      this.detailReturnView = app.currentView === 'programme' ? 'programme'
+        : app.currentView === 'scenario-detail' ? this.detailReturnView : 'dashboard';
+      const backProg = this.detailReturnView === 'programme' && this.activeProgrammeId
+        ? this.allProgrammes.find(p => p.id === this.activeProgrammeId) : null;
+      document.getElementById('btn-detail-back-label').innerText = this.detailReturnView === 'programme'
+        ? (backProg ? backProg.name : 'All scenarios') : 'Programmes';
+
       const pdfBtn = document.getElementById('btn-export-pdf');
       if (pdfBtn) pdfBtn.onclick = () => this.exportScenarioToPDF(id);
 
@@ -520,571 +584,376 @@ const components = {
       const progression = scenario.progression || [];
       const versionHistory = scenario.versionHistory || [];
 
+      // Section header with a mono index; the TOC reads only the h2 text.
+      const sec = (n, title) => `
+          <div class="detail-section-header">
+            <span class="section-num" aria-hidden="true">${String(n).padStart(2, '0')}</span>
+            <h2>${title}</h2>
+          </div>`;
+      const none = (text) => `<p class="empty-note">${text}</p>`;
+      const vitalChip = (cls, label, value) => `
+                  <div class="vital-chip ${cls}">
+                    <span class="vital-chip-label">${label}</span>
+                    <span class="vital-chip-value">${value}</span>
+                  </div>`;
+
       let html = `
-        <div class="glass-panel" style="margin-bottom: 24px;">
-          <!-- Governance Header -->
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom: 20px;">
+        <article class="panel detail-doc">
+          <!-- Governance header -->
+          <header class="doc-header">
             <div>
               <span class="scenario-code">${scenario.code}</span>
-              <h1 style="font-size:2.2rem; font-weight:700; margin-top:8px;">${scenario.title}</h1>
-              <p style="color:var(--text-secondary); font-size:1.1rem; margin-top: 4px;">Scenario Master Document</p>
+              <h1 class="doc-title">${scenario.title}</h1>
+              <p class="doc-kicker">Scenario master document</p>
             </div>
-            
-            <table style="font-size:0.8rem; border-collapse:collapse; background:rgba(0,0,0,0.1); border-radius:var(--border-radius-sm); overflow:hidden;">
-              <tr style="border-bottom:1px solid var(--glass-border);">
-                <th style="padding:6px 12px; text-align:left; color:var(--text-secondary);">Version</th>
-                <td style="padding:6px 12px; font-weight:500;">${scenario.version}</td>
-              </tr>
-              <tr style="border-bottom:1px solid var(--glass-border);">
-                <th style="padding:6px 12px; text-align:left; color:var(--text-secondary);">Last Reviewed</th>
-                <td style="padding:6px 12px;">${scenario.lastReviewed}</td>
-              </tr>
+            <dl class="doc-governance">
+              <dt>Version</dt><dd>${scenario.version || '—'}</dd>
+              <dt>Last reviewed</dt><dd>${scenario.lastReviewed || '—'}</dd>
+              <dt>Review due</dt><dd>${scenario.nextReviewDue || '—'}</dd>
+            </dl>
+          </header>
+
+          <table class="meta-table">
+            <tbody>
+              <tr><th scope="row">Author(s)</th><td>${scenario.authors || 'Not specified'}</td></tr>
+              <tr><th scope="row">Clinical reviewer</th><td>${scenario.clinicalReviewer || 'Not signed off'}</td></tr>
+              <tr><th scope="row">Educational reviewer</th><td>${scenario.educationalReviewer || 'Not signed off'}</td></tr>
               <tr>
-                <th style="padding:6px 12px; text-align:left; color:var(--text-secondary);">Review Due</th>
-                <td style="padding:6px 12px;">${scenario.nextReviewDue}</td>
+                <th scope="row">Based on a real case?</th>
+                <td>
+                  ${scenario.basedOnRealCase ? '<span class="badge badge-success"><i class="fa-solid fa-check" aria-hidden="true"></i> Yes</span>' : '<span class="badge badge-neutral">No</span>'}
+                  ${scenario.realCaseNotes ? `<p class="text-sm text-2" style="margin-top:4px;">${scenario.realCaseNotes}</p>` : ''}
+                </td>
               </tr>
-            </table>
-          </div>
-
-          <table class="meta-table">
-            <tr>
-              <th>Author(s)</th>
-              <td>${scenario.authors || 'Not specified'}</td>
-            </tr>
-            <tr>
-              <th>Clinical Reviewer</th>
-              <td>${scenario.clinicalReviewer || 'Not signed off'}</td>
-            </tr>
-            <tr>
-              <th>Educational Reviewer</th>
-              <td>${scenario.educationalReviewer || 'Not signed off'}</td>
-            </tr>
-            <tr>
-              <th>Based on a real case?</th>
-              <td>
-                ${scenario.basedOnRealCase ? '<span class="badge badge-admin"><i class="fa-solid fa-check"></i> Yes</span>' : '<span class="badge badge-readonly">No</span>'}
-                ${scenario.realCaseNotes ? `<p style="font-size:0.8rem; color:var(--text-muted); margin-top:4px;">${scenario.realCaseNotes}</p>` : ''}
-              </td>
-            </tr>
+            </tbody>
           </table>
 
-          <!-- 1. OVERVIEW -->
-          <div class="detail-section-header">
-            <i class="fa-solid fa-eye"></i> <h2>1. Scenario Overview</h2>
-          </div>
+          ${sec(1, 'Scenario overview')}
           <table class="meta-table">
-            <tr>
-              <th>Scenario summary</th>
-              <td style="font-weight: 500;">${scenario.overview?.summary || 'Not provided'}</td>
-            </tr>
-            <tr>
-              <th>Target learners</th>
-              <td>${scenario.overview?.targetLearners || 'Not specified'}</td>
-            </tr>
-            <tr>
-              <th>Pre-requisites</th>
-              <td>${scenario.overview?.prerequisites || 'None'}</td>
-            </tr>
-            <tr>
-              <th>Modality</th>
-              <td><span class="badge badge-readonly">${scenario.overview?.modality || 'Not specified'}</span></td>
-            </tr>
-            <tr>
-              <th>Location</th>
-              <td>${scenario.overview?.location || 'Not specified'}</td>
-            </tr>
-            <tr>
-              <th>Scenario duration</th>
-              <td>${scenario.overview?.duration} minutes</td>
-            </tr>
-            <tr>
-              <th>Debrief duration</th>
-              <td>${scenario.overview?.debriefDuration} minutes</td>
-            </tr>
-            <tr>
-              <th>Total session time</th>
-              <td>${scenario.overview?.totalSessionTime} minutes (including prebrief)</td>
-            </tr>
+            <tbody>
+              <tr><th scope="row">Summary</th><td>${scenario.overview?.summary || 'Not provided'}</td></tr>
+              <tr><th scope="row">Target learners</th><td>${scenario.overview?.targetLearners || 'Not specified'}</td></tr>
+              <tr><th scope="row">Pre-requisites</th><td>${scenario.overview?.prerequisites || 'None'}</td></tr>
+              <tr><th scope="row">Modality</th><td>${scenario.overview?.modality || 'Not specified'}</td></tr>
+              <tr><th scope="row">Location</th><td>${scenario.overview?.location || 'Not specified'}</td></tr>
+              <tr><th scope="row">Scenario duration</th><td>${scenario.overview?.duration ?? '—'} min</td></tr>
+              <tr><th scope="row">Debrief duration</th><td>${scenario.overview?.debriefDuration ?? '—'} min</td></tr>
+              <tr><th scope="row">Total session time</th><td>${scenario.overview?.totalSessionTime ?? '—'} min, including prebrief</td></tr>
+            </tbody>
           </table>
 
-          <!-- 2. LEARNING OUTCOMES -->
-          <div class="detail-section-header">
-            <i class="fa-solid fa-graduation-cap"></i> <h2>2. Learning Outcomes</h2>
-          </div>
-          
+          ${sec(2, 'Learning outcomes')}
           <div class="outcomes-grid">
-            <div class="glass-card">
-              <h4 style="margin-bottom:12px; color:var(--text-secondary);"><i class="fa-solid fa-circle-nodes"></i> Technical / Clinical Outcomes</h4>
+            <div class="card-inset">
+              <h3>Technical / clinical</h3>
               <ul class="outcome-list">
                 ${techOutcomes.map((o, index) => `
                   <li class="outcome-item">
-                    <strong>#${index + 1}:</strong> ${o.outcome}
+                    <span class="outcome-num">${index + 1}.</span> ${o.outcome}
                     ${o.mapping ? `<br><span class="outcome-mapping">${o.mapping}</span>` : ''}
                   </li>
-                `).join('') || '<p style="color:var(--text-muted); font-style:italic;">No technical outcomes entered.</p>'}
+                `).join('') || none('No technical outcomes entered.')}
               </ul>
             </div>
-            
-            <div class="glass-card">
-              <h4 style="margin-bottom:12px; color:var(--text-secondary);"><i class="fa-solid fa-people-arrows"></i> Non-Technical / Behavioural Outcomes</h4>
+            <div class="card-inset">
+              <h3>Non-technical / behavioural</h3>
               <ul class="outcome-list">
                 ${nonTechOutcomes.map((o, index) => `
                   <li class="outcome-item">
-                    <strong>#${index + 1}:</strong> ${o.outcome}
+                    <span class="outcome-num">${index + 1}.</span> ${o.outcome}
                     ${o.mapping ? `<br><span class="outcome-mapping">${o.mapping}</span>` : ''}
                   </li>
-                `).join('') || '<p style="color:var(--text-muted); font-style:italic;">No non-technical outcomes entered.</p>'}
+                `).join('') || none('No non-technical outcomes entered.')}
               </ul>
             </div>
           </div>
 
-          <!-- 3. PATIENT INFORMATION -->
-          <div class="detail-section-header">
-            <i class="fa-solid fa-hospital-user"></i> <h2>3. Patient Information</h2>
+          ${sec(3, 'Patient information')}
+          <h3 class="doc-subhead">Demographics</h3>
+          <div class="table-scroll">
+            <table class="meta-table">
+              <thead>
+                <tr><th>Name</th><th>Age</th><th>Sex</th><th>Weight</th><th>Identifier (MRN/NHS)</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="strong-cell">${scenario.patientInfo?.demographics?.name || 'Sam Phillips'}</td>
+                  <td>${scenario.patientInfo?.demographics?.age || ''}</td>
+                  <td>${scenario.patientInfo?.demographics?.sex || ''}</td>
+                  <td>${scenario.patientInfo?.demographics?.weight || ''}</td>
+                  <td class="mono">${scenario.patientInfo?.demographics?.identifier || 'Not provided'}</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-          
-          <h4 style="margin-bottom:8px; color:var(--text-secondary);">Demographics</h4>
-          <table class="meta-table" style="margin-bottom:24px;">
-            <thead>
-              <tr style="background:rgba(255,255,255,0.02);">
-                <th>Name</th>
-                <th>Age</th>
-                <th>Sex</th>
-                <th>Weight</th>
-                <th>Identifier (MRN/NHS)</th>
-              </tr>
-            </thead>
+
+          <h3 class="doc-subhead">Clinical background</h3>
+          <table class="meta-table">
             <tbody>
-              <tr>
-                <td style="font-weight:600;">${scenario.patientInfo?.demographics?.name || 'Sam Phillips'}</td>
-                <td>${scenario.patientInfo?.demographics?.age || ''}</td>
-                <td>${scenario.patientInfo?.demographics?.sex || ''}</td>
-                <td>${scenario.patientInfo?.demographics?.weight || ''}</td>
-                <td style="font-family:var(--font-mono); font-size:0.85rem;">${scenario.patientInfo?.demographics?.identifier || 'Not provided'}</td>
-              </tr>
+              <tr><th scope="row">Presenting complaint</th><td class="strong-cell">“${scenario.patientInfo?.background?.presentingComplaint || ''}”</td></tr>
+              <tr><th scope="row">History of presenting complaint</th><td>${scenario.patientInfo?.background?.history || ''}</td></tr>
+              <tr><th scope="row">Past medical history</th><td>${scenario.patientInfo?.background?.pastMedicalHistory || ''}</td></tr>
+              <tr><th scope="row">Current medications</th><td>${scenario.patientInfo?.background?.currentMedications || ''}</td></tr>
+              <tr><th scope="row">Allergies</th><td><span class="flag-text">${scenario.patientInfo?.background?.allergies || 'No known allergies'}</span></td></tr>
+              <tr><th scope="row">Social / family history</th><td>${scenario.patientInfo?.background?.socialHistory || ''}</td></tr>
+              <tr><th scope="row">Ideas, concerns, expectations</th><td>${scenario.patientInfo?.background?.ice || ''}</td></tr>
             </tbody>
           </table>
 
-          <h4 style="margin-bottom:8px; color:var(--text-secondary);">Clinical Background</h4>
-          <table class="meta-table">
-            <tr>
-              <th>Presenting complaint</th>
-              <td><strong>"${scenario.patientInfo?.background?.presentingComplaint || ''}"</strong></td>
-            </tr>
-            <tr>
-              <th>History of presenting complaint</th>
-              <td>${scenario.patientInfo?.background?.history || ''}</td>
-            </tr>
-            <tr>
-              <th>Past medical history</th>
-              <td>${scenario.patientInfo?.background?.pastMedicalHistory || ''}</td>
-            </tr>
-            <tr>
-              <th>Current medications</th>
-              <td>${scenario.patientInfo?.background?.currentMedications || ''}</td>
-            </tr>
-            <tr>
-              <th>Allergies</th>
-              <td><span style="color:var(--accent-red); font-weight:500;">${scenario.patientInfo?.background?.allergies || 'No known allergies'}</span></td>
-            </tr>
-            <tr>
-              <th>Social / family history</th>
-              <td>${scenario.patientInfo?.background?.socialHistory || ''}</td>
-            </tr>
-            <tr>
-              <th>Ideas, concerns, expectations</th>
-              <td>${scenario.patientInfo?.background?.ice || ''}</td>
-            </tr>
-          </table>
-
-          <!-- 4. HANDOVER -->
-          <div class="detail-section-header">
-            <i class="fa-solid fa-volume-high"></i> <h2>4. Learner Handover (SBAR)</h2>
-          </div>
+          ${sec(4, 'Learner handover (SBAR)')}
           ${handovers.map(h => `
-            <div class="glass-card" style="margin-bottom:14px;">
-              <h4 style="margin-bottom:10px; color:var(--accent-blue);"><i class="fa-solid fa-user-tag"></i> Role receiving: ${h.role}</h4>
+            <div class="card-inset sbar-card">
+              <h3 class="block-title"><i class="fa-solid fa-user-doctor" aria-hidden="true"></i> Handover to ${h.role}</h3>
               <div class="sbar-container">
-                <div class="sbar-item">
-                  <span class="sbar-letter">S</span>
-                  <div><strong>Situation:</strong> ${h.situation}</div>
-                </div>
-                <div class="sbar-item">
-                  <span class="sbar-letter">B</span>
-                  <div><strong>Background:</strong> ${h.background}</div>
-                </div>
-                <div class="sbar-item">
-                  <span class="sbar-letter">A</span>
-                  <div><strong>Assessment:</strong> ${h.assessment}</div>
-                </div>
-                <div class="sbar-item">
-                  <span class="sbar-letter">R</span>
-                  <div><strong>Recommendation:</strong> ${h.recommendation}</div>
-                </div>
+                <div class="sbar-item"><span class="sbar-letter" aria-hidden="true">S</span><div><strong>Situation:</strong> ${h.situation}</div></div>
+                <div class="sbar-item"><span class="sbar-letter" aria-hidden="true">B</span><div><strong>Background:</strong> ${h.background}</div></div>
+                <div class="sbar-item"><span class="sbar-letter" aria-hidden="true">A</span><div><strong>Assessment:</strong> ${h.assessment}</div></div>
+                <div class="sbar-item"><span class="sbar-letter" aria-hidden="true">R</span><div><strong>Recommendation:</strong> ${h.recommendation}</div></div>
               </div>
             </div>
-          `).join('') || '<p style="color:var(--text-muted); font-style:italic;">No handovers entered.</p>'}
+          `).join('') || none('No handovers entered.')}
 
-          <!-- 5. FACULTY & ROLES -->
-          <div class="detail-section-header">
-            <i class="fa-solid fa-users-gear"></i> <h2>5. Faculty & Roles</h2>
+          ${sec(5, 'Faculty & roles')}
+          <h3 class="doc-subhead">Facilitator team</h3>
+          <div class="table-scroll">
+            <table class="meta-table">
+              <thead>
+                <tr><th style="width:200px;">Role</th><th>Responsibilities</th><th style="width:120px;">Required?</th></tr>
+              </thead>
+              <tbody>
+                ${facilitators.map(f => `
+                  <tr>
+                    <td class="strong-cell">${f.role}</td>
+                    <td>${f.responsibilities}</td>
+                    <td><span class="badge ${f.required === 'Essential' ? 'badge-accent' : 'badge-neutral'}">${f.required}</span></td>
+                  </tr>
+                `).join('') || '<tr><td colspan="3" class="empty-note">No facilitators entered.</td></tr>'}
+              </tbody>
+            </table>
           </div>
-          
-          <h4 style="margin-bottom:8px; color:var(--text-secondary);">Facilitator Team</h4>
-          <table class="meta-table" style="margin-bottom:24px;">
-            <thead>
-              <tr style="background:rgba(255,255,255,0.02);">
-                <th style="width:200px;">Role</th>
-                <th>Responsibilities</th>
-                <th style="width:120px;">Required?</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${facilitators.map(f => `
-                <tr>
-                  <td style="font-weight:600;">${f.role}</td>
-                  <td>${f.responsibilities}</td>
-                  <td><span class="badge ${f.required === 'Essential' ? 'badge-admin' : 'badge-readonly'}">${f.required}</span></td>
-                </tr>
-              `).join('') || '<tr><td colspan="3">No facilitators entered.</td></tr>'}
-            </tbody>
-          </table>
 
-          <h4 style="margin-bottom:8px; color:var(--text-secondary);">In-Scenario Roles (Confederates / Simulated Participants)</h4>
+          <h3 class="doc-subhead">In-scenario roles (confederates / simulated participants)</h3>
+          <div class="table-scroll">
+            <table class="meta-table">
+              <thead>
+                <tr><th style="width:200px;">Role</th><th>Purpose in scenario</th><th>Key script / behaviours</th></tr>
+              </thead>
+              <tbody>
+                ${SPs.map(sp => `
+                  <tr>
+                    <td class="strong-cell">${sp.role}</td>
+                    <td>${sp.purpose}</td>
+                    <td class="script-cell">${sp.script}</td>
+                  </tr>
+                `).join('') || '<tr><td colspan="3" class="empty-note">No simulated participant roles entered.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+
+          ${sec(6, 'Environment & equipment')}
+          <h3 class="doc-subhead">Setup at scenario start</h3>
           <table class="meta-table">
-            <thead>
-              <tr style="background:rgba(255,255,255,0.02);">
-                <th style="width:200px;">Role</th>
-                <th>Purpose in Scenario</th>
-                <th>Key Script / Behaviours</th>
-              </tr>
-            </thead>
             <tbody>
-              ${SPs.map(sp => `
-                <tr>
-                  <td style="font-weight:600;">${sp.role}</td>
-                  <td>${sp.purpose}</td>
-                  <td style="font-style:italic; border-left: 3px solid var(--accent-amber);">${sp.script}</td>
-                </tr>
-              `).join('') || '<tr><td colspan="3">No simulated participant roles entered.</td></tr>'}
+              <tr><th scope="row">Location / setting</th><td>${scenario.environment?.setup?.location || ''}</td></tr>
+              <tr><th scope="row">Simulator</th><td>${scenario.environment?.setup?.simulator || ''}</td></tr>
+              <tr><th scope="row">Patient position</th><td>${scenario.environment?.setup?.position || ''}</td></tr>
+              <tr><th scope="row">Monitor setup</th><td>${scenario.environment?.setup?.monitorSetup || ''}</td></tr>
+              <tr><th scope="row">Vascular access</th><td>${scenario.environment?.setup?.vascularAccess || ''}</td></tr>
+              <tr><th scope="row">Oxygen at start</th><td>${scenario.environment?.setup?.oxygenAtStart || ''}</td></tr>
+              <tr><th scope="row">Fluids running</th><td>${scenario.environment?.setup?.fluidsRunning || ''}</td></tr>
+              <tr><th scope="row">Moulage</th><td>${scenario.environment?.setup?.moulage || ''}</td></tr>
             </tbody>
-          </table>
-
-          <!-- 6. ENVIRONMENT & EQUIPMENT -->
-          <div class="detail-section-header">
-            <i class="fa-solid fa-toolbox"></i> <h2>6. Environment & Equipment</h2>
-          </div>
-          
-          <h4 style="margin-bottom:8px; color:var(--text-secondary);">Setup at Scenario Start</h4>
-          <table class="meta-table" style="margin-bottom:24px;">
-            <tr>
-              <th>Location / setting</th>
-              <td>${scenario.environment?.setup?.location || ''}</td>
-            </tr>
-            <tr>
-              <th>Simulator</th>
-              <td>${scenario.environment?.setup?.simulator || ''}</td>
-            </tr>
-            <tr>
-              <th>Patient position</th>
-              <td>${scenario.environment?.setup?.position || ''}</td>
-            </tr>
-            <tr>
-              <th>Monitor setup</th>
-              <td>${scenario.environment?.setup?.monitorSetup || ''}</td>
-            </tr>
-            <tr>
-              <th>Vascular access</th>
-              <td>${scenario.environment?.setup?.vascularAccess || ''}</td>
-            </tr>
-            <tr>
-              <th>Oxygen at start</th>
-              <td>${scenario.environment?.setup?.oxygenAtStart || ''}</td>
-            </tr>
-            <tr>
-              <th>Fluids running</th>
-              <td>${scenario.environment?.setup?.fluidsRunning || ''}</td>
-            </tr>
-            <tr>
-              <th>Moulage</th>
-              <td style="color:var(--accent-red);">${scenario.environment?.setup?.moulage || ''}</td>
-            </tr>
           </table>
 
           <div class="outcomes-grid">
-            <div class="glass-card">
-              <h4 style="margin-bottom:12px; color:var(--text-secondary);"><i class="fa-solid fa-list-check"></i> Equipment Checklist</h4>
+            <div class="card-inset">
+              <h3>Equipment checklist</h3>
               <ul class="outcome-list">
                 ${equipment.map(e => `
-                  <li class="outcome-item" style="display:flex; justify-content:space-between;">
-                    <span><i class="fa-regular fa-square"></i> ${e.item} <span style="color:var(--text-muted); font-size:0.8rem;">(${e.category})</span></span>
-                    <span style="font-weight:500;">Qty: ${e.qty}</span>
+                  <li class="outcome-item outcome-row">
+                    <span>${e.item} <span class="text-xs muted">· ${e.category}</span></span>
+                    <span class="nowrap text-2">Qty ${e.qty}</span>
                   </li>
-                `).join('') || '<p style="color:var(--text-muted); font-style:italic;">No equipment checklist entered.</p>'}
+                `).join('') || none('No equipment checklist entered.')}
               </ul>
             </div>
-
-            <div class="glass-card">
-              <h4 style="margin-bottom:12px; color:var(--text-secondary);"><i class="fa-solid fa-pills"></i> Medications Available</h4>
+            <div class="card-inset">
+              <h3>Medications available</h3>
               <ul class="outcome-list">
                 ${medications.map(m => `
                   <li class="outcome-item">
-                    <strong style="color:var(--accent-blue);">${m.drug}</strong> - ${m.route} (${m.strength})
-                    ${m.notes ? `<p style="font-size:0.75rem; color:var(--text-muted); margin-top:2px;">Notes: ${m.notes}</p>` : ''}
+                    <strong>${m.drug}</strong> · ${m.route} (${m.strength})
+                    ${m.notes ? `<p class="text-xs text-2" style="margin-top:2px;">${m.notes}</p>` : ''}
                   </li>
-                `).join('') || '<p style="color:var(--text-muted); font-style:italic;">No medications specified.</p>'}
+                `).join('') || none('No medications specified.')}
               </ul>
             </div>
           </div>
 
-          <!-- 7. SCENARIO PROGRESSION PHASES -->
-          <div class="detail-section-header">
-            <i class="fa-solid fa-arrow-down-short-wide"></i> <h2>7. Scenario Progression</h2>
-          </div>
-          
-          <div style="display:flex; flex-direction:column; gap:20px;">
+          ${sec(7, 'Scenario progression')}
+          <div class="phase-stack">
             ${progression.map((p, index) => `
-              <div class="glass-card" style="border-top: 4px solid var(--accent-blue);">
-                <div class="flex-between m-b-20" style="margin-bottom:14px;">
-                  <h3 style="color:var(--accent-blue); font-size:1.2rem;">Phase ${index + 1} — ${p.phaseName}</h3>
-                  <span class="badge badge-readonly"><i class="fa-solid fa-clock"></i> ${p.duration}</span>
+              <section class="phase-card">
+                <div class="phase-head">
+                  <h3><span class="phase-index">P${index + 1}</span>${p.phaseName}</h3>
+                  <span class="badge badge-neutral"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${p.duration}</span>
                 </div>
-                
-                <table class="meta-table" style="margin-bottom:14px; font-size:0.85rem;">
-                  <tr>
-                    <th style="width:160px;">Phase trigger</th>
-                    <td><strong>${p.trigger}</strong></td>
-                  </tr>
-                </table>
+                <p class="phase-trigger">Trigger: <strong>${p.trigger}</strong></p>
 
-                <h4 style="font-size:0.8rem; text-transform:uppercase; color:var(--text-secondary); margin-bottom:6px;">Target Vital Signs</h4>
-                <div class="grid-3 m-b-20" style="display:grid; grid-template-columns: repeat(6, 1fr); gap:10px; margin-bottom:16px;">
-                  <div style="background:#000; border-radius:4px; padding:6px 10px; border:1px solid #111; text-align:center;">
-                    <div style="font-size:0.6rem; color:#10b981; font-weight:bold;">HR</div>
-                    <div style="font-size:1.3rem; font-weight:700; color:#10b981; font-family:var(--font-mono);">${p.vitals?.hr || '—'}</div>
-                  </div>
-                  <div style="background:#000; border-radius:4px; padding:6px 10px; border:1px solid #111; text-align:center;">
-                    <div style="font-size:0.6rem; color:#3b82f6; font-weight:bold;">RR</div>
-                    <div style="font-size:1.3rem; font-weight:700; color:#3b82f6; font-family:var(--font-mono);">${p.vitals?.rr || '—'}</div>
-                  </div>
-                  <div style="background:#000; border-radius:4px; padding:6px 10px; border:1px solid #111; text-align:center;">
-                    <div style="font-size:0.6rem; color:#eab308; font-weight:bold;">SpO₂</div>
-                    <div style="font-size:1.3rem; font-weight:700; color:#eab308; font-family:var(--font-mono);">${p.vitals?.spo2 || '—'}%</div>
-                  </div>
-                  <div style="background:#000; border-radius:4px; padding:6px 10px; border:1px solid #111; text-align:center;">
-                    <div style="font-size:0.6rem; color:#ef4444; font-weight:bold;">BP</div>
-                    <div style="font-size:1.3rem; font-weight:700; color:#ef4444; font-family:var(--font-mono);">${p.vitals?.bp || '—'}</div>
-                  </div>
-                  <div style="background:#000; border-radius:4px; padding:6px 10px; border:1px solid #111; text-align:center;">
-                    <div style="font-size:0.6rem; color:#f43f5e; font-weight:bold;">Temp</div>
-                    <div style="font-size:1.3rem; font-weight:700; color:#f43f5e; font-family:var(--font-mono);">${p.vitals?.temp || '—'}°C</div>
-                  </div>
-                  <div style="background:#000; border-radius:4px; padding:6px 10px; border:1px solid #111; text-align:center;">
-                    <div style="font-size:0.6rem; color:#a855f7; font-weight:bold;">GCS</div>
-                    <div style="font-size:1.3rem; font-weight:700; color:#a855f7; font-family:var(--font-mono);">${p.vitals?.gcs || '—'}</div>
-                  </div>
+                <div class="vitals-row" aria-label="Target vital signs">
+                  ${vitalChip('vital-hr', 'HR', p.vitals?.hr || '—')}
+                  ${vitalChip('vital-rr', 'RR', p.vitals?.rr || '—')}
+                  ${vitalChip('vital-spo2', 'SpO₂', `${p.vitals?.spo2 || '—'}%`)}
+                  ${vitalChip('vital-bp', 'BP', p.vitals?.bp || '—')}
+                  ${vitalChip('vital-temp', 'Temp', `${p.vitals?.temp || '—'}°C`)}
+                  ${vitalChip('vital-gcs', 'GCS', p.vitals?.gcs || '—')}
                 </div>
 
-                <div class="grid-2 m-b-20" style="margin-bottom:14px;">
-                  <div class="glass-card" style="padding:12px;">
-                    <h5 style="color:var(--text-secondary); margin-bottom:6px; font-size:0.8rem;">Patient Presentation & Dialogue</h5>
-                    <p style="font-size:0.85rem; margin-bottom:4px;"><strong>Look:</strong> ${p.patientPresentation?.appearance || '—'}</p>
-                    <p style="font-size:0.85rem; margin-bottom:6px;"><strong>Mood:</strong> ${p.patientPresentation?.mood || '—'}</p>
-                    <p style="font-size:0.85rem; font-style:italic; color:var(--accent-amber); border-left:2px solid var(--accent-amber); padding-left:8px;">
-                      " ${p.patientPresentation?.keyLines || '—'} "
-                    </p>
+                <div class="split-2">
+                  <div class="card-inset">
+                    <h4 class="block-title"><i class="fa-solid fa-hospital-user" aria-hidden="true"></i> Presentation &amp; dialogue</h4>
+                    <p class="block-text"><strong>Look:</strong> ${p.patientPresentation?.appearance || '—'}</p>
+                    <p class="block-text"><strong>Mood:</strong> ${p.patientPresentation?.mood || '—'}</p>
+                    ${p.patientPresentation?.keyLines ? `<p class="quote">“${p.patientPresentation.keyLines}”</p>` : ''}
                   </div>
-                  
-                  <div class="glass-card" style="padding:12px;">
-                    <h5 style="color:var(--text-secondary); margin-bottom:6px; font-size:0.8rem;">Investigations Available</h5>
+                  <div class="card-inset">
+                    <h4 class="block-title"><i class="fa-solid fa-vial" aria-hidden="true"></i> Investigations available</h4>
                     ${p.investigations?.map(i => `
-                      <div style="font-size:0.8rem; border-bottom:1px solid rgba(255,255,255,0.03); padding:4px 0;">
-                        <strong>${i.name}:</strong> ${i.result}
-                      </div>
-                    `).join('') || '<p style="color:var(--text-muted); font-size:0.8rem;">None in this phase.</p>'}
+                      <div class="kv-line"><strong>${i.name}:</strong> ${i.result}</div>
+                    `).join('') || none('None in this phase.')}
                   </div>
                 </div>
 
-                <div class="grid-2">
-                  <div class="glass-card" style="padding:12px;">
-                    <h5 style="color:var(--accent-emerald); margin-bottom:6px; font-size:0.8rem;"><i class="fa-solid fa-check-double"></i> Expected Learner Actions</h5>
-                    <ul style="padding-left:14px; font-size:0.8rem; color:var(--text-secondary);">
+                <div class="split-2">
+                  <div class="card-inset">
+                    <h4 class="block-title is-success"><i class="fa-solid fa-check-double" aria-hidden="true"></i> Expected learner actions</h4>
+                    <ul class="plain-list">
                       ${p.expectedActions?.map(a => `<li><strong>${a.role}:</strong> ${a.action}</li>`).join('') || '<li>None</li>'}
                     </ul>
                   </div>
-
-                  <div class="glass-card" style="padding:12px;">
-                    <h5 style="color:var(--accent-amber); margin-bottom:6px; font-size:0.8rem;"><i class="fa-solid fa-triangle-exclamation"></i> Cues & Rescue Prompts</h5>
-                    <ul style="padding-left:14px; font-size:0.8rem; color:var(--text-secondary);">
-                      ${p.cues?.map(c => `<li>If <em>${c.condition}</em>: <strong style="color:var(--text-primary); font-weight:500;">${c.cue}</strong></li>`).join('') || '<li>None</li>'}
+                  <div class="card-inset">
+                    <h4 class="block-title is-warning"><i class="fa-solid fa-life-ring" aria-hidden="true"></i> Cues &amp; rescue prompts</h4>
+                    <ul class="plain-list">
+                      ${p.cues?.map(c => `<li>${c.condition} → <strong>${c.cue}</strong></li>`).join('') || '<li>None</li>'}
                     </ul>
                   </div>
                 </div>
-
-              </div>
-            `).join('')}
+              </section>
+            `).join('') || none('No progression phases defined.')}
           </div>
 
-          <!-- 8. PREBRIEF -->
-          <div class="detail-section-header">
-            <i class="fa-solid fa-clipboard-list"></i> <h2>8. Prebrief</h2>
-          </div>
+          ${sec(8, 'Prebrief')}
           <table class="meta-table">
-            <tr>
-              <th>Prebrief lead</th>
-              <td>${scenario.prebrief?.lead || 'Not specified'}</td>
-            </tr>
-            <tr>
-              <th>Estimated duration</th>
-              <td>${scenario.prebrief?.duration || '10'} minutes</td>
-            </tr>
-            <tr>
-              <th>Local variations / notes</th>
-              <td>${scenario.prebrief?.notes || 'None'}</td>
-            </tr>
-            <tr>
-              <th>ASPiH / Safety Checklist</th>
-              <td>
-                <ul style="padding-left:20px; font-size:0.85rem; color:var(--text-secondary);">
-                  ${scenario.prebrief?.checklist?.map(c => `
-                    <li style="margin-bottom:4px;"><i class="fa-regular fa-square-check" style="color:var(--accent-emerald);"></i> ${c}</li>
-                  `).join('') || '<li>No checklist items saved.</li>'}
-                </ul>
-              </td>
-            </tr>
+            <tbody>
+              <tr><th scope="row">Prebrief lead</th><td>${scenario.prebrief?.lead || 'Not specified'}</td></tr>
+              <tr><th scope="row">Estimated duration</th><td>${scenario.prebrief?.duration || '10'} min</td></tr>
+              <tr><th scope="row">Local variations / notes</th><td>${scenario.prebrief?.notes || 'None'}</td></tr>
+              <tr>
+                <th scope="row">ASPiH / safety checklist</th>
+                <td>
+                  <ul class="check-list">
+                    ${scenario.prebrief?.checklist?.map(c => `
+                      <li><i class="fa-solid fa-check" aria-hidden="true"></i> <span>${c}</span></li>
+                    `).join('') || '<li>No checklist items saved.</li>'}
+                  </ul>
+                </td>
+              </tr>
+            </tbody>
           </table>
 
-          <!-- 9. DEBRIEF PLAN (PEARLS) -->
-          <div class="detail-section-header">
-            <i class="fa-solid fa-comments"></i> <h2>9. Debrief Plan (PEARLS)</h2>
-          </div>
-          
+          ${sec(9, 'Debrief plan (PEARLS)')}
           <div class="debrief-guidance">
-            <h4 style="color:var(--accent-purple); margin-bottom:10px;"><i class="fa-solid fa-graduation-cap"></i> Promoting Excellence and Reflective Learning in Simulation</h4>
-            <p style="font-size:0.9rem; color:var(--text-secondary);">Using the blended debriefing framework by Eppich & Cheng (2015). Focus on clinical reasoning, communication, and crisis resource management.</p>
+            <h4>Promoting Excellence and Reflective Learning in Simulation</h4>
+            <p>Blended debriefing framework (Eppich &amp; Cheng, 2015). Focus on clinical reasoning, communication and crisis resource management.</p>
           </div>
 
-          <div style="display:flex; flex-direction:column; gap:16px;">
-            <div class="glass-card">
-              <h5 style="color:var(--accent-purple); font-size:0.95rem; margin-bottom:6px;">Phase 1 — Reactions (≈ ${scenario.debrief?.reactions?.duration || '3'} min)</h5>
-              <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:6px;">Surfaces feelings and vents emotions in a psychologically safe space.</p>
-              <p style="font-size:0.95rem; font-style:italic; font-weight:500;">" ${scenario.debrief?.reactions?.question || ''} "</p>
-            </div>
-
-            <div class="glass-card">
-              <h5 style="color:var(--accent-purple); font-size:0.95rem; margin-bottom:6px;">Phase 2 — Description (≈ ${scenario.debrief?.description?.duration || '3'} min)</h5>
-              <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:6px;">Establish a shared clinical baseline of what happened in the scenario.</p>
-              <p style="font-size:0.95rem; font-style:italic; font-weight:500;">" ${scenario.debrief?.description?.question || ''} "</p>
-            </div>
-
-            <div class="glass-card">
-              <h5 style="color:var(--accent-purple); font-size:0.95rem; margin-bottom:6px;">Phase 3 — Analysis (≈ 20 min)</h5>
-              <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:10px;">Deep dive into key learning objectives matching strategy to topic.</p>
-              
-              <table class="meta-table" style="font-size:0.85rem; margin-bottom:0;">
+          <div class="card-inset debrief-phase">
+            <h4>1 · Reactions <span class="text-sm muted">≈ ${scenario.debrief?.reactions?.duration || '3'} min</span></h4>
+            <p class="phase-purpose">Surface feelings and let the group decompress in a psychologically safe space.</p>
+            <p class="prompt-line">“${scenario.debrief?.reactions?.question || ''}”</p>
+          </div>
+          <div class="card-inset debrief-phase">
+            <h4>2 · Description <span class="text-sm muted">≈ ${scenario.debrief?.description?.duration || '3'} min</span></h4>
+            <p class="phase-purpose">Establish a shared clinical baseline of what happened.</p>
+            <p class="prompt-line">“${scenario.debrief?.description?.question || ''}”</p>
+          </div>
+          <div class="card-inset debrief-phase">
+            <h4>3 · Analysis <span class="text-sm muted">≈ 20 min</span></h4>
+            <p class="phase-purpose">Work through the key learning objectives, matching strategy to topic.</p>
+            <div class="table-scroll" style="margin-bottom:0;">
+              <table class="meta-table" style="background: var(--color-surface);">
                 <thead>
-                  <tr style="background:rgba(255,255,255,0.01);">
-                    <th>Learning Point</th>
-                    <th style="width:160px;">Strategy</th>
-                    <th>Suggested Question / Script</th>
-                  </tr>
+                  <tr><th>Learning point</th><th style="width:160px;">Strategy</th><th>Suggested question / script</th></tr>
                 </thead>
                 <tbody>
                   ${scenario.debrief?.analysis?.map(a => `
                     <tr>
-                      <td style="font-weight:600;">${a.point}</td>
-                      <td><span class="badge badge-readonly">${a.strategy}</span></td>
-                      <td style="font-style:italic; border-left:3px solid var(--accent-purple);">${a.question}</td>
+                      <td class="strong-cell">${a.point}</td>
+                      <td><span class="badge badge-neutral">${a.strategy}</span></td>
+                      <td class="script-cell">${a.question}</td>
                     </tr>
-                  `).join('') || '<tr><td colspan="3">No analysis points created.</td></tr>'}
+                  `).join('') || '<tr><td colspan="3" class="empty-note">No analysis points created.</td></tr>'}
                 </tbody>
               </table>
             </div>
-
-            <div class="glass-card">
-              <h5 style="color:var(--accent-purple); font-size:0.95rem; margin-bottom:6px;">Phase 4 — Summary (≈ ${scenario.debrief?.summary?.duration || '4'} min)</h5>
-              <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:10px;">Consolidate takeaways and lessons learned.</p>
-              <p style="font-size:0.95rem; font-style:italic; font-weight:500; margin-bottom:12px;">" ${scenario.debrief?.summary?.question || ''} "</p>
-              
-              <h5 style="font-size:0.8rem; text-transform:uppercase; color:var(--text-secondary); margin-bottom:6px;">Faculty Take-Home Points</h5>
-              <ul style="padding-left:16px; font-size:0.85rem; color:var(--text-secondary);">
-                ${scenario.debrief?.summary?.points?.map(p => `<li>${p}</li>`).join('') || '<li>None</li>'}
-              </ul>
-            </div>
+          </div>
+          <div class="card-inset debrief-phase">
+            <h4>4 · Summary <span class="text-sm muted">≈ ${scenario.debrief?.summary?.duration || '4'} min</span></h4>
+            <p class="phase-purpose">Consolidate take-aways and lessons learned.</p>
+            <p class="prompt-line">“${scenario.debrief?.summary?.question || ''}”</p>
+            <span class="subhead" style="margin-top: var(--space-sm);">Faculty take-home points</span>
+            <ul class="plain-list">
+              ${scenario.debrief?.summary?.points?.map(p => `<li>${p}</li>`).join('') || '<li>None</li>'}
+            </ul>
           </div>
 
-          <!-- 10. ASPIH STANDARDS -->
-          <div class="detail-section-header">
-            <i class="fa-solid fa-certificate"></i> <h2>10. ASPiH Standards 2023 Mapping</h2>
+          ${sec(10, 'ASPiH Standards 2023 mapping')}
+          <div class="table-scroll">
+            <table class="meta-table">
+              <thead>
+                <tr><th>Standard domain</th><th>How it is covered</th><th style="width:130px;">Status</th></tr>
+              </thead>
+              <tbody>
+                ${scenario.aspihMapping?.map(m => `
+                  <tr>
+                    <td class="strong-cell">${m.domain}</td>
+                    <td class="text-2">${m.coveredBy}</td>
+                    <td>${m.status ? '<span class="badge badge-success"><i class="fa-solid fa-check" aria-hidden="true"></i> Met</span>' : '<span class="badge badge-danger"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Not met</span>'}</td>
+                  </tr>
+                `).join('') || '<tr><td colspan="3" class="empty-note">No ASPiH mapping exists.</td></tr>'}
+              </tbody>
+            </table>
           </div>
+
+          ${sec(11, 'Supporting materials & version history')}
           <table class="meta-table">
-            <thead>
-              <tr style="background:rgba(255,255,255,0.02);">
-                <th>ASPiH Standard Domain</th>
-                <th>How Covered in Scenario</th>
-                <th style="width:100px; text-align:center;">Status</th>
-              </tr>
-            </thead>
             <tbody>
-              ${scenario.aspihMapping?.map(m => `
-                <tr>
-                  <td style="font-weight:500; font-size:0.85rem;">${m.domain}</td>
-                  <td style="font-size:0.85rem; color:var(--text-secondary);">${m.coveredBy}</td>
-                  <td style="text-align:center;">
-                    ${m.status ? '<span class="badge badge-admin"><i class="fa-solid fa-check"></i> Standard Met</span>' : '<span class="badge badge-danger">Not Met</span>'}
-                  </td>
-                </tr>
-              `).join('') || '<tr><td colspan="3">No ASPiH mapping exists.</td></tr>'}
+              <tr><th scope="row">Clinical guidelines</th><td>${scenario.references?.guidelines || 'None'}</td></tr>
+              <tr><th scope="row">Evidence base / papers</th><td>${scenario.references?.evidenceBase || 'None'}</td></tr>
+              <tr><th scope="row">Pre-learning links</th><td>${scenario.references?.preLearning || 'None'}</td></tr>
+              <tr><th scope="row">Related scenarios</th><td>${scenario.references?.relatedScenarios || 'None'}</td></tr>
             </tbody>
           </table>
 
-          <!-- 11. REFERENCES & HISTORY -->
-          <div class="detail-section-header">
-            <i class="fa-solid fa-book-bookmark"></i> <h2>11. Supporting Materials & Version History</h2>
+          <h3 class="doc-subhead">Version history</h3>
+          <div class="table-scroll">
+            <table class="meta-table">
+              <thead>
+                <tr><th style="width:90px;">Version</th><th style="width:130px;">Date</th><th style="width:180px;">Author</th><th>Summary of change</th></tr>
+              </thead>
+              <tbody>
+                ${versionHistory.map(v => `
+                  <tr>
+                    <td class="mono strong-cell">${v.version}</td>
+                    <td>${v.date}</td>
+                    <td>${v.author}</td>
+                    <td class="text-2">${v.change}</td>
+                  </tr>
+                `).join('') || '<tr><td colspan="4" class="empty-note">No version history recorded.</td></tr>'}
+              </tbody>
+            </table>
           </div>
-          
-          <table class="meta-table" style="margin-bottom:24px;">
-            <tr>
-              <th style="width:220px;">Clinical guidelines</th>
-              <td>${scenario.references?.guidelines || 'None'}</td>
-            </tr>
-            <tr>
-              <th>Evidence base / papers</th>
-              <td>${scenario.references?.evidenceBase || 'None'}</td>
-            </tr>
-            <tr>
-              <th>Pre-learning links</th>
-              <td>${scenario.references?.preLearning || 'None'}</td>
-            </tr>
-            <tr>
-              <th>Related scenarios</th>
-              <td>${scenario.references?.relatedScenarios || 'None'}</td>
-            </tr>
-          </table>
-
-          <h4 style="margin-bottom:8px; color:var(--text-secondary);">Scenario Version History</h4>
-          <table class="meta-table" style="margin-bottom:0;">
-            <thead>
-              <tr style="background:rgba(255,255,255,0.02);">
-                <th style="width:100px;">Version</th>
-                <th style="width:140px;">Date</th>
-                <th style="width:180px;">Author</th>
-                <th>Summary of Change</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${versionHistory.map(v => `
-                <tr>
-                  <td style="font-family:var(--font-mono); font-weight:600;">${v.version}</td>
-                  <td>${v.date}</td>
-                  <td>${v.author}</td>
-                  <td style="color:var(--text-secondary);">${v.change}</td>
-                </tr>
-              `).join('') || '<tr><td colspan="4">No version history recorded.</td></tr>'}
-            </tbody>
-          </table>
-
-        </div>
+        </article>
       `;
 
       // Wrap the document in a centered layout with a sticky table of
@@ -1098,7 +967,8 @@ const components = {
 
       const headers = container.querySelectorAll('.detail-section-header');
       const toc = document.getElementById('detail-toc');
-      toc.innerHTML = '<span class="overline">On this page</span>' + Array.from(headers).map((h, i) => {
+      toc.setAttribute('aria-label', 'On this page');
+      toc.innerHTML = '<span class="overline" style="padding-left: var(--space-xs);">On this page</span>' + Array.from(headers).map((h, i) => {
         h.id = `detail-sec-${i}`;
         const label = h.querySelector('h2')?.textContent || `Section ${i + 1}`;
         return `<a href="#detail-sec-${i}" data-target="detail-sec-${i}">${esc(label)}</a>`;
@@ -1169,6 +1039,7 @@ const components = {
     tabs.forEach((tab, i) => {
       tab.classList.toggle('active', i === currentIdx);
       tab.classList.toggle('completed', i < currentIdx);
+      tab.setAttribute('aria-selected', i === currentIdx ? 'true' : 'false');
       const num = tab.querySelector('.step-num');
       if (num) num.innerHTML = i < currentIdx ? '<i class="fa-solid fa-check"></i>' : String(i + 1);
     });
@@ -1194,10 +1065,10 @@ const components = {
     }
 
     if (currentIdx === this.EDITOR_TABS.length - 1) {
-      nextBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Scenario';
+      nextBtn.innerHTML = '<i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save scenario';
       nextBtn.onclick = () => this.saveScenario();
     } else {
-      nextBtn.innerHTML = 'Next Tab <i class="fa-solid fa-angle-right"></i>';
+      nextBtn.innerHTML = 'Next <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>';
       nextBtn.onclick = () => this.nextEditorTab();
     }
   },
@@ -1222,12 +1093,12 @@ const components = {
     const row = document.createElement('div');
     row.className = 'repeater-card form-row-2';
     row.innerHTML = `
-      <button type="button" class="repeater-remove" onclick="this.parentElement.remove()"><i class="fa-solid fa-trash"></i></button>
-      <div class="form-group" style="margin-bottom:0;">
+      <button type="button" class="icon-btn danger repeater-remove" onclick="this.parentElement.remove()" aria-label="Remove this entry" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+      <div class="form-group">
         <label>Outcome Description</label>
         <input type="text" class="tech-outcome-desc" value="${esc(outcome)}" placeholder="e.g. Recognise acute PE">
       </div>
-      <div class="form-group" style="margin-bottom:0;">
+      <div class="form-group">
         <label>Curriculum Mapping</label>
         <input type="text" class="tech-outcome-map" value="${esc(mapping)}" placeholder="e.g. MBChB Y5 Acute Care">
       </div>
@@ -1240,12 +1111,12 @@ const components = {
     const row = document.createElement('div');
     row.className = 'repeater-card form-row-2';
     row.innerHTML = `
-      <button type="button" class="repeater-remove" onclick="this.parentElement.remove()"><i class="fa-solid fa-trash"></i></button>
-      <div class="form-group" style="margin-bottom:0;">
+      <button type="button" class="icon-btn danger repeater-remove" onclick="this.parentElement.remove()" aria-label="Remove this entry" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+      <div class="form-group">
         <label>Outcome Description</label>
         <input type="text" class="nontech-outcome-desc" value="${esc(outcome)}" placeholder="e.g. Deliver SBAR handover">
       </div>
-      <div class="form-group" style="margin-bottom:0;">
+      <div class="form-group">
         <label>Framework / Domain</label>
         <input type="text" class="nontech-outcome-map" value="${esc(mapping)}" placeholder="e.g. ANTS - Communication">
       </div>
@@ -1258,7 +1129,7 @@ const components = {
     const row = document.createElement('div');
     row.className = 'repeater-card';
     row.innerHTML = `
-      <button type="button" class="repeater-remove" onclick="this.parentElement.remove()"><i class="fa-solid fa-trash"></i></button>
+      <button type="button" class="icon-btn danger repeater-remove" onclick="this.parentElement.remove()" aria-label="Remove this entry" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       <div class="form-group">
         <label>Role Receiving Handover</label>
         <input type="text" class="sbar-role" value="${esc(role)}" placeholder="e.g. FY1 Doctor">
@@ -1273,12 +1144,12 @@ const components = {
           <textarea class="sbar-b" rows="2" placeholder="History/context...">${esc(background)}</textarea>
         </div>
       </div>
-      <div class="form-row-2" style="margin-bottom:0;">
-        <div class="form-group" style="margin-bottom:0;">
+      <div class="form-row-2">
+        <div class="form-group">
           <label>A - Assessment</label>
           <textarea class="sbar-a" rows="2" placeholder="Active concerns...">${esc(assessment)}</textarea>
         </div>
-        <div class="form-group" style="margin-bottom:0;">
+        <div class="form-group">
           <label>R - Recommendation</label>
           <textarea class="sbar-r" rows="2" placeholder="What is needed...">${esc(recommendation)}</textarea>
         </div>
@@ -1292,16 +1163,16 @@ const components = {
     const row = document.createElement('div');
     row.className = 'repeater-card form-row-3';
     row.innerHTML = `
-      <button type="button" class="repeater-remove" onclick="this.parentElement.remove()"><i class="fa-solid fa-trash"></i></button>
-      <div class="form-group" style="margin-bottom:0;">
+      <button type="button" class="icon-btn danger repeater-remove" onclick="this.parentElement.remove()" aria-label="Remove this entry" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+      <div class="form-group">
         <label>Faculty Role</label>
         <input type="text" class="fac-role" value="${esc(role)}" placeholder="e.g. Control room tech">
       </div>
-      <div class="form-group" style="margin-bottom:0;">
+      <div class="form-group">
         <label>Responsibilities</label>
         <input type="text" class="fac-resp" value="${esc(responsibilities)}" placeholder="What they do before/during...">
       </div>
-      <div class="form-group" style="margin-bottom:0;">
+      <div class="form-group">
         <label>Required?</label>
         <select class="fac-req">
           <option value="Essential" ${required === 'Essential' ? 'selected' : ''}>Essential</option>
@@ -1317,7 +1188,7 @@ const components = {
     const row = document.createElement('div');
     row.className = 'repeater-card form-row-2';
     row.innerHTML = `
-      <button type="button" class="repeater-remove" onclick="this.parentElement.remove()"><i class="fa-solid fa-trash"></i></button>
+      <button type="button" class="icon-btn danger repeater-remove" onclick="this.parentElement.remove()" aria-label="Remove this entry" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       <div class="form-group">
         <label>Confederate Role Name</label>
         <input type="text" class="actor-role" value="${esc(role)}" placeholder="e.g. Ward nurse, Relative">
@@ -1326,7 +1197,7 @@ const components = {
         <label>Purpose in Scenario</label>
         <input type="text" class="actor-purpose" value="${esc(purpose)}" placeholder="e.g. Provide rescue prompt if PE missed">
       </div>
-      <div class="form-group" style="grid-column:1 / -1; margin-bottom:0;">
+      <div class="form-group span-all">
         <label>Key Script / Behaviours / Prompt Cues</label>
         <textarea class="actor-script" rows="2" placeholder="What lines they deliver...">${esc(script)}</textarea>
       </div>
@@ -1339,8 +1210,8 @@ const components = {
     const row = document.createElement('div');
     row.className = 'repeater-card form-row-3';
     row.innerHTML = `
-      <button type="button" class="repeater-remove" onclick="this.parentElement.remove()"><i class="fa-solid fa-trash"></i></button>
-      <div class="form-group" style="margin-bottom:0;">
+      <button type="button" class="icon-btn danger repeater-remove" onclick="this.parentElement.remove()" aria-label="Remove this entry" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+      <div class="form-group">
         <label>Category</label>
         <select class="equip-cat">
           <option value="Airway / Breathing" ${category === 'Airway / Breathing' ? 'selected' : ''}>Airway / Breathing</option>
@@ -1350,11 +1221,11 @@ const components = {
           <option value="Other / Misc" ${category === 'Other / Misc' ? 'selected' : ''}>Other / Misc</option>
         </select>
       </div>
-      <div class="form-group" style="margin-bottom:0;">
+      <div class="form-group">
         <label>Item Name</label>
         <input type="text" class="equip-item" value="${esc(item)}" placeholder="e.g. 15L Non-rebreathe mask">
       </div>
-      <div class="form-group" style="margin-bottom:0;">
+      <div class="form-group">
         <label>Qty / Notes</label>
         <input type="text" class="equip-qty" value="${esc(qty)}" placeholder="e.g. 1, reservoir intact">
       </div>
@@ -1367,7 +1238,7 @@ const components = {
     const row = document.createElement('div');
     row.className = 'repeater-card form-row-2';
     row.innerHTML = `
-      <button type="button" class="repeater-remove" onclick="this.parentElement.remove()"><i class="fa-solid fa-trash"></i></button>
+      <button type="button" class="icon-btn danger repeater-remove" onclick="this.parentElement.remove()" aria-label="Remove this entry" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       <div class="form-group">
         <label>Drug Name</label>
         <input type="text" class="med-drug" value="${esc(drug)}" placeholder="e.g. Enoxaparin">
@@ -1376,11 +1247,11 @@ const components = {
         <label>Route</label>
         <input type="text" class="med-route" value="${esc(route)}" placeholder="e.g. SC, IV bolus, PO">
       </div>
-      <div class="form-group" style="margin-bottom:0;">
+      <div class="form-group">
         <label>Strength Presented</label>
         <input type="text" class="med-strength" value="${esc(strength)}" placeholder="e.g. 40 mg / 0.4 mL">
       </div>
-      <div class="form-group" style="margin-bottom:0;">
+      <div class="form-group">
         <label>Clinical Notes</label>
         <input type="text" class="med-notes" value="${esc(notes)}" placeholder="e.g. Check weight and allergies first">
       </div>
@@ -1393,7 +1264,7 @@ const components = {
     const row = document.createElement('div');
     row.className = 'repeater-card';
     row.innerHTML = `
-      <button type="button" class="repeater-remove" onclick="this.parentElement.remove()"><i class="fa-solid fa-trash"></i></button>
+      <button type="button" class="icon-btn danger repeater-remove" onclick="this.parentElement.remove()" aria-label="Remove this entry" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       <div class="form-row-2">
         <div class="form-group">
           <label>Learning Point / Outcome Link</label>
@@ -1408,7 +1279,7 @@ const components = {
           </select>
         </div>
       </div>
-      <div class="form-group" style="margin-bottom:0;">
+      <div class="form-group">
         <label>Suggested Question / Scenario Script Prompt</label>
         <textarea class="debrief-analysis-question" rows="2" placeholder="I noticed that... I am curious what you were weighing up?">${esc(question)}</textarea>
       </div>
@@ -1421,7 +1292,7 @@ const components = {
     const row = document.createElement('div');
     row.className = 'repeater-card form-row-2';
     row.innerHTML = `
-      <button type="button" class="repeater-remove" onclick="this.parentElement.remove()"><i class="fa-solid fa-trash"></i></button>
+      <button type="button" class="icon-btn danger repeater-remove" onclick="this.parentElement.remove()" aria-label="Remove this entry" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       <div class="form-group">
         <label>Version</label>
         <input type="text" class="hist-ver" value="${esc(version)}" placeholder="e.g. 1.0">
@@ -1430,11 +1301,11 @@ const components = {
         <label>Date (DD/MM/YYYY)</label>
         <input type="text" class="hist-date" value="${esc(date)}" placeholder="e.g. 27/05/2026">
       </div>
-      <div class="form-group" style="margin-bottom:0;">
+      <div class="form-group">
         <label>Author</label>
         <input type="text" class="hist-auth" value="${esc(author)}" placeholder="e.g. Dr. Smith">
       </div>
-      <div class="form-group" style="margin-bottom:0;">
+      <div class="form-group">
         <label>Summary of Changes</label>
         <input type="text" class="hist-change" value="${esc(change)}" placeholder="e.g. Initial creation">
       </div>
@@ -1447,7 +1318,7 @@ const components = {
     const container = document.getElementById('phases-repeater');
     const phaseIndex = container.children.length;
     const p = phaseData || {
-      phaseName: `Phase ${phaseIndex + 1} - Active Run`,
+      phaseName: `Phase ${phaseIndex + 1}`,
       trigger: '',
       duration: '3-5 minutes',
       vitals: { hr: '', rr: '', spo2: '', bp: '', temp: '', gcs: '' },
@@ -1458,137 +1329,104 @@ const components = {
     };
 
     const card = document.createElement('div');
-    card.className = 'repeater-card';
-    card.style.borderTop = '4px solid var(--accent-blue)';
-    card.style.marginTop = '20px';
+    card.className = 'phase-editor';
+    const subRow = (cls1, val1, ph1, cls2, val2, ph2, label) => `
+                <div class="inline-row">
+                  <input type="text" class="${cls1}" value="${esc(val1)}" placeholder="${ph1}" aria-label="${label} — first field">
+                  <input type="text" class="${cls2} grow-2" value="${esc(val2)}" placeholder="${ph2}" aria-label="${label} — detail">
+                  <button type="button" class="icon-btn" onclick="this.parentElement.remove()" aria-label="Remove ${label.toLowerCase()}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                </div>`;
+    const vitalField = (cls, key, label, ph) => `
+        <div class="form-group">
+          <label><span class="vital-dot ${cls}" aria-hidden="true"></span>${label}</label>
+          <input type="text" class="phase-vital-${key}" value="${esc(p.vitals?.[key] || '')}" placeholder="${ph}">
+        </div>`;
     card.innerHTML = `
-      <button type="button" class="repeater-remove" onclick="this.parentElement.remove()" style="top:15px; right:15px;"><i class="fa-solid fa-trash"></i> Delete Phase</button>
-      
+      <div class="phase-editor-head">
+        <h4>Phase</h4>
+        <button type="button" class="btn btn-danger btn-sm" onclick="this.closest('.phase-editor').remove()">
+          <i class="fa-solid fa-trash" aria-hidden="true"></i> Delete phase
+        </button>
+      </div>
+
       <div class="form-row-2">
         <div class="form-group">
-          <label>Phase Name</label>
+          <label>Phase name</label>
           <input type="text" class="phase-name-input" value="${esc(p.phaseName)}" placeholder="e.g. Baseline, Deterioration, Resolution">
         </div>
         <div class="form-group">
-          <label>Expected Phase Duration</label>
-          <input type="text" class="phase-duration-input" value="${esc(p.duration)}" placeholder="e.g. 3 - 5 minutes">
+          <label>Expected duration</label>
+          <input type="text" class="phase-duration-input" value="${esc(p.duration)}" placeholder="e.g. 3–5 minutes">
         </div>
       </div>
 
       <div class="form-group">
-        <label>Phase Entrance Trigger</label>
-        <input type="text" class="phase-trigger-input" value="${esc(p.trigger)}" placeholder="What event triggers entry? e.g. oxygen applied, scenario starts">
+        <label>Entry trigger</label>
+        <input type="text" class="phase-trigger-input" value="${esc(p.trigger)}" placeholder="What starts this phase? e.g. oxygen applied, scenario starts">
       </div>
 
-      <!-- Vitals block inside editor -->
-      <h5 style="margin-bottom:8px; color:var(--accent-blue); font-size:0.85rem;"><i class="fa-solid fa-heart-pulse"></i> Target Vitals for Simulator</h5>
-      <div class="form-row-3" style="display:grid; grid-template-columns: repeat(6, 1fr); gap:10px; margin-bottom:16px;">
-        <div class="form-group" style="margin-bottom:0;">
-          <label style="font-size:0.75rem; color:#10b981;">HR (bpm)</label>
-          <input type="text" class="phase-vital-hr" value="${esc(p.vitals?.hr || '')}" placeholder="100">
-        </div>
-        <div class="form-group" style="margin-bottom:0;">
-          <label style="font-size:0.75rem; color:#3b82f6;">RR (min)</label>
-          <input type="text" class="phase-vital-rr" value="${esc(p.vitals?.rr || '')}" placeholder="24">
-        </div>
-        <div class="form-group" style="margin-bottom:0;">
-          <label style="font-size:0.75rem; color:#eab308;">SpO2 (%)</label>
-          <input type="text" class="phase-vital-spo2" value="${esc(p.vitals?.spo2 || '')}" placeholder="91">
-        </div>
-        <div class="form-group" style="margin-bottom:0;">
-          <label style="font-size:0.75rem; color:#ef4444;">BP (mmHg)</label>
-          <input type="text" class="phase-vital-bp" value="${esc(p.vitals?.bp || '')}" placeholder="120/80">
-        </div>
-        <div class="form-group" style="margin-bottom:0;">
-          <label style="font-size:0.75rem; color:#f43f5e;">Temp (°C)</label>
-          <input type="text" class="phase-vital-temp" value="${esc(p.vitals?.temp || '')}" placeholder="37.2">
-        </div>
-        <div class="form-group" style="margin-bottom:0;">
-          <label style="font-size:0.75rem; color:#a855f7;">GCS / AVPU</label>
-          <input type="text" class="phase-vital-gcs" value="${esc(p.vitals?.gcs || '')}" placeholder="A/15">
-        </div>
+      <span class="subhead" style="margin-top: var(--space-md);">Target vitals for the simulator</span>
+      <div class="form-row-6">
+        ${vitalField('vital-hr', 'hr', 'HR (bpm)', '100')}
+        ${vitalField('vital-rr', 'rr', 'RR (/min)', '24')}
+        ${vitalField('vital-spo2', 'spo2', 'SpO₂ (%)', '91')}
+        ${vitalField('vital-bp', 'bp', 'BP (mmHg)', '120/80')}
+        ${vitalField('vital-temp', 'temp', 'Temp (°C)', '37.2')}
+        ${vitalField('vital-gcs', 'gcs', 'GCS / AVPU', 'A/15')}
       </div>
 
-      <div class="form-row-2">
-        <!-- Presentation -->
-        <div class="glass-card" style="padding:14px; margin-bottom:16px;">
-          <h6 style="color:var(--text-secondary); margin-bottom:10px;">Patient Presentation</h6>
+      <div class="split-2">
+        <div class="sub-block">
+          <h5 class="block-title">Patient presentation</h5>
           <div class="form-group">
-            <label style="font-size:0.8rem;">Appearance & Body Language</label>
-            <input type="text" class="phase-pres-appearance" value="${esc(p.patientPresentation?.appearance || '')}" placeholder="e.g. clutch chest, diaphoretic">
+            <label>Appearance &amp; body language</label>
+            <input type="text" class="phase-pres-appearance" value="${esc(p.patientPresentation?.appearance || '')}" placeholder="e.g. clutching chest, diaphoretic">
           </div>
-          <div class="form-row-2" style="margin-bottom:10px;">
-            <div class="form-group" style="margin-bottom:0;">
-              <label style="font-size:0.8rem;">Mood / Affect</label>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label>Mood / affect</label>
               <input type="text" class="phase-pres-mood" value="${esc(p.patientPresentation?.mood || '')}" placeholder="e.g. anxious, cooperative">
             </div>
-            <div class="form-group" style="margin-bottom:0;">
-              <label style="font-size:0.8rem;">Communication</label>
-              <input type="text" class="phase-pres-comm" value="${esc(p.patientPresentation?.communication || '')}" placeholder="e.g. short sentences, gasping">
+            <div class="form-group">
+              <label>Communication</label>
+              <input type="text" class="phase-pres-comm" value="${esc(p.patientPresentation?.communication || '')}" placeholder="e.g. short sentences">
             </div>
           </div>
-          <div class="form-group" style="margin-bottom:0;">
-            <label style="font-size:0.8rem;">Scripted Patient Lines</label>
-            <textarea class="phase-pres-lines" rows="2" placeholder="What the patient says: 'It hurts so bad...'">${esc(p.patientPresentation?.keyLines || '')}</textarea>
+          <div class="form-group">
+            <label>Scripted patient lines</label>
+            <textarea class="phase-pres-lines" rows="2" placeholder="What the patient says, e.g. “It hurts when I breathe in.”">${esc(p.patientPresentation?.keyLines || '')}</textarea>
           </div>
         </div>
 
-        <!-- Investigations -->
-        <div class="glass-card" style="padding:14px; margin-bottom:16px; display:flex; flex-direction:column; justify-content:space-between;">
-          <div>
-            <h6 style="color:var(--text-secondary); margin-bottom:10px;">Investigations Available</h6>
-            <div class="phase-investigations-repeater" style="margin-bottom:10px;">
-              ${(p.investigations || []).map(inv => `
-                <div style="display:flex; gap:8px; margin-bottom:6px;">
-                  <input type="text" class="inv-name" value="${esc(inv.name)}" placeholder="e.g. 12-lead ECG" style="flex:1; padding:4px 8px; font-size:0.8rem;">
-                  <input type="text" class="inv-result" value="${esc(inv.result)}" placeholder="e.g. Sinus tachy" style="flex:1.5; padding:4px 8px; font-size:0.8rem;">
-                  <button type="button" onclick="this.parentElement.remove()" style="background:transparent; border:none; color:var(--text-muted); cursor:pointer;"><i class="fa-solid fa-xmark"></i></button>
-                </div>
-              `).join('')}
-            </div>
+        <div class="sub-block">
+          <h5 class="block-title">Investigations available</h5>
+          <div class="phase-investigations-repeater">
+            ${(p.investigations || []).map(inv => subRow('inv-name', inv.name, 'e.g. 12-lead ECG', 'inv-result', inv.result, 'e.g. Sinus tachycardia', 'Investigation')).join('')}
           </div>
-          <button type="button" class="btn btn-secondary" onclick="components.addPhaseInvestigationRow(this)" style="padding:4px 8px; font-size:0.8rem; align-self:flex-start;">
-            <i class="fa-solid fa-plus"></i> Add Investigation
+          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addPhaseInvestigationRow(this)">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add investigation
           </button>
         </div>
       </div>
 
-      <div class="form-row-2" style="margin-bottom:0;">
-        <!-- Expected actions -->
-        <div class="glass-card" style="padding:14px; display:flex; flex-direction:column; justify-content:space-between;">
-          <div>
-            <h6 style="color:var(--accent-emerald); margin-bottom:10px;"><i class="fa-solid fa-check"></i> Expected Learner Actions</h6>
-            <div class="phase-actions-repeater" style="margin-bottom:10px;">
-              ${(p.expectedActions || []).map(act => `
-                <div style="display:flex; gap:8px; margin-bottom:6px;">
-                  <input type="text" class="act-role" value="${esc(act.role)}" placeholder="e.g. Lead, Team" style="flex:1; padding:4px 8px; font-size:0.8rem;">
-                  <input type="text" class="act-desc" value="${esc(act.action)}" placeholder="e.g. Start 15L O2" style="flex:2.5; padding:4px 8px; font-size:0.8rem;">
-                  <button type="button" onclick="this.parentElement.remove()" style="background:transparent; border:none; color:var(--text-muted); cursor:pointer;"><i class="fa-solid fa-xmark"></i></button>
-                </div>
-              `).join('')}
-            </div>
+      <div class="split-2">
+        <div class="sub-block">
+          <h5 class="block-title is-success"><i class="fa-solid fa-check" aria-hidden="true"></i> Expected learner actions</h5>
+          <div class="phase-actions-repeater">
+            ${(p.expectedActions || []).map(act => subRow('act-role', act.role, 'e.g. Lead, Team', 'act-desc', act.action, 'e.g. Start 15 L O₂', 'Action')).join('')}
           </div>
-          <button type="button" class="btn btn-secondary" onclick="components.addPhaseExpectedActionRow(this)" style="padding:4px 8px; font-size:0.8rem; align-self:flex-start;">
-            <i class="fa-solid fa-plus"></i> Add Expected Action
+          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addPhaseExpectedActionRow(this)">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add expected action
           </button>
         </div>
 
-        <!-- Cues -->
-        <div class="glass-card" style="padding:14px; display:flex; flex-direction:column; justify-content:space-between;">
-          <div>
-            <h6 style="color:var(--accent-amber); margin-bottom:10px;"><i class="fa-solid fa-triangle-exclamation"></i> Rescue Prompts & Cues</h6>
-            <div class="phase-cues-repeater" style="margin-bottom:10px;">
-              ${(p.cues || []).map(cue => `
-                <div style="display:flex; gap:8px; margin-bottom:6px;">
-                  <input type="text" class="cue-cond" value="${esc(cue.condition)}" placeholder="e.g. If no action after 5 min" style="flex:1.5; padding:4px 8px; font-size:0.8rem;">
-                  <input type="text" class="cue-prompt" value="${esc(cue.cue)}" placeholder="e.g. SP complains of calf pain" style="flex:2.5; padding:4px 8px; font-size:0.8rem;">
-                  <button type="button" onclick="this.parentElement.remove()" style="background:transparent; border:none; color:var(--text-muted); cursor:pointer;"><i class="fa-solid fa-xmark"></i></button>
-                </div>
-              `).join('')}
-            </div>
+        <div class="sub-block">
+          <h5 class="block-title is-warning"><i class="fa-solid fa-life-ring" aria-hidden="true"></i> Rescue prompts &amp; cues</h5>
+          <div class="phase-cues-repeater">
+            ${(p.cues || []).map(cue => subRow('cue-cond', cue.condition, 'e.g. If no action after 5 min', 'cue-prompt', cue.cue, 'e.g. SP complains of calf pain', 'Prompt')).join('')}
           </div>
-          <button type="button" class="btn btn-secondary" onclick="components.addPhaseCueRow(this)" style="padding:4px 8px; font-size:0.8rem; align-self:flex-start;">
-            <i class="fa-solid fa-plus"></i> Add Rescue Prompt
+          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addPhaseCueRow(this)">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add rescue prompt
           </button>
         </div>
       </div>
@@ -1596,46 +1434,31 @@ const components = {
     container.appendChild(card);
   },
 
-  addPhaseInvestigationRow(btn) {
-    const container = btn.parentElement.querySelector('.phase-investigations-repeater');
+  // One compact two-field row inside a phase sub-block (investigation,
+  // expected action or cue). Class names are what saveScenario() reads.
+  addPhaseSubRow(btn, repeaterClass, cls1, ph1, cls2, ph2, label) {
+    const container = btn.parentElement.querySelector(repeaterClass);
     const row = document.createElement('div');
-    row.style.display = 'flex';
-    row.style.gap = '8px';
-    row.style.marginBottom = '6px';
+    row.className = 'inline-row';
     row.innerHTML = `
-      <input type="text" class="inv-name" placeholder="e.g. ABG, ECG" style="flex:1; padding:4px 8px; font-size:0.8rem;">
-      <input type="text" class="inv-result" placeholder="e.g. Result description" style="flex:1.5; padding:4px 8px; font-size:0.8rem;">
-      <button type="button" onclick="this.parentElement.remove()" style="background:transparent; border:none; color:var(--text-muted); cursor:pointer;"><i class="fa-solid fa-xmark"></i></button>
+      <input type="text" class="${cls1}" placeholder="${ph1}" aria-label="${label} — first field">
+      <input type="text" class="${cls2} grow-2" placeholder="${ph2}" aria-label="${label} — detail">
+      <button type="button" class="icon-btn" onclick="this.parentElement.remove()" aria-label="Remove ${label.toLowerCase()}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     `;
     container.appendChild(row);
+    row.querySelector('input').focus();
+  },
+
+  addPhaseInvestigationRow(btn) {
+    this.addPhaseSubRow(btn, '.phase-investigations-repeater', 'inv-name', 'e.g. ABG, ECG', 'inv-result', 'e.g. Result description', 'Investigation');
   },
 
   addPhaseExpectedActionRow(btn) {
-    const container = btn.parentElement.querySelector('.phase-actions-repeater');
-    const row = document.createElement('div');
-    row.style.display = 'flex';
-    row.style.gap = '8px';
-    row.style.marginBottom = '6px';
-    row.innerHTML = `
-      <input type="text" class="act-role" placeholder="e.g. Lead, Team" style="flex:1; padding:4px 8px; font-size:0.8rem;">
-      <input type="text" class="act-desc" placeholder="e.g. Perform A-E assessment" style="flex:2.5; padding:4px 8px; font-size:0.8rem;">
-      <button type="button" onclick="this.parentElement.remove()" style="background:transparent; border:none; color:var(--text-muted); cursor:pointer;"><i class="fa-solid fa-xmark"></i></button>
-    `;
-    container.appendChild(row);
+    this.addPhaseSubRow(btn, '.phase-actions-repeater', 'act-role', 'e.g. Lead, Team', 'act-desc', 'e.g. Perform A–E assessment', 'Action');
   },
 
   addPhaseCueRow(btn) {
-    const container = btn.parentElement.querySelector('.phase-cues-repeater');
-    const row = document.createElement('div');
-    row.style.display = 'flex';
-    row.style.gap = '8px';
-    row.style.marginBottom = '6px';
-    row.innerHTML = `
-      <input type="text" class="cue-cond" placeholder="e.g. If PE missed at 5m" style="flex:1.5; padding:4px 8px; font-size:0.8rem;">
-      <input type="text" class="cue-prompt" placeholder="e.g. SP nurse prompts: leg swollen?" style="flex:2.5; padding:4px 8px; font-size:0.8rem;">
-      <button type="button" onclick="this.parentElement.remove()" style="background:transparent; border:none; color:var(--text-muted); cursor:pointer;"><i class="fa-solid fa-xmark"></i></button>
-    `;
-    container.appendChild(row);
+    this.addPhaseSubRow(btn, '.phase-cues-repeater', 'cue-cond', 'e.g. If PE missed at 5 min', 'cue-prompt', 'e.g. SP nurse asks: is the leg swollen?', 'Prompt');
   },
 
   // Build the Wizard markup dynamically
@@ -1664,7 +1487,7 @@ const components = {
     const editorProgrammes = showProgrammePicker ? this.myEditableProgrammes() : [];
     const programmePickerHtml = showProgrammePicker ? `
         <div class="form-group">
-          <label for="form-programme">Programme <span style="color:var(--accent-red);">*</span> <span style="font-weight:normal; color:var(--text-muted); font-size:0.8rem;">— the new scenario is added to this allocated programme</span></label>
+          <label for="form-programme">Programme <span class="required-mark" aria-hidden="true">*</span> <span class="label-hint">— the new scenario is added to this programme</span></label>
           <select id="form-programme" required>
             ${editorProgrammes.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}
           </select>
@@ -1673,7 +1496,7 @@ const components = {
     content.innerHTML = `
       <!-- TAB 1: GENERAL & GOVERNANCE -->
       <div id="tab-general" class="form-tab-group">
-        <h3 style="margin-bottom:16px; color:var(--accent-blue);"><i class="fa-solid fa-circle-info"></i> Scenario Governance & Identification</h3>
+        <h3 class="form-section-title">Governance & identification</h3>
         ${programmePickerHtml}
         <div class="form-row-3">
           <div class="form-group">
@@ -1717,18 +1540,18 @@ const components = {
           </div>
         </div>
 
-        <div class="glass-card" style="margin-top:20px; padding:16px;">
-          <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:500;">
+        <div class="option-card">
+          <label class="check-row">
             <input type="checkbox" id="form-basedOnRealCase" ${s.basedOnRealCase ? 'checked' : ''} onchange="document.getElementById('real-case-notes-wrapper').style.display = this.checked ? 'block' : 'none'">
             <span>Based on a real clinical case?</span>
           </label>
-          <div id="real-case-notes-wrapper" class="form-group" style="margin-top:14px; display: ${s.basedOnRealCase ? 'block' : 'none'};">
+          <div id="real-case-notes-wrapper" class="form-group" style="display: ${s.basedOnRealCase ? 'block' : 'none'};">
             <label for="form-realCaseNotes">Anonymisation / Sourcing Notes</label>
             <textarea id="form-realCaseNotes" rows="2" placeholder="e.g. Case anonymised from emergency admission at UHB.">${esc(s.realCaseNotes || '')}</textarea>
           </div>
         </div>
 
-        <h3 style="margin-top:30px; margin-bottom:16px; color:var(--accent-blue);"><i class="fa-solid fa-eye"></i> Scenario Summary Overview</h3>
+        <h3 class="form-section-title">Overview</h3>
         <div class="form-group">
           <label for="form-summary">Scenario Summary (At-A-Glance)</label>
           <textarea id="form-summary" rows="3" placeholder="2-3 sentences. Summarise what happens and what is being tested.">${esc(s.overview?.summary || '')}</textarea>
@@ -1779,20 +1602,20 @@ const components = {
 
       <!-- TAB 2: LEARNING OUTCOMES -->
       <div id="tab-outcomes" class="form-tab-group" style="display:none;">
-        <div class="flex-between m-b-20" style="margin-bottom:12px;">
-          <h3 style="color:var(--accent-blue);"><i class="fa-solid fa-circle-nodes"></i> Technical / Clinical Learning Outcomes</h3>
-          <button type="button" class="btn btn-secondary" onclick="components.addTechOutcomeRow()" style="padding:6px 12px; font-size:0.8rem;">
-            <i class="fa-solid fa-plus"></i> Add Tech Outcome
+        <div class="form-section-head">
+          <h3 class="form-section-title">Technical / clinical outcomes</h3>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addTechOutcomeRow()">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add outcome
           </button>
         </div>
         <div id="tech-outcomes-repeater">
           <!-- Populated dynamically -->
         </div>
 
-        <div class="flex-between m-b-20" style="margin-top:30px; margin-bottom:12px;">
-          <h3 style="color:var(--accent-blue);"><i class="fa-solid fa-people-arrows"></i> Non-Technical / Behavioural Outcomes</h3>
-          <button type="button" class="btn btn-secondary" onclick="components.addNonTechOutcomeRow()" style="padding:6px 12px; font-size:0.8rem;">
-            <i class="fa-solid fa-plus"></i> Add Non-Tech Outcome
+        <div class="form-section-head">
+          <h3 class="form-section-title">Non-technical / behavioural outcomes</h3>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addNonTechOutcomeRow()">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add outcome
           </button>
         </div>
         <div id="nontech-outcomes-repeater">
@@ -1802,7 +1625,7 @@ const components = {
 
       <!-- TAB 3: PATIENT INFO & SBAR -->
       <div id="tab-patient" class="form-tab-group" style="display:none;">
-        <h3 style="margin-bottom:16px; color:var(--accent-blue);"><i class="fa-solid fa-hospital-user"></i> Patient Demographics</h3>
+        <h3 class="form-section-title">Patient demographics</h3>
         <div class="form-row-3">
           <div class="form-group">
             <label for="form-patName">Patient Name</label>
@@ -1829,7 +1652,7 @@ const components = {
           </div>
         </div>
 
-        <h3 style="margin-top:30px; margin-bottom:16px; color:var(--accent-blue);"><i class="fa-solid fa-file-medical"></i> Clinical Background</h3>
+        <h3 class="form-section-title">Clinical background</h3>
         <div class="form-group">
           <label for="form-patPC">Presenting Complaint (Lay Words)</label>
           <input type="text" id="form-patPC" value="${esc(s.patientInfo?.background?.presentingComplaint || '')}" placeholder="What the patient complains of...">
@@ -1859,10 +1682,10 @@ const components = {
           <textarea id="form-patICE" rows="2" placeholder="Optional. Highly useful for communication briefs...">${esc(s.patientInfo?.background?.ice || '')}</textarea>
         </div>
 
-        <div class="flex-between m-b-20" style="margin-top:30px; margin-bottom:12px;">
-          <h3 style="color:var(--accent-blue);"><i class="fa-solid fa-volume-high"></i> Learner Handovers (SBAR)</h3>
-          <button type="button" class="btn btn-secondary" onclick="components.addSbarRow()" style="padding:6px 12px; font-size:0.8rem;">
-            <i class="fa-solid fa-plus"></i> Add Handover Block
+        <div class="form-section-head">
+          <h3 class="form-section-title">Learner handovers (SBAR)</h3>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addSbarRow()">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add handover
           </button>
         </div>
         <div id="sbar-repeater">
@@ -1872,27 +1695,27 @@ const components = {
 
       <!-- TAB 4: FACULTY & SETUP -->
       <div id="tab-setup" class="form-tab-group" style="display:none;">
-        <div class="flex-between m-b-20" style="margin-bottom:12px;">
-          <h3 style="color:var(--text-secondary);"><i class="fa-solid fa-users-gear"></i> Facilitator Team</h3>
-          <button type="button" class="btn btn-secondary" onclick="components.addFacilitatorRow()" style="padding:6px 12px; font-size:0.8rem;">
-            <i class="fa-solid fa-plus"></i> Add Facilitator
+        <div class="form-section-head">
+          <h3 class="form-section-title">Facilitator team</h3>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addFacilitatorRow()">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add facilitator
           </button>
         </div>
         <div id="facilitators-repeater">
           <!-- Populated dynamically -->
         </div>
 
-        <div class="flex-between m-b-20" style="margin-top:30px; margin-bottom:12px;">
-          <h3 style="color:var(--accent-blue);"><i class="fa-solid fa-theater-masks"></i> In-Scenario Confederate / SP Roles</h3>
-          <button type="button" class="btn btn-secondary" onclick="components.addActorRow()" style="padding:6px 12px; font-size:0.8rem;">
-            <i class="fa-solid fa-plus"></i> Add SP Role
+        <div class="form-section-head">
+          <h3 class="form-section-title">In-scenario confederate / SP roles</h3>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addActorRow()">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add role
           </button>
         </div>
         <div id="actors-repeater">
           <!-- Populated dynamically -->
         </div>
 
-        <h3 style="margin-top:30px; margin-bottom:16px; color:var(--text-secondary);"><i class="fa-solid fa-sliders"></i> Environment Setup at Start</h3>
+        <h3 class="form-section-title">Environment at scenario start</h3>
         <div class="form-row-2">
           <div class="form-group">
             <label for="form-setup-location">Location / Setting</label>
@@ -1935,20 +1758,20 @@ const components = {
           <input type="text" id="form-setup-moulage" value="${esc(s.environment?.setup?.moulage || '')}" placeholder="e.g. Swelling and redness on left calf, sweat on forehead">
         </div>
 
-        <div class="flex-between m-b-20" style="margin-top:30px; margin-bottom:12px;">
-          <h3 style="color:var(--text-secondary);"><i class="fa-solid fa-list-check"></i> Equipment Checklist</h3>
-          <button type="button" class="btn btn-secondary" onclick="components.addEquipmentRow()" style="padding:6px 12px; font-size:0.8rem;">
-            <i class="fa-solid fa-plus"></i> Add Equipment Item
+        <div class="form-section-head">
+          <h3 class="form-section-title">Equipment checklist</h3>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addEquipmentRow()">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add item
           </button>
         </div>
         <div id="equipment-repeater">
           <!-- Populated dynamically -->
         </div>
 
-        <div class="flex-between m-b-20" style="margin-top:30px; margin-bottom:12px;">
-          <h3 style="color:var(--accent-blue);"><i class="fa-solid fa-pills"></i> Medications Available</h3>
-          <button type="button" class="btn btn-secondary" onclick="components.addMedicationRow()" style="padding:6px 12px; font-size:0.8rem;">
-            <i class="fa-solid fa-plus"></i> Add Medication
+        <div class="form-section-head">
+          <h3 class="form-section-title">Medications available</h3>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addMedicationRow()">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add medication
           </button>
         </div>
         <div id="medications-repeater">
@@ -1958,13 +1781,13 @@ const components = {
 
       <!-- TAB 5: PROGRESSION -->
       <div id="tab-progression" class="form-tab-group" style="display:none;">
-        <div class="flex-between m-b-20" style="margin-bottom:12px;">
+        <div class="form-section-head">
           <div>
-            <h3 style="color:var(--accent-blue);"><i class="fa-solid fa-arrow-down-short-wide"></i> Scenario Progression Phases</h3>
-            <p style="color:var(--text-secondary); font-size:0.8rem;">Create progression steps (e.g. Baseline -> Deterioration -> Resolution). Triggers update target vitals automatically.</p>
+            <h3 class="form-section-title">Progression phases</h3>
+            <p>Build the scenario in steps, e.g. baseline → deterioration → resolution, each with its own trigger and target vitals.</p>
           </div>
-          <button type="button" class="btn btn-emerald" onclick="components.addPhaseRow()" style="padding:10px 16px; font-size:0.85rem;">
-            <i class="fa-solid fa-plus"></i> Add New Phase
+          <button type="button" class="btn btn-secondary" onclick="components.addPhaseRow()">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add phase
           </button>
         </div>
         
@@ -1975,7 +1798,7 @@ const components = {
 
       <!-- TAB 6: PREBRIEF & DEBRIEF -->
       <div id="tab-debrief" class="form-tab-group" style="display:none;">
-        <h3 style="margin-bottom:16px; color:var(--text-secondary);"><i class="fa-solid fa-clipboard-list"></i> Prebrief Settings</h3>
+        <h3 class="form-section-title">Prebrief</h3>
         <div class="form-row-2">
           <div class="form-group">
             <label for="form-prebrief-lead">Prebrief Lead Facilitator</label>
@@ -1995,7 +1818,7 @@ const components = {
           <textarea id="form-prebrief-checklist" rows="5" placeholder="Introductions and housekeeping&#10;Fiction contract&#10;Basic assumption&#10;Confidentiality&#10;Orientation to simulator">${esc((s.prebrief?.checklist || []).join('\n'))}</textarea>
         </div>
 
-        <h3 style="margin-top:30px; margin-bottom:16px; color:var(--accent-blue);"><i class="fa-solid fa-comments"></i> PEARLS Debrief Guidance</h3>
+        <h3 class="form-section-title">PEARLS debrief guidance</h3>
         <div class="form-row-2">
           <div class="form-group">
             <label for="form-debrief-reactions">Phase 1 - Reactions Question</label>
@@ -2018,17 +1841,17 @@ const components = {
           </div>
         </div>
 
-        <div class="flex-between m-b-20" style="margin-top:20px; margin-bottom:12px;">
-          <h5 style="color:var(--accent-blue);"><i class="fa-solid fa-chart-line"></i> Phase 3 - Analysis Core Questions</h5>
-          <button type="button" class="btn btn-secondary" onclick="components.addDebriefAnalysisRow()" style="padding:6px 12px; font-size:0.8rem;">
-            <i class="fa-solid fa-plus"></i> Add Analysis Objective
+        <div class="form-section-head" style="margin-top: var(--space-sm);">
+          <h4 class="field-label" style="margin:0;">Phase 3 — analysis questions</h4>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addDebriefAnalysisRow()">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add question
           </button>
         </div>
         <div id="debrief-analysis-repeater">
           <!-- Populated dynamically -->
         </div>
 
-        <div class="form-row-2" style="margin-top:20px;">
+        <div class="form-row-2 mt-md">
           <div class="form-group">
             <label for="form-debrief-sum">Phase 4 - Summary Closing Prompt</label>
             <input type="text" id="form-debrief-sum" value="${esc(s.debrief?.summary?.question || '')}" placeholder="e.g. What are the takeaway points?">
@@ -2046,9 +1869,9 @@ const components = {
 
       <!-- TAB 7: ASPIH & REFERENCES -->
       <div id="tab-aspih" class="form-tab-group" style="display:none;">
-        <h3 style="margin-bottom:16px; color:var(--text-secondary);"><i class="fa-solid fa-certificate"></i> ASPiH 2023 Standards Compliance Mapping</h3>
+        <h3 class="form-section-title">ASPiH 2023 standards mapping</h3>
         
-        <div style="display:flex; flex-direction:column; gap:12px; margin-bottom:30px;">
+        <div class="aspih-list">
           ${[
             'Core values (safety, EDI, sustainability, excellence)',
             'Faculty — trained, competent, continuously developing',
@@ -2061,21 +1884,21 @@ const components = {
           ].map((domain, index) => {
             const match = s.aspihMapping ? s.aspihMapping.find(m => m.domain === domain) : null;
             return `
-              <div class="glass-card" style="padding:14px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                  <strong style="font-size:0.9rem;">${esc(domain)}</strong>
-                  <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <div class="aspih-item">
+                <div class="aspih-item-head">
+                  <span id="aspih-label-${index}">${esc(domain)}</span>
+                  <label class="check-row">
                     <input type="checkbox" class="aspih-cb" data-domain="${esc(domain)}" ${!match || match.status ? 'checked' : ''}>
-                    <span style="font-size:0.8rem; font-weight:600;">Met / Covered</span>
+                    <span>Met</span>
                   </label>
                 </div>
-                <input type="text" class="aspih-desc" data-domain="${esc(domain)}" value="${esc(match ? match.coveredBy : `Addresses requirements in relevant scenario protocols.`)}" style="font-size:0.85rem; padding:6px 12px;">
+                <input type="text" class="aspih-desc" data-domain="${esc(domain)}" value="${esc(match ? match.coveredBy : `Addresses requirements in relevant scenario protocols.`)}" class="input-sm" aria-labelledby="aspih-label-${index}">
               </div>
             `;
           }).join('')}
         </div>
 
-        <h3 style="margin-bottom:16px; color:var(--accent-blue);"><i class="fa-solid fa-book-bookmark"></i> References & Supporting Materials</h3>
+        <h3 class="form-section-title">References & supporting materials</h3>
         <div class="form-group">
           <label for="form-ref-guidelines">Clinical Guidelines Referenced</label>
           <input type="text" id="form-ref-guidelines" value="${esc(s.references?.guidelines || '')}" placeholder="e.g. NICE NG158 PE Guidelines">
@@ -2093,10 +1916,10 @@ const components = {
           <input type="text" id="form-ref-related" value="${esc(s.references?.relatedScenarios || '')}" placeholder="IDs or titles of related exercises">
         </div>
 
-        <div class="flex-between m-b-20" style="margin-top:30px; margin-bottom:12px;">
-          <h3 style="color:var(--text-secondary);"><i class="fa-solid fa-clock-rotate-left"></i> Version History</h3>
-          <button type="button" class="btn btn-secondary" onclick="components.addVersionRow()" style="padding:6px 12px; font-size:0.8rem;">
-            <i class="fa-solid fa-plus"></i> Add History Log
+        <div class="form-section-head">
+          <h3 class="form-section-title">Version history</h3>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addVersionRow()">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add version
           </button>
         </div>
         <div id="history-repeater">
@@ -2146,14 +1969,14 @@ const components = {
 
   editScenarioForm(id) {
     api.getScenario(id).then(scenario => {
-      document.getElementById('editor-title').innerText = `Edit Scenario: ${scenario.title}`;
+      document.getElementById('editor-title').innerText = `Edit: ${scenario.title}`;
       this.buildScenarioWizardForm(scenario);
       app.navigate('scenario-form');
     }).catch(err => app.showToast(err.message, 'error'));
   },
 
   newScenarioForm() {
-    document.getElementById('editor-title').innerText = 'Create New Simulation Scenario';
+    document.getElementById('editor-title').innerText = 'New scenario';
     this.buildScenarioWizardForm(null);
     app.navigate('scenario-form');
   },
@@ -2241,7 +2064,7 @@ const components = {
     }));
 
     // Pull Progression Phases
-    const phases = Array.from(document.querySelectorAll('#phases-repeater > .repeater-card'));
+    const phases = Array.from(document.querySelectorAll('#phases-repeater > .phase-editor'));
     const progression = phases.map(card => {
       const phaseName = card.querySelector('.phase-name-input').value;
       const duration = card.querySelector('.phase-duration-input').value;
@@ -2408,743 +2231,6 @@ const components = {
   },
 
 
-  // --- 5. INTERACTIVE RUN SIMULATOR HUD ---
-  
-  async startRunHUD(id) {
-    try {
-      // Run HUD is display-only; escape all user-authored content once at the
-      // source so every panel that reads runState.scenario is XSS-safe. Numeric
-      // vitals are unaffected by escaping so monitor parsing still works.
-      const scenario = deepEscape(await api.getScenario(id));
-      // Minimal or imported scenarios may lack progression phases entirely;
-      // default to an empty timeline so the HUD renders instead of crashing.
-      if (!Array.isArray(scenario.progression)) scenario.progression = [];
-      this.runState.scenario = scenario;
-      this.runState.activePhaseIndex = 0;
-      this.runState.elapsedSeconds = 0;
-      this.runState.timerRunning = false;
-      this.runState.completedActions.clear();
-      
-      if (this.runState.timerInterval) clearInterval(this.runState.timerInterval);
-      
-      const hud = document.getElementById('run-hud-content');
-      if (!hud) return;
-
-      // Navigate first so the HUD section is visible (and measurable for
-      // the ECG canvas) before the structure renders.
-      app.navigate('run-hud');
-      this.renderRunHUDStructure();
-
-      this.triggerPhase(0); // baseline
-      this.startTimer();
-    } catch (err) {
-      app.showToast(err.message, 'error');
-    }
-  },
-
-  renderRunHUDStructure() {
-    const hud = document.getElementById('run-hud-content');
-    const s = this.runState.scenario;
-
-    const handovers = s.handover || [];
-    const SPs = s.faculty?.inScenarioRoles || [];
-    const equipment = s.environment?.equipment || [];
-    const medications = s.environment?.medications || [];
-
-    hud.innerHTML = `
-      <div class="hud-layout">
-        <!-- 1. LEFT SIDEBAR PANEL (Timer, Phases timeline, rescue cues) -->
-        <div class="glass-panel hud-panel">
-          <div class="hud-header">
-            <h3 style="color:var(--text-primary); font-size:1.1rem;"><i class="fa-solid fa-stopwatch"></i> Run Control</h3>
-            <button class="btn btn-secondary" onclick="components.stopRun()" style="padding:4px 8px; font-size:0.75rem;">
-              <i class="fa-solid fa-power-off"></i> Exit Run
-            </button>
-          </div>
-
-          <div class="hud-scroll-content">
-            <!-- Timer widget -->
-            <div class="timer-container">
-              <div class="timer-display" id="hud-stopwatch">00:00</div>
-              <div class="timer-controls">
-                <button class="timer-btn" id="hud-timer-toggle" onclick="components.toggleTimer()">
-                  <i class="fa-solid fa-play" id="hud-timer-icon"></i>
-                </button>
-                <button class="timer-btn" onclick="components.resetTimer()">
-                  <i class="fa-solid fa-rotate-left"></i>
-                </button>
-              </div>
-            </div>
-
-            <!-- Phases timeline navigation -->
-            <h4 style="font-size:0.8rem; text-transform:uppercase; color:var(--text-secondary); margin-bottom:10px;">Simulation Progression</h4>
-            <div class="phase-timeline" id="hud-phase-timeline">
-              ${s.progression.map((p, index) => `
-                <div class="phase-pill" id="hud-phase-${index}" onclick="components.triggerPhase(${index})">
-                  <div>
-                    <h4 style="font-weight:600; font-size:0.9rem;">${p.phaseName}</h4>
-                    <span style="font-size:0.75rem; color:var(--text-muted);">Trigger: ${p.trigger}</span>
-                  </div>
-                  <i class="fa-solid fa-circle-check" style="color:var(--text-muted);" id="hud-phase-check-${index}"></i>
-                </div>
-              `).join('')}
-            </div>
-
-            <!-- SBAR Handover block -->
-            <div style="margin-top:20px;">
-              <h4 style="font-size:0.8rem; text-transform:uppercase; color:var(--text-secondary); margin-bottom:8px;">Learner Handover (SBAR)</h4>
-              <div class="sbar-container">
-                ${handovers.map((h, idx) => `
-                  <div class="sbar-block">
-                    <div style="display:flex; justify-content:space-between; margin-bottom:6px; cursor:pointer;" onclick="this.nextElementSibling.style.display = this.nextElementSibling.style.display === 'none' ? 'block' : 'none'">
-                      <strong style="font-size:0.8rem; color:var(--accent-blue);"><i class="fa-solid fa-bullhorn"></i> Brief: ${h.role}</strong>
-                      <i class="fa-solid fa-chevron-down" style="font-size:0.7rem; color:var(--text-muted);"></i>
-                    </div>
-                    <div style="display:none; font-size:0.8rem;">
-                      <p><strong>S:</strong> ${h.situation}</p>
-                      <p><strong>B:</strong> ${h.background}</p>
-                      <p><strong>A:</strong> ${h.assessment}</p>
-                      <p><strong>R:</strong> ${h.recommendation}</p>
-                    </div>
-                  </div>
-                `).join('')}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 2. CENTRAL PANEL (Virtual Patient Monitor HUD, Patient Presentation / dialogs) -->
-        <div class="glass-panel hud-panel" style="padding: 20px;">
-          <!-- Bedside Monitor -->
-          <div class="monitor-panel">
-            <div class="monitor-header">
-              <span style="display:inline-flex; align-items:center; gap:12px;"><span class="live-dot">LIVE</span> BEDSIDE PATIENT MONITOR</span>
-              <span>PATIENT: ${s.patientInfo?.demographics?.name || 'SAM PHILLIPS'}</span>
-            </div>
-
-            <div class="monitor-grid">
-              <!-- HR -->
-              <div class="vital-box vital-hr">
-                <span class="vital-label">ECG</span>
-                <span class="vital-value" id="monitor-hr">--</span>
-                <span class="vital-unit">bpm</span>
-              </div>
-              
-              <!-- SpO2 -->
-              <div class="vital-box vital-spo2">
-                <span class="vital-label">SpO₂</span>
-                <span class="vital-value" id="monitor-spo2">--</span>
-                <span class="vital-unit">%</span>
-              </div>
-              
-              <!-- RR -->
-              <div class="vital-box vital-rr">
-                <span class="vital-label">RESP</span>
-                <span class="vital-value" id="monitor-rr">--</span>
-                <span class="vital-unit">/min</span>
-              </div>
-              
-              <!-- BP -->
-              <div class="vital-box vital-bp">
-                <span class="vital-label">NIBP</span>
-                <span class="vital-value" id="monitor-bp">--/--</span>
-                <span class="vital-unit">mmHg</span>
-              </div>
-              
-              <!-- Temp -->
-              <div class="vital-box vital-temp">
-                <span class="vital-label">TEMP</span>
-                <span class="vital-value" id="monitor-temp">--.-</span>
-                <span class="vital-unit">°C</span>
-              </div>
-              
-              <!-- GCS -->
-              <div class="vital-box vital-gcs">
-                <span class="vital-label">GCS</span>
-                <span class="vital-value" id="monitor-gcs">--</span>
-                <span class="vital-unit">AVPU</span>
-              </div>
-            </div>
-
-            <!-- Scrolling ECG trace paced by the active phase's heart rate -->
-            <canvas class="ecg-strip" id="ecg-strip" height="64"></canvas>
-          </div>
-
-          <!-- Active Presentation dialogue HUD -->
-          <div class="hud-scroll-content">
-            <div class="glass-card" style="border-left:4px solid var(--accent-blue); background:rgba(59, 130, 246, 0.03); margin-bottom:16px;">
-              <h4 style="font-size:0.85rem; color:var(--accent-blue); margin-bottom:6px;"><i class="fa-solid fa-hospital-user"></i> Patient Status & Body Language</h4>
-              <p style="font-size:0.9rem;" id="hud-patient-appearance">Appearance loader...</p>
-              <p style="font-size:0.85rem; color:var(--text-secondary); margin-top:4px;" id="hud-patient-mood">Mood loader...</p>
-            </div>
-
-            <!-- Dialogue script box -->
-            <div class="dialogue-card">
-              <h4 style="font-size:0.85rem; color:var(--accent-amber); margin-bottom:6px;"><i class="fa-solid fa-message"></i> Scripted Dialogue / Patient Voice</h4>
-              <p style="font-size:1.1rem; font-style:italic; font-weight:500;" id="hud-patient-dialogue">" Voice loader... "</p>
-            </div>
-
-            <!-- Cues and rescue prompts -->
-            <div class="glass-card" style="border-left:4px solid var(--accent-amber); background:rgba(245, 158, 11, 0.02);">
-              <h4 style="font-size:0.85rem; color:var(--accent-amber); margin-bottom:6px;"><i class="fa-solid fa-life-ring"></i> active Rescue Prompts (If learners stuck)</h4>
-              <div id="hud-active-cues" style="font-size:0.85rem;">
-                <!-- dynamic cues -->
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 3. RIGHT PANEL (Learner expected actions checklist & Environment setups) -->
-        <div class="glass-panel hud-panel">
-          <div class="hud-header">
-            <h3 style="color:var(--accent-emerald); font-size:1.1rem;"><i class="fa-solid fa-list-check"></i> Expected Learner Actions</h3>
-            <span class="badge badge-admin" id="hud-actions-percent">0%</span>
-          </div>
-
-          <!-- Actions Checklist -->
-          <div class="hud-scroll-content">
-            <div style="background:rgba(255,255,255,0.02); border-radius:var(--border-radius-sm); padding:12px; margin-bottom:20px; border:1px solid var(--glass-border);">
-              <div style="display:flex; justify-content:space-between; font-size:0.75rem; color:var(--text-secondary); margin-bottom:4px;">
-                <span>Completion Status</span>
-                <span id="hud-actions-count">0 / 0</span>
-              </div>
-              <div style="height:6px; background:var(--bg-tertiary); border-radius:9999px; overflow:hidden;">
-                <div style="width:0%; height:100%; background:var(--accent-emerald); transition:width var(--transition-fast);" id="hud-actions-bar"></div>
-              </div>
-            </div>
-
-            <div id="hud-actions-list" style="margin-bottom:24px;">
-              <!-- Dynamic check items -->
-            </div>
-
-            <div style="border-top:1px solid var(--glass-border); padding-top:16px; margin-top:16px;">
-              <!-- Tabbed lists of Equipment / Medications -->
-              <div style="display:flex; gap:6px; margin-bottom:12px;">
-                <button class="btn btn-secondary" onclick="components.toggleHudRightList('hud-list-equip', this)" style="flex:1; padding:4px 8px; font-size:0.75rem;">Equipment</button>
-                <button class="btn btn-secondary" onclick="components.toggleHudRightList('hud-list-meds', this)" style="flex:1; padding:4px 8px; font-size:0.75rem;">Meds</button>
-                <button class="btn btn-secondary" onclick="components.toggleHudRightList('hud-list-confed', this)" style="flex:1; padding:4px 8px; font-size:0.75rem;">SP Scripts</button>
-              </div>
-
-              <div id="hud-list-equip" class="hud-right-tab-content" style="font-size:0.8rem; max-height:220px; overflow-y:auto;">
-                ${equipment.map(e => `
-                  <div style="display:flex; justify-content:space-between; padding:4px 8px; border-bottom:1px solid rgba(255,255,255,0.02);">
-                    <span><i class="fa-solid fa-wrench"></i> ${e.item}</span>
-                    <span style="color:var(--text-muted);">Qty: ${e.qty}</span>
-                  </div>
-                `).join('') || '<p style="color:var(--text-muted); padding:10px;">No equipment mapped.</p>'}
-              </div>
-
-              <div id="hud-list-meds" class="hud-right-tab-content" style="display:none; font-size:0.8rem; max-height:220px; overflow-y:auto;">
-                ${medications.map(m => `
-                  <div style="padding:6px; border-bottom:1px solid rgba(255,255,255,0.02);">
-                    <strong style="color:var(--accent-blue);">${m.drug}</strong> - ${m.route} (${m.strength})
-                    ${m.notes ? `<p style="font-size:0.7rem; color:var(--text-muted); margin-top:2px;">${m.notes}</p>` : ''}
-                  </div>
-                `).join('') || '<p style="color:var(--text-muted); padding:10px;">No meds mapped.</p>'}
-              </div>
-
-              <div id="hud-list-confed" class="hud-right-tab-content" style="display:none; font-size:0.8rem; max-height:220px; overflow-y:auto;">
-                ${SPs.map(sp => `
-                  <div style="padding:6px; border-bottom:1px solid rgba(255,255,255,0.02);">
-                    <strong style="color:var(--accent-amber);"><i class="fa-solid fa-theater-masks"></i> ${sp.role}</strong>
-                    <p style="font-style:italic; font-size:0.75rem; margin-top:2px; color:var(--text-secondary);">${sp.script}</p>
-                  </div>
-                `).join('') || '<p style="color:var(--text-muted); padding:10px;">No simulated actors.</p>'}
-              </div>
-
-            </div>
-          </div>
-          
-          <button class="btn btn-emerald" onclick="components.transitionToDebrief()" style="width:100%; padding:14px 20px; margin-top:10px; font-size:1rem; box-shadow: 0 0 15px var(--accent-emerald-glow);">
-            <i class="fa-solid fa-graduation-cap"></i> End Run & Go to Debrief
-          </button>
-        </div>
-      </div>
-    `;
-
-    // Start the scrolling ECG trace
-    this.drawEcgStrip();
-  },
-
-  toggleHudRightList(id, btn) {
-    document.querySelectorAll('.hud-right-tab-content').forEach(el => el.style.display = 'none');
-    document.getElementById(id).style.display = 'block';
-  },
-
-  // Synthetic PQRST complex sampled at beat position t (0..1).
-  // Sum of Gaussian bumps: P wave, Q dip, R spike, S dip, T wave.
-  ecgWave(t) {
-    const bump = (c, w, a) => a * Math.exp(-((t - c) ** 2) / (2 * w * w));
-    return bump(0.14, 0.025, 0.12)   // P
-         + bump(0.235, 0.008, -0.12) // Q
-         + bump(0.25, 0.012, 1.0)    // R
-         + bump(0.27, 0.010, -0.25)  // S
-         + bump(0.45, 0.04, 0.30);   // T
-  },
-
-  // Scrolling full-width ECG trace, paced live by the monitor's HR value.
-  drawEcgStrip() {
-    const canvas = document.getElementById('ecg-strip');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    canvas.width = canvas.clientWidth || 600;
-
-    let x = 0;
-    let lastY = null;
-
-    const animate = () => {
-      const el = document.getElementById('ecg-strip');
-      if (!el || el !== canvas) return; // exited HUD or re-rendered
-      // Halt when the user navigates away (startRunHUD re-renders on return);
-      // otherwise the loop keeps burning CPU behind other views.
-      if (app.currentView !== 'run-hud') return;
-
-      const w = canvas.width;
-      const h = canvas.height;
-      const baseline = h * 0.62;
-      const hr = parseInt(document.getElementById('monitor-hr')?.innerText) || 75;
-      // Beat length in px at ~60fps and 2px/frame: (3600 / hr) frames * 2px
-      const beatPx = Math.max(48, 7200 / hr);
-
-      // Erase a column just ahead of the pen (classic monitor sweep)
-      ctx.fillStyle = '#000';
-      ctx.fillRect(x + 2, 0, 16, h);
-      if (x + 18 > w) ctx.fillRect(0, 0, (x + 18) % w, h);
-
-      const t = (x % beatPx) / beatPx;
-      const y = baseline - this.ecgWave(t) * h * 0.55 + (Math.random() - 0.5) * 0.8;
-
-      if (lastY !== null) {
-        ctx.strokeStyle = '#10b981';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(x, lastY);
-        ctx.lineTo(x + 2, y);
-        ctx.stroke();
-      }
-
-      lastY = y;
-      x += 2;
-      if (x >= w) { x = 0; lastY = null; }
-
-      requestAnimationFrame(animate);
-    };
-
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    animate();
-  },
-
-  triggerPhase(idx) {
-    this.runState.activePhaseIndex = idx;
-    const s = this.runState.scenario;
-    const p = s.progression[idx];
-    if (!p) return;
-
-    // Toggle active phase classes
-    s.progression.forEach((_, index) => {
-      const pill = document.getElementById(`hud-phase-${index}`);
-      const check = document.getElementById(`hud-phase-check-${index}`);
-      if (pill) {
-        if (index === idx) {
-          pill.className = 'phase-pill active';
-          check.style.color = 'var(--accent-blue)';
-        } else if (index < idx) {
-          pill.className = 'phase-pill completed';
-          check.style.color = 'var(--accent-emerald)';
-        } else {
-          pill.className = 'phase-pill';
-          check.style.color = 'var(--text-muted)';
-        }
-      }
-    });
-
-    // Update Vitals Monitor values
-    document.getElementById('monitor-hr').innerText = p.vitals?.hr || '--';
-    document.getElementById('monitor-rr').innerText = p.vitals?.rr || '--';
-    const spo2 = p.vitals?.spo2 ? p.vitals.spo2 : '--';
-    document.getElementById('monitor-spo2').innerText = spo2;
-    document.getElementById('monitor-bp').innerText = p.vitals?.bp || '--/--';
-    document.getElementById('monitor-temp').innerText = p.vitals?.temp || '--.-';
-    document.getElementById('monitor-gcs').innerText = p.vitals?.gcs || '--';
-
-    // Flash the vitals so phase transitions read instantly on the monitor
-    document.querySelectorAll('.vital-box').forEach(box => {
-      box.classList.remove('vital-flash');
-      void box.offsetWidth; // restart the animation
-      box.classList.add('vital-flash');
-    });
-
-    // Update Patient Status Details
-    document.getElementById('hud-patient-appearance').innerText = p.patientPresentation?.appearance || 'Normal appearance.';
-    document.getElementById('hud-patient-mood').innerText = `Mood: ${p.patientPresentation?.mood || 'Calm'}. Comm style: ${p.patientPresentation?.communication || 'Responsive'}.`;
-    
-    // Update Dialogue text
-    document.getElementById('hud-patient-dialogue').innerText = p.patientPresentation?.keyLines ? `"${p.patientPresentation.keyLines}"` : '"No dialogues recorded."';
-
-    // Load dynamic Cues
-    const cuesList = document.getElementById('hud-active-cues');
-    if (cuesList) {
-      if (p.cues && p.cues.length > 0) {
-        cuesList.innerHTML = p.cues.map(c => `
-          <div style="margin-bottom:8px; border-bottom:1px solid rgba(255,255,255,0.01); padding-bottom:6px;">
-            <span style="color:var(--text-muted);">IF: </span><strong style="color:var(--text-primary); font-weight:500;">${c.condition}</strong>
-            <p style="color:var(--accent-amber); font-style:italic; margin-top:2px; font-size:0.8rem;">👉 Prompt: ${c.cue}</p>
-          </div>
-        `).join('');
-      } else {
-        cuesList.innerHTML = '<p style="color:var(--text-muted); font-style:italic;">No active rescue prompts recorded for this phase.</p>';
-      }
-    }
-
-    // Refresh Expected Actions checklist
-    this.renderExpectedActions();
-  },
-
-  renderExpectedActions() {
-    const list = document.getElementById('hud-actions-list');
-    const s = this.runState.scenario;
-    if (!list) return;
-
-    // Get all actions across ALL phases
-    let allActions = [];
-    s.progression.forEach((phase, pIdx) => {
-      (phase.expectedActions || []).forEach((act, aIdx) => {
-        allActions.push({
-          id: `act_${pIdx}_${aIdx}`,
-          phaseName: phase.phaseName,
-          role: act.role,
-          action: act.action
-        });
-      });
-    });
-
-    const total = allActions.length;
-    const completed = Array.from(this.runState.completedActions).filter(id => allActions.find(a => a.id === id)).length;
-    const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
-
-    // Update progress numbers
-    document.getElementById('hud-actions-percent').innerText = `${percent}%`;
-    document.getElementById('hud-actions-count').innerText = `${completed} / ${total}`;
-    document.getElementById('hud-actions-bar').style.width = `${percent}%`;
-
-    // Render list
-    list.innerHTML = allActions.map(a => {
-      const isChecked = this.runState.completedActions.has(a.id);
-      return `
-        <div class="action-item ${isChecked ? 'checked' : ''}" onclick="components.toggleExpectedAction('${a.id}')">
-          <div class="action-checkbox"><i class="fa-solid fa-check"></i></div>
-          <div style="flex:1;">
-            <span style="font-size:0.85rem; font-weight:500;"><strong>${a.role}:</strong> ${a.action}</span>
-            <div style="font-size:0.7rem; color:var(--text-muted); margin-top:1px;">Phase: ${a.phaseName}</div>
-          </div>
-        </div>
-      `;
-    }).join('');
-  },
-
-  toggleExpectedAction(id) {
-    if (this.runState.completedActions.has(id)) {
-      this.runState.completedActions.delete(id);
-    } else {
-      this.runState.completedActions.add(id);
-      app.showToast('Action marked as completed.', 'success');
-    }
-    this.renderExpectedActions();
-  },
-
-  // Stopwatch Logic
-  startTimer() {
-    if (this.runState.timerRunning) return;
-    this.runState.timerRunning = true;
-    
-    document.getElementById('hud-timer-icon').className = 'fa-solid fa-pause';
-    document.getElementById('hud-timer-toggle').classList.add('active');
-
-    this.runState.timerInterval = setInterval(() => {
-      this.runState.elapsedSeconds++;
-      this.updateTimerDisplay();
-    }, 1000);
-  },
-
-  pauseTimer() {
-    this.runState.timerRunning = false;
-    document.getElementById('hud-timer-icon').className = 'fa-solid fa-play';
-    document.getElementById('hud-timer-toggle').classList.remove('active');
-    clearInterval(this.runState.timerInterval);
-  },
-
-  toggleTimer() {
-    if (this.runState.timerRunning) {
-      this.pauseTimer();
-    } else {
-      this.startTimer();
-    }
-  },
-
-  resetTimer() {
-    this.pauseTimer();
-    this.runState.elapsedSeconds = 0;
-    this.updateTimerDisplay();
-  },
-
-  updateTimerDisplay() {
-    const mins = Math.floor(this.runState.elapsedSeconds / 60);
-    const secs = this.runState.elapsedSeconds % 60;
-    const display = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-    const el = document.getElementById('hud-stopwatch');
-    if (el) el.innerText = display;
-  },
-
-  async stopRun() {
-    const ok = await app.confirm({
-      title: 'Exit simulation run?',
-      message: 'You will return to the library. The current run timer and action checklist will be cleared.',
-      confirmText: 'Exit Run',
-      danger: true
-    });
-    if (ok) {
-      this.pauseTimer();
-      app.navigate('dashboard');
-    }
-  },
-
-
-  // --- 6. INTERACTIVE PEARLS DEBRIEF PLAN VIEWER ---
-  
-  transitionToDebrief() {
-    // The debrief needs a full scenario from an active run; catalog summary
-    // objects lack debrief/progression data and would render a broken view.
-    if (!this.runState.scenario) {
-      app.showToast('Run a scenario first to open its debrief guide.', 'error');
-      return;
-    }
-
-    this.pauseTimer(); // Stop scenario run timer
-
-    // runState.scenario is already escaped (see startRunHUD).
-    const s = this.runState.scenario;
-    this.debriefState.scenario = s;
-    this.debriefState.currentStep = 'reactions';
-    this.debriefState.elapsedSeconds = 0;
-
-    if (this.debriefState.timerInterval) clearInterval(this.debriefState.timerInterval);
-
-    const container = document.getElementById('debrief-content');
-    if (!container) return;
-
-    this.renderDebriefStructure();
-    app.navigate('debrief');
-    this.switchDebriefStep('reactions');
-    this.startDebriefTimer();
-  },
-
-  renderDebriefStructure() {
-    const container = document.getElementById('debrief-content');
-    const s = this.debriefState.scenario;
-
-    const analysisPoints = s.debrief?.analysis || [];
-    const summaryPoints = s.debrief?.summary?.points || [];
-
-    container.innerHTML = `
-      <div class="flex-between m-b-20" style="border-bottom: 1px solid var(--glass-border); padding-bottom:16px;">
-        <div>
-          <h2 style="font-size:1.6rem; font-weight:600;"><i class="fa-solid fa-comments"></i> Live Debrief Coordinator (PEARLS)</h2>
-          <p style="color:var(--text-secondary); font-size:0.85rem;">Active Scenario: <strong>${s.code} - ${s.title}</strong></p>
-        </div>
-        <div style="display:flex; align-items:center; gap:16px;">
-          <!-- Timer -->
-          <div style="display:flex; align-items:center; gap:10px; background:rgba(0,0,0,0.1); border-radius:var(--border-radius-sm); padding:6px 14px; border:1px solid var(--glass-border);">
-            <span style="font-size:0.75rem; color:var(--text-secondary); text-transform:uppercase; font-weight:bold;">Debrief Time:</span>
-            <span id="debrief-stopwatch" style="font-family:var(--font-mono); font-size:1.3rem; font-weight:700; color:var(--accent-purple);">00:00</span>
-          </div>
-          <button class="btn btn-secondary" onclick="components.stopDebrief()" style="padding:10px 16px;">
-            <i class="fa-solid fa-circle-check"></i> Complete Debrief
-          </button>
-        </div>
-      </div>
-
-      <div class="debrief-layout">
-        <!-- Sidebar steps -->
-        <div>
-          <ul class="debrief-menu">
-            <li class="debrief-menu-item active" id="db-menu-reactions" onclick="components.switchDebriefStep('reactions')">
-              <span class="debrief-num">1</span>
-              <span>Reactions <span style="font-size:0.7rem; color:var(--text-muted); display:block;">Vent & emotions (${s.debrief?.reactions?.duration || 3}m)</span></span>
-            </li>
-            <li class="debrief-menu-item" id="db-menu-description" onclick="components.switchDebriefStep('description')">
-              <span class="debrief-num">2</span>
-              <span>Description <span style="font-size:0.7rem; color:var(--text-muted); display:block;">Clinical baseline (${s.debrief?.description?.duration || 3}m)</span></span>
-            </li>
-            <li class="debrief-menu-item" id="db-menu-analysis" onclick="components.switchDebriefStep('analysis')">
-              <span class="debrief-num">3</span>
-              <span>Analysis <span style="font-size:0.7rem; color:var(--text-muted); display:block;">Deep dive outcomes (20m)</span></span>
-            </li>
-            <li class="debrief-menu-item" id="db-menu-summary" onclick="components.switchDebriefStep('summary')">
-              <span class="debrief-num">4</span>
-              <span>Summary <span style="font-size:0.7rem; color:var(--text-muted); display:block;"> takeaway points (${s.debrief?.summary?.duration || 4}m)</span></span>
-            </li>
-          </ul>
-        </div>
-
-        <!-- Central step content -->
-        <div class="glass-panel" style="overflow-y:auto; height: 100%;">
-          <!-- REACTIONS -->
-          <div class="debrief-step active" id="db-step-reactions">
-            <div class="debrief-guidance">
-              <h4>Reactions Phase Guidelines (ASPiH 2023 / PEARLS)</h4>
-              <p>Allow the learners to vent their immediate emotions. Do not lecture or correct clinical errors yet. Just listen, clarify, and establish psychological safety.</p>
-            </div>
-            
-            <h3 style="margin-bottom:12px; color:var(--text-primary); font-size:1.3rem;">Opening Question:</h3>
-            <div class="dialogue-card" style="border-left-color: var(--accent-purple); background:rgba(139, 92, 246, 0.03); padding:20px;">
-              <p style="font-size:1.25rem; font-style:italic; font-weight:500;">
-                "${s.debrief?.reactions?.question || 'How are you feeling? Tell us what that was like.'}"
-              </p>
-            </div>
-
-            <div style="margin-top:24px;">
-              <h5 style="color:var(--text-secondary); margin-bottom:8px;">Facilitator Observation Prompts:</h5>
-              <ul style="padding-left:20px; font-size:0.9rem; color:var(--text-secondary);">
-                <li>Is there any immediate panic or high anxiety?</li>
-                <li>Ensure all participants (including confederates playing bedside staff) have transitioned out of their roles.</li>
-                <li>Let everyone speak, validate their feelings before moving to the cognitive analysis.</li>
-              </ul>
-            </div>
-          </div>
-
-          <!-- DESCRIPTION -->
-          <div class="debrief-step" id="db-step-description">
-            <div class="debrief-guidance">
-              <h4>Description Phase Guidelines</h4>
-              <p>Build a shared clinical understanding of the patient's presentation, progression, and final status. Keep it brief—avoid a full blow-by-blow description.</p>
-            </div>
-
-            <h3 style="margin-bottom:12px; color:var(--text-primary); font-size:1.3rem;">Suggested Framing Question:</h3>
-            <div class="dialogue-card" style="border-left-color: var(--accent-purple); background:rgba(139, 92, 246, 0.03); padding:20px;">
-              <p style="font-size:1.25rem; font-style:italic; font-weight:500;">
-                "${s.debrief?.description?.question || 'Can someone summarise the clinical case and the main challenges you faced?'}"
-              </p>
-            </div>
-
-            <div style="margin-top:24px;">
-              <h5 style="color:var(--text-secondary); margin-bottom:8px;">Goal of this Phase:</h5>
-              <p style="font-size:0.9rem; color:var(--text-secondary);">Ensure the students actually understand the diagnoses (e.g. Sam had a suspected Pulmonary Embolism). Resolving factual differences now prevents confusion during the analysis.</p>
-            </div>
-          </div>
-
-          <!-- ANALYSIS -->
-          <div class="debrief-step" id="db-step-analysis">
-            <div class="debrief-guidance">
-              <h4>Analysis Phase Guidelines (Blended PEARLS)</h4>
-              <p>Match the debriefing strategy to the topic. Use <strong>Advocacy-Inquiry</strong> to discover the learners' cognitive frames. Use <strong>Directive Feedback</strong> to fill knowledge gaps. Use <strong>Plus-Delta</strong> for team performance.</p>
-            </div>
-
-            <h3 style="margin-bottom:16px; color:var(--text-primary); font-size:1.3rem;">Learning Point Deep Dives</h3>
-            
-            <div style="display:flex; flex-direction:column; gap:20px;">
-              ${analysisPoints.map((ap, idx) => `
-                <div class="glass-card" style="border-top:3px solid var(--accent-purple);">
-                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                    <h4 style="color:var(--text-primary); font-size:1rem;">Point ${idx+1}: ${ap.point}</h4>
-                    <span class="badge badge-readonly" style="font-size:0.65rem;">Strategy: ${ap.strategy}</span>
-                  </div>
-                  
-                  <div style="font-style:italic; border-left:3px solid var(--accent-purple); padding-left:12px; font-size:1rem; margin-bottom:10px; color:var(--text-primary);">
-                    "${ap.question}"
-                  </div>
-
-                  <p style="font-size:0.8rem; color:var(--text-muted);">
-                    ${ap.strategy === 'Advocacy-Inquiry' ? '💡 Frame-seeking strategy: Share your concrete observation (I noticed X), state your concern/advocacy, and query their rationale.' : ''}
-                    ${ap.strategy === 'Plus-Delta' ? '💡 Action-focused strategy: What went well? What could we improve or do differently next time?' : ''}
-                    ${ap.strategy === 'Directive Feedback' ? '💡 Review guidelines: Address clinical details directly (e.g. correct doses, guidelines).' : ''}
-                  </p>
-                </div>
-              `).join('') || '<p style="color:var(--text-muted); font-style:italic;">No analysis guidelines recorded for this scenario.</p>'}
-            </div>
-          </div>
-
-          <!-- SUMMARY -->
-          <div class="debrief-step" id="db-step-summary">
-            <div class="debrief-guidance">
-              <h4>Summary Phase Guidelines</h4>
-              <p>Lock in the learning points. Ensure takeaways are generated by the learners themselves rather than lecturing them. Highlight key administrative take-home messages.</p>
-            </div>
-
-            <h3 style="margin-bottom:12px; color:var(--text-primary); font-size:1.3rem;">Closing Question:</h3>
-            <div class="dialogue-card" style="border-left-color: var(--accent-purple); background:rgba(139, 92, 246, 0.03); padding:20px;">
-              <p style="font-size:1.25rem; font-style:italic; font-weight:500;">
-                "${s.debrief?.summary?.question || 'What are the take-home points you are taking away from this session?'}"
-              </p>
-            </div>
-
-            <h4 style="margin-bottom:10px; color:var(--text-secondary); margin-top:24px;">Core Take-Home Messages:</h4>
-            <ul class="outcome-list">
-              ${summaryPoints.map(p => `
-                <li class="outcome-item" style="border-bottom:none; display:flex; gap:10px; align-items:center;">
-                  <i class="fa-solid fa-graduation-cap" style="color:var(--accent-purple);"></i>
-                  <span>${p}</span>
-                </li>
-              `).join('') || '<p>None listed.</p>'}
-            </ul>
-          </div>
-        </div>
-      </div>
-    `;
-  },
-
-  switchDebriefStep(stepId) {
-    this.debriefState.currentStep = stepId;
-
-    // Toggle menu active classes
-    ['reactions', 'description', 'analysis', 'summary'].forEach(id => {
-      const el = document.getElementById(`db-menu-${id}`);
-      const stepPanel = document.getElementById(`db-step-${id}`);
-      if (el) {
-        if (id === stepId) {
-          el.className = 'debrief-menu-item active';
-        } else {
-          el.className = 'debrief-menu-item';
-        }
-      }
-      if (stepPanel) {
-        if (id === stepId) {
-          stepPanel.style.display = 'block';
-        } else {
-          stepPanel.style.display = 'none';
-        }
-      }
-    });
-  },
-
-  startDebriefTimer() {
-    this.debriefState.timerInterval = setInterval(() => {
-      this.debriefState.elapsedSeconds++;
-      this.updateDebriefTimerDisplay();
-    }, 1000);
-  },
-
-  updateDebriefTimerDisplay() {
-    const mins = Math.floor(this.debriefState.elapsedSeconds / 60);
-    const secs = this.debriefState.elapsedSeconds % 60;
-    const display = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-    const el = document.getElementById('debrief-stopwatch');
-    if (el) el.innerText = display;
-  },
-
-  async stopDebrief() {
-    const ok = await app.confirm({
-      title: 'Complete this debrief?',
-      message: 'The debrief timer will stop and you will return to the dashboard.',
-      confirmText: 'Complete Debrief'
-    });
-    if (ok) {
-      clearInterval(this.debriefState.timerInterval);
-      app.showToast('Clinical debrief log compiled and saved.', 'success');
-      app.navigate('dashboard');
-    }
-  },
-
   // --- 10. USER ADMINISTRATION LIFECYCLE ---
 
   adminUsersState: {
@@ -3211,7 +2297,7 @@ const components = {
   // for accounts that have never signed in or are past the staleness window.
   lastLoginCell(iso) {
     if (!iso) {
-      return '<span class="stale-account"><i class="fa-solid fa-circle-exclamation"></i> Never</span>';
+      return '<span class="stale-account"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> Never</span>';
     }
     const days = this.daysSince(iso);
     let text;
@@ -3220,7 +2306,7 @@ const components = {
     else if (days < 30) text = `${days} days ago`;
     else text = esc(this.formatDate(iso));
     return days >= this.STALE_LOGIN_DAYS
-      ? `<span class="stale-account"><i class="fa-solid fa-circle-exclamation"></i> ${text}</span>`
+      ? `<span class="stale-account"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ${text}</span>`
       : text;
   },
 
@@ -3245,9 +2331,7 @@ const components = {
 
     if (visible.length === 0) {
       tbody.innerHTML = `
-        <tr><td colspan="7" style="text-align:center; padding: 36px; color: var(--text-muted);">
-          No accounts match the current filters.
-        </td></tr>`;
+        <tr><td colspan="7" class="table-empty">No accounts match the current filters.</td></tr>`;
       this.updateBulkBar();
       return;
     }
@@ -3259,32 +2343,32 @@ const components = {
         : u.role === 'Editor' ? 'badge badge-editor' : 'badge badge-readonly';
       const allocCount = (u.role === 'Editor' && Array.isArray(u.programmeIds)) ? u.programmeIds.length : 0;
       const allocHint = u.role === 'Editor'
-        ? `<div style="font-size:0.72rem; color:var(--text-muted); margin-top:3px;">${allocCount} programme${allocCount === 1 ? '' : 's'}</div>`
+        ? `<div class="alloc-hint">${allocCount} programme${allocCount === 1 ? '' : 's'}</div>`
         : '';
       return `
         <tr class="${checked ? 'row-selected' : ''}${u.disabled ? ' row-disabled' : ''}">
-          <td>
-            <input type="checkbox" class="user-row-cb" data-email="${esc(u.email)}"
+          <td class="col-check">
+            <input type="checkbox" class="user-row-cb" data-email="${esc(u.email)}" aria-label="Select ${esc(u.name)}"
               ${checked ? 'checked' : ''} ${isSelf ? 'disabled title="Your own account cannot be bulk-edited."' : ''}>
           </td>
           <td>
-            <div style="display:flex; align-items:center; gap:10px;">
-              <span class="user-avatar">${esc((u.name || '?').charAt(0).toUpperCase())}</span>
-              <span style="font-weight:500;">${esc(u.name)}${isSelf ? ' <span style="font-size:0.75rem; color:var(--text-muted); font-weight:normal;">(You)</span>' : ''}</span>
-              ${u.disabled ? '<span class="badge badge-disabled" title="This account cannot sign in until re-enabled."><i class="fa-solid fa-user-slash"></i> Disabled</span>' : ''}
+            <div class="user-cell">
+              <span class="user-avatar" aria-hidden="true">${esc((u.name || '?').charAt(0).toUpperCase())}</span>
+              <span class="user-name">${esc(u.name)}</span>${isSelf ? '<span class="you">(you)</span>' : ''}
+              ${u.disabled ? '<span class="badge badge-disabled" title="This account cannot sign in until re-enabled."><i class="fa-solid fa-user-slash" aria-hidden="true"></i> Disabled</span>' : ''}
             </div>
           </td>
           <td class="mono">${esc(u.email)}</td>
           <td><span class="${roleBadgeClass}">${esc(u.role)}</span>${allocHint}</td>
-          <td style="white-space:nowrap; color:var(--text-secondary);" title="${esc(this.fullTimestamp(u.createdAt))}">${esc(this.formatDate(u.createdAt))}</td>
-          <td style="white-space:nowrap;" title="${esc(this.fullTimestamp(u.lastLogin))}">${this.lastLoginCell(u.lastLogin)}</td>
-          <td style="text-align:right; white-space:nowrap;">
-            <button class="icon-btn" data-action="edit-user" data-email="${esc(u.email)}" title="Edit account">
-              <i class="fa-solid fa-pen-to-square"></i>
+          <td class="cell-muted" title="${esc(this.fullTimestamp(u.createdAt))}">${esc(this.formatDate(u.createdAt))}</td>
+          <td class="nowrap" title="${esc(this.fullTimestamp(u.lastLogin))}">${this.lastLoginCell(u.lastLogin)}</td>
+          <td class="col-actions">
+            <button class="icon-btn" data-action="edit-user" data-email="${esc(u.email)}" title="Edit account" aria-label="Edit ${esc(u.name)}">
+              <i class="fa-solid fa-pen" aria-hidden="true"></i>
             </button>
             <button class="icon-btn danger" data-action="delete-user" data-email="${esc(u.email)}"
-              ${isSelf ? 'disabled' : ''} title="${isSelf ? 'You cannot delete yourself.' : 'Delete account'}">
-              <i class="fa-solid fa-trash"></i>
+              ${isSelf ? 'disabled' : ''} title="${isSelf ? 'You cannot delete yourself.' : 'Delete account'}" aria-label="Delete ${esc(u.name)}">
+              <i class="fa-solid fa-trash" aria-hidden="true"></i>
             </button>
           </td>
         </tr>
@@ -3449,31 +2533,21 @@ const components = {
     if (!modal || !modalContent) return;
 
     modalContent.innerHTML = `
-      <div class="flex-between m-b-20" style="margin-bottom: 20px;">
-        <h3 style="font-size:1.3rem; color: var(--accent-blue);">
-          <i class="fa-solid fa-user-group"></i> Bulk Add Faculty Users
-        </h3>
-        <button onclick="components.closeModal()" style="background:transparent; border:none; color:var(--text-secondary); cursor:pointer; font-size:1.2rem;">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
-      </div>
+      ${this.modalHeader('Bulk add users')}
 
       <form id="bulk-add-form">
         <div class="form-group">
-          <label for="bulk-add-input">One account per line: <code style="font-family:var(--font-mono); font-size:0.78rem;">email, name, role</code></label>
-          <textarea id="bulk-add-input" rows="8" required
-            placeholder="jane.smith@simhub.local, Dr. Jane Smith, Admin&#10;sam.taylor@simhub.local, Sam Taylor, Read-Only&#10;li.wei@simhub.local, Dr. Li Wei"
-            style="font-family:var(--font-mono); font-size:0.82rem;"></textarea>
-          <p style="font-size:0.78rem; color:var(--text-muted); margin-top:6px;">
-            Role is optional (defaults to <strong>Read-Only</strong>). A secure temporary password is
+          <label for="bulk-add-input">One account per line: <code>email, name, role</code></label>
+          <textarea id="bulk-add-input" rows="8" required class="mono" aria-describedby="bulk-add-help"
+            placeholder="jane.smith@simhub.local, Dr Jane Smith, Admin&#10;sam.taylor@simhub.local, Sam Taylor, Read-Only&#10;li.wei@simhub.local, Dr Li Wei"></textarea>
+          <p class="form-help" id="bulk-add-help">
+            Role is optional and defaults to <strong>Read-Only</strong>. A temporary password is
             generated for each account and shown once after creation.
           </p>
         </div>
-        <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:24px;">
+        <div class="modal-actions">
           <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
-          <button type="submit" class="btn btn-emerald">
-            <i class="fa-solid fa-user-plus"></i> Create Accounts
-          </button>
+          <button type="submit" class="btn btn-primary">Create accounts</button>
         </div>
       </form>
     `;
@@ -3481,7 +2555,7 @@ const components = {
     document.getElementById('bulk-add-form')
       .addEventListener('submit', (e) => this.submitBulkAdd(e));
 
-    modal.style.display = 'flex';
+    this.showModal('bulk-add-input');
   },
 
   async submitBulkAdd(e) {
@@ -3514,39 +2588,32 @@ const components = {
     const skipped = result.skipped || [];
 
     modalContent.innerHTML = `
-      <div class="flex-between m-b-20" style="margin-bottom: 16px;">
-        <h3 style="font-size:1.3rem; color: var(--accent-blue);">
-          <i class="fa-solid fa-circle-check" style="color:var(--accent-emerald);"></i> ${created.length} account${created.length === 1 ? '' : 's'} created
-        </h3>
-        <button onclick="components.closeModal()" style="background:transparent; border:none; color:var(--text-secondary); cursor:pointer; font-size:1.2rem;">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
-      </div>
+      ${this.modalHeader(`${created.length} account${created.length === 1 ? '' : 's'} created`)}
 
       ${created.length ? `
-        <p style="font-size:0.82rem; color:var(--text-secondary); margin-bottom:10px;">
-          <i class="fa-solid fa-triangle-exclamation" style="color:var(--accent-amber);"></i>
+        <p class="modal-intro">
+          <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
           Temporary passwords are shown <strong>only once</strong>. Download them now to distribute securely.
         </p>
-        <div style="max-height:220px; overflow-y:auto; border:1px solid var(--glass-border); border-radius:var(--border-radius-sm); margin-bottom:16px;">
+        <div class="cred-list">
           ${created.map(c => `
             <div class="cred-row">
-              <span style="overflow:hidden; text-overflow:ellipsis;">${esc(c.email)}</span>
+              <span>${esc(c.email)}</span>
               <code>${c.tempPassword ? esc(c.tempPassword) : '(password as supplied)'}</code>
             </div>
           `).join('')}
         </div>` : ''}
 
       ${skipped.length ? `
-        <p style="font-size:0.82rem; color:var(--accent-red); margin-bottom:6px;">${skipped.length} row${skipped.length === 1 ? '' : 's'} skipped:</p>
-        <div style="max-height:120px; overflow-y:auto; font-size:0.8rem; color:var(--text-secondary); margin-bottom:16px;">
-          ${skipped.map(s => `<div style="padding:3px 0;">${esc(s.email)} — ${esc(s.reason)}</div>`).join('')}
+        <p class="text-sm flag-text" style="margin-bottom:6px;">${skipped.length} row${skipped.length === 1 ? '' : 's'} skipped:</p>
+        <div class="skipped-list">
+          ${skipped.map(s => `<div>${esc(s.email)} — ${esc(s.reason)}</div>`).join('')}
         </div>` : ''}
 
-      <div style="display:flex; justify-content:flex-end; gap:10px;">
+      <div class="modal-actions">
         ${created.length ? `
           <button type="button" class="btn btn-secondary" id="bulk-creds-download">
-            <i class="fa-solid fa-download"></i> Download Credentials CSV
+            <i class="fa-solid fa-download" aria-hidden="true"></i> Download credentials (CSV)
           </button>` : ''}
         <button type="button" class="btn btn-primary" onclick="components.closeModal()">Done</button>
       </div>
@@ -3561,7 +2628,7 @@ const components = {
       });
     }
 
-    modal.style.display = 'flex';
+    this.showModal(created.length ? 'bulk-creds-download' : null);
   },
 
   async openUserModal(userEmail = null) {
@@ -3594,56 +2661,47 @@ const components = {
       <label class="prog-alloc-item">
         <input type="checkbox" class="user-programme-cb" value="${esc(p.id)}" ${allocated.has(p.id) ? 'checked' : ''}>
         <span>${esc(p.name)}</span>
-      </label>`).join('') || '<p style="font-size:0.8rem; color:var(--text-muted); margin:0;">No programmes exist yet. Create a programme first to allocate it.</p>';
+      </label>`).join('') || '<p class="empty-note">No programmes exist yet. Create one first to allocate it.</p>';
 
     modalContent.innerHTML = `
-      <div class="flex-between m-b-20" style="margin-bottom: 20px;">
-        <h3 style="font-size:1.3rem; color: var(--accent-blue);">
-          <i class="fa-solid fa-user-gear"></i> ${existing ? 'Edit Faculty User' : 'Add New Faculty User'}
-        </h3>
-        <button onclick="components.closeModal()" style="background:transparent; border:none; color:var(--text-secondary); cursor:pointer; font-size:1.2rem;">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
-      </div>
+      ${this.modalHeader(existing ? 'Edit user' : 'Add user')}
 
       <form id="user-modal-form">
         <div class="form-group">
-          <label for="user-email">Faculty Email Address</label>
+          <label for="user-email">Email</label>
           <input type="email" id="user-email" required value="${existing ? esc(existing.email) : ''}" ${existing ? 'disabled' : ''} placeholder="e.g. nurse.smith@simhub.local">
         </div>
         <div class="form-group">
-          <label for="user-name">Full Name</label>
-          <input type="text" id="user-name" required value="${existing ? esc(existing.name) : ''}" placeholder="e.g. Dr. Jane Smith">
+          <label for="user-name">Full name</label>
+          <input type="text" id="user-name" required value="${existing ? esc(existing.name) : ''}" placeholder="e.g. Dr Jane Smith">
         </div>
         <div class="form-group">
-          <label for="user-password">Access Password</label>
-          <div style="display:flex; gap:8px;">
-            <input type="text" id="user-password" ${existing ? '' : 'required'} value="" placeholder="${existing ? 'Leave blank to keep current password' : 'Enter robust access password'}" style="flex:1;">
-            <button type="button" class="btn btn-secondary" id="user-password-generate" title="Generate a strong password" style="padding: 10px 14px;">
-              <i class="fa-solid fa-dice"></i> Generate
+          <label for="user-password">${existing ? 'New password' : 'Password'}</label>
+          <div class="input-with-action">
+            <input type="text" id="user-password" ${existing ? '' : 'required'} value="" autocomplete="new-password" placeholder="${existing ? 'Leave blank to keep the current password' : 'At least 8 characters'}">
+            <button type="button" class="btn btn-secondary" id="user-password-generate" title="Generate a strong password">
+              <i class="fa-solid fa-dice" aria-hidden="true"></i> Generate
             </button>
           </div>
         </div>
         <div class="form-group">
-          <label for="user-role">System Permission Level</label>
-          <select id="user-role" required ${isSelf ? 'disabled' : ''} onchange="components.toggleProgrammeAllocation()">
-            <option value="Admin" ${existing && existing.role === 'Admin' ? 'selected' : ''}>Admin (Full Read/Write Access)</option>
-            <option value="Editor" ${isEditor ? 'selected' : ''}>Editor (Edit scenarios in allocated programmes)</option>
-            <option value="Read-Only" ${existing && existing.role === 'Read-Only' ? 'selected' : ''}>Read-Only (Faculty Access)</option>
+          <label for="user-role">Role</label>
+          <select id="user-role" required ${isSelf ? 'disabled aria-describedby="user-role-help"' : ''} onchange="components.toggleProgrammeAllocation()">
+            <option value="Admin" ${existing && existing.role === 'Admin' ? 'selected' : ''}>Admin — full read/write access</option>
+            <option value="Editor" ${isEditor ? 'selected' : ''}>Editor — edits scenarios in allocated programmes</option>
+            <option value="Read-Only" ${existing && existing.role === 'Read-Only' ? 'selected' : ''}>Read-Only — view and export scenarios</option>
           </select>
-          ${isSelf ? '<p style="font-size:0.75rem; color:var(--text-muted); margin-top:4px;"><i class="fa-solid fa-triangle-exclamation"></i> You cannot change your own role to avoid self-lockout.</p>' : ''}
+          ${isSelf ? '<p class="form-help" id="user-role-help">You can’t change your own role, so you can’t lock yourself out.</p>' : ''}
         </div>
 
-        <div class="form-group" id="user-programme-allocation" style="display: ${isEditor ? 'block' : 'none'};">
-          <label>Allocated Programmes <span style="font-weight:normal; color:var(--text-muted); font-size:0.8rem;">— Editors may create and edit scenarios within these</span></label>
+        <fieldset class="form-group" id="user-programme-allocation" style="border: 0; display: ${isEditor ? 'block' : 'none'};">
+          <legend class="field-label">Allocated programmes <span class="label-hint">— the Editor can create and edit scenarios in these</span></legend>
           <div class="prog-alloc-list">${programmeChecboxes}</div>
-        </div>
+        </fieldset>
 
-        <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:24px;">
+        <div class="modal-actions">
           <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
-          <button type="submit" class="btn btn-emerald">
-            <i class="fa-solid fa-floppy-disk"></i> Save Faculty
-          </button>
+          <button type="submit" class="btn btn-primary">${existing ? 'Save changes' : 'Add user'}</button>
         </div>
       </form>
     `;
@@ -3662,7 +2720,7 @@ const components = {
         .catch(() => app.showToast('Password generated — copy it before saving.', 'success'));
     });
 
-    modal.style.display = 'flex';
+    this.showModal(existing ? 'user-name' : 'user-email');
   },
 
   // Show the programme allocation list only when the Editor role is selected.
@@ -3693,46 +2751,36 @@ const components = {
     this._forcedPasswordChange = forced;
 
     modalContent.innerHTML = `
-      <div class="flex-between m-b-20" style="margin-bottom: 20px;">
-        <h3 style="font-size:1.3rem; color: var(--accent-blue);">
-          <i class="fa-solid fa-key"></i> ${forced ? 'Set a New Password' : 'Change Your Password'}
-        </h3>
-        ${forced ? '' : `
-        <button onclick="components.closeModal()" style="background:transparent; border:none; color:var(--text-secondary); cursor:pointer; font-size:1.2rem;">
-          <i class="fa-solid fa-xmark"></i>
-        </button>`}
-      </div>
+      ${this.modalHeader(forced ? 'Set a new password' : 'Change password', !forced)}
 
       ${forced ? `
-      <p style="font-size:0.85rem; color:var(--text-secondary); margin-bottom:16px;">
-        <i class="fa-solid fa-shield-halved" style="color:var(--accent-amber);"></i>
+      <p class="modal-intro">
+        <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
         Your account is using a provisional password. Choose your own password to continue.
       </p>` : ''}
 
       <form id="change-password-form">
         <div class="form-group">
-          <label for="cp-current">Current Password</label>
+          <label for="cp-current">Current password</label>
           <input type="password" id="cp-current" required autocomplete="current-password" placeholder="Enter your current password">
         </div>
         <div class="form-group">
-          <label for="cp-new">New Password</label>
-          <div style="display:flex; gap:8px;">
-            <input type="password" id="cp-new" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters" style="flex:1;">
-            <button type="button" class="btn btn-secondary" id="cp-generate" title="Generate a strong password" style="padding: 10px 14px;">
-              <i class="fa-solid fa-dice"></i> Generate
+          <label for="cp-new">New password</label>
+          <div class="input-with-action">
+            <input type="password" id="cp-new" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters">
+            <button type="button" class="btn btn-secondary" id="cp-generate" title="Generate a strong password">
+              <i class="fa-solid fa-dice" aria-hidden="true"></i> Generate
             </button>
           </div>
         </div>
         <div class="form-group">
-          <label for="cp-confirm">Confirm New Password</label>
+          <label for="cp-confirm">Confirm new password</label>
           <input type="password" id="cp-confirm" required autocomplete="new-password" placeholder="Re-enter the new password">
         </div>
 
-        <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:24px;">
+        <div class="modal-actions">
           ${forced ? '' : '<button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>'}
-          <button type="submit" class="btn btn-emerald">
-            <i class="fa-solid fa-floppy-disk"></i> ${forced ? 'Set Password & Continue' : 'Update Password'}
-          </button>
+          <button type="submit" class="btn btn-primary">${forced ? 'Set password and continue' : 'Update password'}</button>
         </div>
       </form>
     `;
@@ -3753,8 +2801,7 @@ const components = {
         .catch(() => app.showToast('Password generated — copy it before saving.', 'success'));
     });
 
-    modal.style.display = 'flex';
-    setTimeout(() => document.getElementById('cp-current')?.focus(), 0);
+    this.showModal('cp-current', forced);
   },
 
   async submitChangePassword(e) {
@@ -3868,47 +2915,46 @@ const components = {
       
       if (scenarios.length === 0) {
         grid.innerHTML = `
-          <div class="glass-panel" style="grid-column: 1 / -1; text-align: center; padding: 40px; color: var(--text-secondary);">
-            <i class="fa-solid fa-trash-arrow-up" style="font-size: 2.5rem; margin-bottom: 12px; color: var(--text-muted);"></i>
-            <p>The Scenario Recycle Bin is currently empty.</p>
+          <div class="empty-state">
+            <div class="empty-icon" aria-hidden="true"><i class="fa-solid fa-trash-can"></i></div>
+            <h3>The recycle bin is empty</h3>
+            <p>Deleted scenarios appear here until they are restored or erased.</p>
           </div>
         `;
         return;
       }
 
       grid.innerHTML = scenarios.map(s => `
-        <div class="glass-panel scenario-card" style="display: flex; flex-direction: column; justify-content: space-between;">
+        <article class="panel scenario-card">
           <div>
             <div class="scenario-card-header">
               <span class="scenario-code">${esc(s.code)}</span>
-              <span class="badge badge-admin" style="font-size: 0.65rem; background: rgba(239, 68, 68, 0.15); color: var(--accent-red); border-color: rgba(239, 68, 68, 0.3);">
-                Deleted Scenario
-              </span>
+              <span class="badge badge-danger">Deleted</span>
             </div>
             <h3>${esc(s.title)}</h3>
-            <p class="scenario-summary-text">${esc(s.summary) || 'No summary description provided.'}</p>
+            <p class="scenario-summary-text">${esc(s.summary) || 'No summary provided.'}</p>
           </div>
 
           <div>
-            <div class="scenario-meta-row" style="border-top: 1px solid var(--glass-border); padding-top: 12px; margin-bottom: 16px; font-size: 0.8rem; color: var(--text-muted);">
-              <div class="scenario-meta-item">
-                <i class="fa-solid fa-user-pen"></i> Authors: ${esc(s.authors) || 'Unknown'}
-              </div>
-              <div class="scenario-meta-item">
-                <i class="fa-solid fa-clock"></i> Deleted: ${esc(new Date(s.deletedAt).toLocaleString())}
-              </div>
+            <div class="scenario-meta-row">
+              <span class="scenario-meta-item">
+                <i class="fa-solid fa-user-pen" aria-hidden="true"></i> ${esc(s.authors) || 'Unknown author'}
+              </span>
+              <span class="scenario-meta-item">
+                <i class="fa-regular fa-clock" aria-hidden="true"></i> Deleted ${esc(new Date(s.deletedAt).toLocaleString())}
+              </span>
             </div>
 
             <div class="scenario-actions">
-              <button class="btn btn-emerald" onclick="components.restoreScenario('${esc(s.id)}')" style="flex: 1; padding: 8px;">
-                <i class="fa-solid fa-trash-can-arrow-up"></i> Restore
+              <button class="btn btn-secondary btn-grow" onclick="components.restoreScenario('${esc(s.id)}')">
+                <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Restore
               </button>
-              <button class="btn btn-danger" onclick="components.permanentlyDeleteScenario('${esc(s.id)}')" style="padding: 8px 12px;">
-                <i class="fa-solid fa-circle-xmark"></i> Erase
+              <button class="btn btn-danger" onclick="components.permanentlyDeleteScenario('${esc(s.id)}')">
+                Erase
               </button>
             </div>
           </div>
-        </div>
+        </article>
       `).join('');
 
     } catch (err) {
@@ -3929,9 +2975,7 @@ const components = {
       app.showToast('Scenario restored successfully.', 'success');
       
       this.allScenarios = await api.getScenarios();
-      this.renderSidebarProgrammes();
-      this.renderScenariosList();
-      this.renderDashboardStats();
+      this.renderDashboard();
 
       this.renderRecycleBinView();
     } catch (err) {
@@ -3968,6 +3012,13 @@ const components = {
     // Add printing class to body to enforce high-contrast light styles and hide layout headers
     document.body.classList.add('pdf-printing');
     
+    // html2canvas can't parse the oklch() design tokens, so pin sRGB equivalents
+    // on <html> for the duration of the capture. The values are colour-exact, so
+    // the page looks the same; the inline overrides are removed afterwards.
+    const tokenOverrides = srgbTokenOverrides();
+    const rootStyle = document.documentElement.style;
+    for (const [prop, value] of Object.entries(tokenOverrides)) rootStyle.setProperty(prop, value);
+
     // Configure pdf options
     const opt = {
       margin:       [12, 15, 12, 15],
@@ -3987,6 +3038,7 @@ const components = {
     } finally {
       // Restore standard styles immediately
       document.body.classList.remove('pdf-printing');
+      for (const prop of Object.keys(tokenOverrides)) rootStyle.removeProperty(prop);
     }
   },
 
