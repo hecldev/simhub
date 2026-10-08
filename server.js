@@ -103,9 +103,10 @@ const DATA_DIR = path.join(__dirname, 'data');
 const SCENARIOS_DIR = path.join(DATA_DIR, 'scenarios');
 const PROGRAMMES_DIR = path.join(DATA_DIR, 'programmes');
 const RECYCLE_BIN_DIR = path.join(DATA_DIR, 'recycle_bin');
+const FILES_DIR = path.join(DATA_DIR, 'files'); // one folder per scenario
 
 // Ensure directories exist
-[DATA_DIR, SCENARIOS_DIR, PROGRAMMES_DIR, RECYCLE_BIN_DIR].forEach(dir => {
+[DATA_DIR, SCENARIOS_DIR, PROGRAMMES_DIR, RECYCLE_BIN_DIR, FILES_DIR].forEach(dir => {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
@@ -756,6 +757,319 @@ app.delete('/api/scenarios/:id', authenticate, requireScenarioAccess, (req, res)
 });
 
 
+// Duplicate a scenario as a new, independent one, attached files included.
+// The copy can go straight into a programme.
+app.post('/api/scenarios/:id/duplicate', authenticate, requireAdmin, (req, res) => {
+  const sourceId = req.params.id;
+  if (!isValidId(sourceId)) {
+    return res.status(400).json({ error: 'Invalid scenario id.' });
+  }
+  const sourcePath = path.join(SCENARIOS_DIR, `${sourceId}.json`);
+  if (!fs.existsSync(sourcePath)) {
+    return res.status(404).json({ error: 'Scenario not found' });
+  }
+  const programmeId = req.body.programmeId || null;
+  if (programmeId && (!isValidId(programmeId) || !existingProgrammeIds().has(programmeId))) {
+    return res.status(404).json({ error: 'Programme not found' });
+  }
+  const original = readJsonSafe(sourcePath);
+  if (!original) {
+    return res.status(500).json({ error: 'Failed to read scenario file' });
+  }
+
+  const now = new Date();
+  const today = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+  const copy = JSON.parse(JSON.stringify(original));
+  copy.id = `scenario_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  copy.title = `${original.title} (copy)`;
+  copy.code = `${original.code}-COPY`;
+  copy.versionHistory = [
+    ...(Array.isArray(original.versionHistory) ? original.versionHistory : []),
+    { version: original.version || '1.0', date: today, author: req.user.name || req.user.email, change: `Duplicated from ${original.code}.` }
+  ];
+
+  const sourceFiles = scenarioFilesDir(sourceId);
+  const copyFiles = scenarioFilesDir(copy.id);
+  try {
+    writeJsonAtomic(path.join(SCENARIOS_DIR, `${copy.id}.json`), copy);
+    if (fs.existsSync(sourceFiles)) fs.cpSync(sourceFiles, copyFiles, { recursive: true });
+    if (programmeId) addScenarioToProgramme(programmeId, copy.id);
+    res.status(201).json(copy);
+  } catch (err) {
+    fs.rmSync(path.join(SCENARIOS_DIR, `${copy.id}.json`), { force: true });
+    fs.rmSync(copyFiles, { recursive: true, force: true });
+    res.status(500).json({ error: 'Failed to duplicate scenario: ' + err.message });
+  }
+});
+
+
+// --- SCENARIO FILES ---
+// Each scenario owns data/files/<scenarioId>/: a manifest.json listing the
+// files plus one blob per file named <fileId>.<ext>. Display names live only
+// in the manifest, so they never touch the filesystem. Soft-deleting a
+// scenario keeps its files (a restore brings them back); erasing it from the
+// recycle bin removes the folder.
+
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_FILES_PER_SCENARIO = 200;
+
+// Accepted types, identified by their leading bytes rather than the name or
+// the client's Content-Type. SVG is deliberately excluded: it can carry script.
+const FILE_TYPES = [
+  { mime: 'application/pdf', ext: 'pdf', test: b => b.subarray(0, 1024).includes('%PDF-') },
+  { mime: 'image/png', ext: 'png', test: b => b.length > 8 && b.readUInt32BE(0) === 0x89504e47 },
+  { mime: 'image/jpeg', ext: 'jpg', test: b => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  { mime: 'image/gif', ext: 'gif', test: b => /^GIF8[79]a/.test(b.subarray(0, 6).toString('latin1')) },
+  { mime: 'image/webp', ext: 'webp', test: b => b.length > 12 && b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' }
+];
+
+function scenarioExists(scenarioId) {
+  return fs.existsSync(path.join(SCENARIOS_DIR, `${scenarioId}.json`));
+}
+
+function scenarioFilesDir(scenarioId) {
+  return path.join(FILES_DIR, scenarioId);
+}
+
+function readManifest(scenarioId) {
+  const manifestPath = path.join(scenarioFilesDir(scenarioId), 'manifest.json');
+  if (!fs.existsSync(manifestPath)) return [];
+  const data = readJsonSafe(manifestPath);
+  return Array.isArray(data && data.files) ? data.files : [];
+}
+
+function writeManifest(scenarioId, files) {
+  const dir = scenarioFilesDir(scenarioId);
+  fs.mkdirSync(dir, { recursive: true });
+  writeJsonAtomic(path.join(dir, 'manifest.json'), { files });
+}
+
+function fileBlobPath(scenarioId, file) {
+  return path.join(scenarioFilesDir(scenarioId), `${file.id}.${file.ext}`);
+}
+
+function newFileId() {
+  return `file_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}`;
+}
+
+// Display name: no path separators or control characters, at most 120
+// characters, and always ending in the extension its content type implies.
+function cleanFileName(raw, ext) {
+  let name = String(raw || '')
+    .normalize('NFC')
+    .replace(/[\u0000-\u001f\u007f/\\]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const extPattern = ext === 'jpg' ? /\.jpe?g$/i : new RegExp(`\\.${ext}$`, 'i');
+  if (!extPattern.test(name)) name = `${name.replace(/\.+$/, '')}.${ext}`;
+  if (name === `.${ext}`) name = `file.${ext}`;
+  if (name.length > 120) name = `${name.slice(0, 115 - ext.length).trim()}….${ext}`;
+  return name;
+}
+
+function publicFile(file) {
+  return {
+    id: file.id,
+    name: file.name,
+    type: file.type,
+    size: file.size,
+    uploadedAt: file.uploadedAt,
+    uploadedBy: file.uploadedBy || ''
+  };
+}
+
+// Same rule as requireScenarioAccess, for a scenario that isn't the route's :id
+// (the destination of a copy or move).
+function userCanEditScenario(user, scenarioId) {
+  if (!user) return false;
+  if (user.role === 'Admin') return true;
+  return user.role === 'Editor' && editorCanEditScenario(user, scenarioId);
+}
+
+// Resolve :id and :fileId for the file routes, answering 400/404 itself.
+function resolveScenarioFile(req, res) {
+  const { id: scenarioId, fileId } = req.params;
+  if (!isValidId(scenarioId) || (fileId !== undefined && !isValidId(fileId))) {
+    res.status(400).json({ error: 'Invalid scenario or file id.' });
+    return null;
+  }
+  if (!scenarioExists(scenarioId)) {
+    res.status(404).json({ error: 'Scenario not found' });
+    return null;
+  }
+  const files = readManifest(scenarioId);
+  if (fileId === undefined) return { scenarioId, files };
+  const file = files.find(f => f.id === fileId);
+  if (!file) {
+    res.status(404).json({ error: 'File not found' });
+    return null;
+  }
+  return { scenarioId, files, file };
+}
+
+// Raw upload body, capped. Runs after authentication and the scenario access
+// check, so nothing is buffered for requests that would be refused.
+const rawUpload = express.raw({ type: () => true, limit: MAX_FILE_BYTES });
+function readUploadBody(req, res, next) {
+  rawUpload(req, res, (err) => {
+    if (!err) return next();
+    if (err.type === 'entity.too.large') {
+      return res.status(413).json({ error: 'Files can be up to 25 MB.' });
+    }
+    return res.status(400).json({ error: 'Could not read the uploaded file.' });
+  });
+}
+
+// List a scenario's files (any signed-in user can view scenarios).
+app.get('/api/scenarios/:id/files', authenticate, (req, res) => {
+  const found = resolveScenarioFile(req, res);
+  if (!found) return;
+  res.json(found.files.map(publicFile));
+});
+
+// Stream one file. The client fetches it with its bearer token and shows it
+// through a blob URL, so the file is never reachable by a bare link.
+app.get('/api/scenarios/:id/files/:fileId', authenticate, (req, res) => {
+  const found = resolveScenarioFile(req, res);
+  if (!found) return;
+  const blob = fileBlobPath(found.scenarioId, found.file);
+  if (!fs.existsSync(blob)) {
+    return res.status(404).json({ error: 'File content is missing.' });
+  }
+  res.setHeader('Content-Type', found.file.type);
+  res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(found.file.name)}`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  res.sendFile(blob);
+});
+
+// Upload one file. Body: the raw bytes. Header X-File-Name: URI-encoded name.
+app.post('/api/scenarios/:id/files', authenticate, requireScenarioAccess, readUploadBody, (req, res) => {
+  const found = resolveScenarioFile(req, res);
+  if (!found) return;
+  const body = req.body;
+  if (!Buffer.isBuffer(body) || body.length === 0) {
+    return res.status(400).json({ error: 'The uploaded file is empty.' });
+  }
+  const kind = FILE_TYPES.find(t => t.test(body));
+  if (!kind) {
+    return res.status(415).json({ error: 'Only PDF, PNG, JPEG, GIF and WebP files can be uploaded.' });
+  }
+  if (found.files.length >= MAX_FILES_PER_SCENARIO) {
+    return res.status(409).json({ error: `A scenario can hold up to ${MAX_FILES_PER_SCENARIO} files.` });
+  }
+
+  let rawName = '';
+  try { rawName = decodeURIComponent(req.get('X-File-Name') || ''); } catch { rawName = ''; }
+
+  const file = {
+    id: newFileId(),
+    name: cleanFileName(rawName, kind.ext),
+    type: kind.mime,
+    ext: kind.ext,
+    size: body.length,
+    uploadedAt: new Date().toISOString(),
+    uploadedBy: req.user.name || req.user.email
+  };
+
+  try {
+    fs.mkdirSync(scenarioFilesDir(found.scenarioId), { recursive: true });
+    fs.writeFileSync(fileBlobPath(found.scenarioId, file), body);
+    writeManifest(found.scenarioId, [...found.files, file]);
+    res.status(201).json(publicFile(file));
+  } catch (err) {
+    fs.rmSync(fileBlobPath(found.scenarioId, file), { force: true });
+    res.status(500).json({ error: 'Failed to save file: ' + err.message });
+  }
+});
+
+// Rename. The extension is kept to match the file's real type.
+app.patch('/api/scenarios/:id/files/:fileId', authenticate, requireScenarioAccess, (req, res) => {
+  const found = resolveScenarioFile(req, res);
+  if (!found) return;
+  const requested = typeof req.body.name === 'string' ? req.body.name : '';
+  if (!requested.trim()) {
+    return res.status(400).json({ error: 'Enter a file name.' });
+  }
+  found.file.name = cleanFileName(requested, found.file.ext);
+  try {
+    writeManifest(found.scenarioId, found.files);
+    res.json(publicFile(found.file));
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to rename file: ' + err.message });
+  }
+});
+
+// Delete permanently.
+app.delete('/api/scenarios/:id/files/:fileId', authenticate, requireScenarioAccess, (req, res) => {
+  const found = resolveScenarioFile(req, res);
+  if (!found) return;
+  try {
+    writeManifest(found.scenarioId, found.files.filter(f => f.id !== found.file.id));
+    fs.rmSync(fileBlobPath(found.scenarioId, found.file), { force: true });
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete file: ' + err.message });
+  }
+});
+
+// Copy or move a file to another scenario (copy may also target the same
+// scenario, which duplicates it). Copying needs edit rights on the
+// destination; moving needs them on both ends.
+app.post('/api/scenarios/:id/files/:fileId/transfer', authenticate, (req, res) => {
+  const found = resolveScenarioFile(req, res);
+  if (!found) return;
+  const mode = req.body.mode;
+  const targetId = req.body.targetScenarioId;
+  if (mode !== 'copy' && mode !== 'move') {
+    return res.status(400).json({ error: 'Mode must be "copy" or "move".' });
+  }
+  if (!isValidId(targetId) || !scenarioExists(targetId)) {
+    return res.status(404).json({ error: 'Destination scenario not found.' });
+  }
+  if (mode === 'move' && targetId === found.scenarioId) {
+    return res.status(400).json({ error: 'The file is already in this scenario.' });
+  }
+
+  const liveUser = getLiveUser(req);
+  if (!userCanEditScenario(liveUser, targetId) ||
+      (mode === 'move' && !userCanEditScenario(liveUser, found.scenarioId))) {
+    return res.status(403).json({ error: 'Forbidden. You can only change files in scenarios you can edit.' });
+  }
+
+  const targetFiles = targetId === found.scenarioId ? found.files : readManifest(targetId);
+  if (targetFiles.length >= MAX_FILES_PER_SCENARIO) {
+    return res.status(409).json({ error: `A scenario can hold up to ${MAX_FILES_PER_SCENARIO} files.` });
+  }
+
+  const source = found.file;
+  const sourceBlob = fileBlobPath(found.scenarioId, source);
+  if (!fs.existsSync(sourceBlob)) {
+    return res.status(404).json({ error: 'File content is missing.' });
+  }
+
+  // A duplicate in the same scenario gets "(copy)" so the two are told apart.
+  const copyName = targetId === found.scenarioId
+    ? cleanFileName(source.name.replace(/(\.[^.]+)$/, ' (copy)$1'), source.ext)
+    : source.name;
+  const copied = { ...source, id: newFileId(), name: copyName };
+
+  try {
+    fs.mkdirSync(scenarioFilesDir(targetId), { recursive: true });
+    fs.copyFileSync(sourceBlob, fileBlobPath(targetId, copied));
+    writeManifest(targetId, [...targetFiles, copied]);
+    if (mode === 'move') {
+      writeManifest(found.scenarioId, found.files.filter(f => f.id !== source.id));
+      fs.rmSync(sourceBlob, { force: true });
+    }
+    res.status(201).json({ file: publicFile(copied), targetScenarioId: targetId, mode });
+  } catch (err) {
+    fs.rmSync(fileBlobPath(targetId, copied), { force: true });
+    res.status(500).json({ error: `Failed to ${mode} file: ` + err.message });
+  }
+});
+
+
 // --- PROGRAMMES ENDPOINTS ---
 
 // List programmes
@@ -815,6 +1129,63 @@ app.put('/api/programmes/:id', authenticate, requireAdmin, (req, res) => {
     res.json(prog);
   } catch (err) {
     res.status(500).json({ error: 'Failed to update programme: ' + err.message });
+  }
+});
+
+// Change which programmes scenarios belong to, in one request (the planner's
+// drag, menu and matrix actions all come through here).
+//   add / copy: put scenarioIds into `to` (at `index`, else the end)
+//   remove:     take scenarioIds out of `from`
+//   move:       out of `from`, into `to` at `index`; from === to reorders
+// Scenarios already in `to` are left where they are, unless reordering.
+const MEMBERSHIP_ACTIONS = ['add', 'copy', 'remove', 'move'];
+app.post('/api/programmes/membership', authenticate, requireAdmin, (req, res) => {
+  const { action, from, to } = req.body;
+  const scenarioIds = Array.isArray(req.body.scenarioIds) ? [...new Set(req.body.scenarioIds.map(String))] : [];
+  if (!MEMBERSHIP_ACTIONS.includes(action)) {
+    return res.status(400).json({ error: `Action must be one of: ${MEMBERSHIP_ACTIONS.join(', ')}.` });
+  }
+  if (scenarioIds.length === 0 || scenarioIds.length > 500 || !scenarioIds.every(isValidId)) {
+    return res.status(400).json({ error: 'Provide between 1 and 500 valid scenario ids.' });
+  }
+  const missing = scenarioIds.filter(id => !fs.existsSync(path.join(SCENARIOS_DIR, `${id}.json`)));
+  if (missing.length) {
+    return res.status(404).json({ error: `Scenario not found: ${missing.join(', ')}` });
+  }
+
+  const needsFrom = action === 'remove' || action === 'move';
+  const needsTo = action !== 'remove';
+  const load = (id) => {
+    if (!isValidId(id)) return null;
+    const p = path.join(PROGRAMMES_DIR, `${id}.json`);
+    const prog = fs.existsSync(p) ? readJsonSafe(p) : null;
+    if (prog && !Array.isArray(prog.scenarioIds)) prog.scenarioIds = [];
+    return prog ? { prog, path: p } : null;
+  };
+  const source = needsFrom ? load(from) : null;
+  const target = needsTo ? (to === from && source ? source : load(to)) : null;
+  if ((needsFrom && !source) || (needsTo && !target)) {
+    return res.status(404).json({ error: 'Programme not found' });
+  }
+
+  if (source) {
+    source.prog.scenarioIds = source.prog.scenarioIds.filter(id => !scenarioIds.includes(id));
+  }
+  if (target) {
+    const reorder = action === 'move' && target === source;
+    const incoming = scenarioIds.filter(id => reorder || !target.prog.scenarioIds.includes(id));
+    const list = target.prog.scenarioIds.filter(id => !incoming.includes(id));
+    const at = Number.isInteger(req.body.index) ? Math.max(0, Math.min(req.body.index, list.length)) : list.length;
+    list.splice(at, 0, ...incoming);
+    target.prog.scenarioIds = list;
+  }
+
+  try {
+    const changed = [source, target].filter((t, i, all) => t && all.indexOf(t) === i);
+    changed.forEach(t => writeJsonAtomic(t.path, t.prog));
+    res.json({ programmes: changed.map(t => t.prog) });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update programmes: ' + err.message });
   }
 });
 
@@ -1207,6 +1578,8 @@ app.delete('/api/recycle-bin/:id', authenticate, requireAdmin, (req, res) => {
 
   try {
     fs.unlinkSync(binPath);
+    // Erasing a scenario erases its files too.
+    fs.rmSync(scenarioFilesDir(scenarioId), { recursive: true, force: true });
     res.json({ success: true, permanentlyDeleted: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to permanently delete scenario: ' + err.message });

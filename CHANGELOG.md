@@ -4,6 +4,37 @@ All notable changes to SimHub are documented in this file, newest first.
 
 ---
 
+## [2026-10-08] - Programme Organiser
+
+*   **Organiser Tab**: A new **Organiser** view shows every programme as a column of scenario cards, with each column's scenario count and total time. A **Not in a programme** column keeps unassigned scenarios visible. Each card shows how many programmes it belongs to; hover to see which.
+*   **Drag and Drop** (Admins): Drag a card to another programme to move it, or hold ⌥ Option / Alt as you drop to copy it. Drop it on **Not in a programme** to remove it, or drag within a column to reorder. A dashed slot shows where the card will land and what will happen.
+*   **Without Dragging**: Every card has a menu (Open, Move up/down, Move to…, Copy to…, Duplicate, Remove from programme). Every column has **Add scenarios**, a searchable picker that shows where each scenario already sits. Tick several cards to move, copy or remove them together. This works by keyboard and on touch screens.
+*   **Matrix View**: Scenarios against programmes, with one checkbox per cell and a tinted cell where a scenario is included. Scenarios in no programme are flagged. One click adds or removes. Column headers show counts and open the programme.
+*   **Copy Options**: Copy adds the same scenario to another programme (edits show in both), or **Make independent copies** creates new scenarios, marked "(copy)" and "-COPY", with their own copies of attached files.
+*   **Undo, Not Confirmations**: Changes apply instantly and save in one request. The notification offers **Undo**, which restores the programmes' exact previous order.
+*   **Fix**: Saving a programme from its edit dialog no longer re-sorts its scenarios.
+
+## [2026-10-08] - Scenario Files
+
+*   **Files Tab**: Each scenario has a **Files** tab next to Brief and Full document, with a count of attached files. It lists PDFs and images on the left, with thumbnails for images, and shows the selected file on the right: images in place, PDFs in the browser's PDF viewer. Every file can be opened in a new tab or downloaded.
+*   **File Manager**: Admins, and Editors on scenarios in their programmes, can upload files with the Upload button or by dragging them onto the panel. They can also rename, copy (within the scenario or to another one), move to another scenario, and delete files. Read-Only users can view and download.
+*   **Limits and Safety**: PDF, PNG, JPEG, GIF and WebP files up to 25 MB each, up to 200 per scenario. The server checks each file's actual content rather than its name. SVG is not accepted because it can carry scripts. Files are only served to signed-in users, and renames keep the extension that matches the real file type.
+*   **Recycle Bin**: Deleting a scenario keeps its files, so a restore brings them back. Erasing it permanently deletes them.
+*   **Backups**: The JSON export from the dashboard does not include attached files. Back up the `simhub-data` volume to keep them.
+
+## [2026-10-08] - Visual Polish Pass
+
+*   **Depth and Type**: Cards are now white surfaces on soft shadows with larger rounded corners, instead of outlined boxes. Page titles are larger and bolder. Body text is 16px. The top bar is frosted so content shows faintly through as you scroll.
+*   **Controls**: Buttons, search fields, nav tabs and the Brief / Full document switch are pill-shaped. Form fields are 44px tall with a soft teal focus halo. Modals open as rounded sheets over a blurred page. Toasts are dark capsules.
+*   **Sign-in**: A split layout pairs a headline and a short description with an ECG trace that draws itself once on arrival. It stacks to one column on phones.
+*   **Dashboard**: Opens with today's date and a greeting by first name, above larger stats. Signing in no longer shows a "Welcome back" toast.
+*   **Scenario Document**: Section colours now appear as a marker beside each section number and a dot in the contents, instead of a coloured stripe down the edge. Section colours are refreshed. The version and review dates sit in a compact row under the title. Phases are divided by hairlines instead of nested boxes.
+
+## [2026-10-08] - Faculty Brief; Colour-Coded Scenario Document
+
+*   **Faculty Brief**: Scenario pages open on a one-page **Brief**: patient card (demographics, identifier, allergy flag, presenting complaint, past medical history, current medications), scenario summary and timings, starting observations, and the SBAR handover. A **Brief / Full document** switch in the page header moves between the two, and the browser remembers the last choice. Export PDF exports whichever view is open.
+*   **Colour-Coded Document**: Sections are grouped by the editor's seven steps, each with its own colour on the section's left rule, header band and "On this page" entry. Short key/value tables are now labelled tiles. The patient appears as a card with allergies flagged. SBAR rows are labelled. Progression opens with a P1 → P2 → P3 outline that jumps to each phase. Authorship and sign-off move from the top of the document into the scenario overview.
+
 ## [2026-10-08] - Programme Dashboard; Live Run Removed
 
 *   **Programme Dashboard**: The home screen now shows programme cards (description, first scenarios, total run time) instead of individual scenarios. Opening a card lists that programme's scenarios. An **All scenarios** card keeps unassigned scenarios reachable. Search covers programme names and the scenarios inside them. The separate Programmes tab is merged into the dashboard, and admin edit/delete controls are on each card.

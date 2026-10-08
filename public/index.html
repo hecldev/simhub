@@ -17,26 +17,39 @@
 
   <!-- 1. SIGN-IN -->
   <div id="login-screen" class="login-overlay">
-    <div class="panel login-card">
-      <div class="login-brand">
-        <span class="brand-mark" aria-hidden="true"><i class="fa-solid fa-heart-pulse"></i></span>
-        <span class="logo-text">SimHub</span>
-      </div>
-      <h1 class="login-heading">Sign in</h1>
-      <p class="login-sub">Scenario library and programme management for simulation faculty.</p>
+    <div class="login-stage">
+      <section class="login-hero">
+        <div class="login-brand">
+          <span class="brand-mark" aria-hidden="true"><i class="fa-solid fa-heart-pulse"></i></span>
+          <span class="logo-text">SimHub</span>
+        </div>
+        <h1 class="login-display">Every scenario, ready for the room.</h1>
+        <p class="login-lede">Write, review and brief clinical simulation scenarios in one ASPiH-aligned library, shared by your whole faculty.</p>
+        <div class="rhythm-strip" aria-hidden="true">
+          <svg viewBox="0 0 560 150" focusable="false">
+            <path class="rhythm-trace" pathLength="1" d="M0 92 h20 h18 c4 0 6 -10 10 -10 c4 0 6 10 10 10 h10 l4 6 l7 -62 l7 74 l5 -18 h14 c6 0 9 -16 16 -16 c7 0 10 16 17 16 h12 h18 c4 0 6 -10 10 -10 c4 0 6 10 10 10 h10 l4 6 l7 -62 l7 74 l5 -18 h14 c6 0 9 -16 16 -16 c7 0 10 16 17 16 h12 h18 c4 0 6 -10 10 -10 c4 0 6 10 10 10 h10 l4 6 l7 -62 l7 74 l5 -18 h14 c6 0 9 -16 16 -16 c7 0 10 16 17 16 h12 h18 c4 0 6 -10 10 -10 c4 0 6 10 10 10 h10 l4 6 l7 -62 l7 74 l5 -18 h14 c6 0 9 -16 16 -16 c7 0 10 16 17 16 h12 h8"/>
+            <circle class="rhythm-blip" cx="548" cy="92" r="4.5"/>
+          </svg>
+        </div>
+      </section>
 
-      <form id="login-form">
-        <div class="form-group">
-          <label for="login-email">Email</label>
-          <input type="email" id="login-email" required autocomplete="username" placeholder="name@example.org">
-        </div>
-        <div class="form-group">
-          <label for="login-password">Password</label>
-          <input type="password" id="login-password" required autocomplete="current-password">
-        </div>
-        <button type="submit" class="btn btn-primary btn-lg btn-block">Sign in</button>
-      </form>
-      <p class="login-foot">Accounts are created by your SimHub administrator.</p>
+      <div class="panel login-card">
+        <h2 class="login-heading">Sign in</h2>
+        <p class="login-sub">Use your SimHub faculty account.</p>
+
+        <form id="login-form">
+          <div class="form-group">
+            <label for="login-email">Email</label>
+            <input type="email" id="login-email" required autocomplete="username" placeholder="name@example.org">
+          </div>
+          <div class="form-group">
+            <label for="login-password">Password</label>
+            <input type="password" id="login-password" required autocomplete="current-password">
+          </div>
+          <button type="submit" class="btn btn-primary btn-lg btn-block">Sign in</button>
+        </form>
+        <p class="login-foot">Accounts are created by your SimHub administrator.</p>
+      </div>
     </div>
   </div>
 
@@ -51,6 +64,9 @@
       <nav class="nav-links" aria-label="Main">
         <button class="nav-button active" id="nav-btn-home" onclick="app.navigate('dashboard')">
           <i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> Programmes
+        </button>
+        <button class="nav-button" id="nav-btn-planner" onclick="app.navigate('planner')">
+          <i class="fa-solid fa-table-columns" aria-hidden="true"></i> Organiser
         </button>
         <button class="nav-button admin-only" id="nav-btn-new-scenario" onclick="app.navigate('scenario-form-new')" style="display: none;">
           <i class="fa-solid fa-plus" aria-hidden="true"></i> New scenario
@@ -119,13 +135,18 @@
           </aside>
 
           <div class="main-catalog-panel">
+            <header class="dash-hero">
+              <p class="dash-date" id="dash-date"></p>
+              <h1 class="dash-greeting" id="dash-greeting">Welcome</h1>
+            </header>
+
             <div class="stats-strip" id="dashboard-stats">
               <!-- Dynamically populated stat tiles -->
             </div>
 
             <div class="scenario-catalog-header">
               <div>
-                <h1 class="page-title">Programmes</h1>
+                <h2 class="section-title">Programmes</h2>
                 <p class="page-desc">Choose a programme to see its scenarios.</p>
               </div>
               <div class="catalog-tools">
@@ -176,6 +197,41 @@
         <div class="scenarios-grid" id="scenarios-list">
           <!-- Dynamically populated scenario cards -->
         </div>
+      </section>
+
+      <!-- VIEW: PROGRAMME ORGANISER -->
+      <section id="view-planner" class="view-section">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">Organiser</h1>
+            <p class="page-desc" id="planner-desc">See which scenarios are in each programme.</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn btn-secondary admin-only" onclick="components.openProgrammeModal()" style="display: none;">
+              <i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New programme
+            </button>
+          </div>
+        </div>
+
+        <div class="planner-toolbar">
+          <div class="view-switch" id="planner-view-switch" role="tablist" aria-label="Organiser layout">
+            <button class="view-switch-btn" role="tab" id="planner-tab-board" data-layout="board" aria-controls="planner-root">
+              <i class="fa-solid fa-table-columns" aria-hidden="true"></i> Board
+            </button>
+            <button class="view-switch-btn" role="tab" id="planner-tab-matrix" data-layout="matrix" aria-controls="planner-root">
+              <i class="fa-solid fa-table-cells" aria-hidden="true"></i> Matrix
+            </button>
+          </div>
+          <div class="search-box">
+            <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
+            <label for="planner-search" class="sr-only">Filter scenarios</label>
+            <input type="search" id="planner-search" placeholder="Filter by title, code or keyword" oninput="components.renderPlanner()">
+            <kbd class="search-kbd" aria-hidden="true">/</kbd>
+          </div>
+        </div>
+
+        <div class="planner-bulk" id="planner-bulk" role="region" aria-label="Selected scenarios" hidden></div>
+        <div id="planner-root"></div>
       </section>
 
       <!-- VIEW: USER ADMINISTRATION -->
@@ -277,6 +333,17 @@
           <button class="btn btn-ghost" id="btn-detail-back" onclick="components.backFromDetail()">
             <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> <span id="btn-detail-back-label">Programmes</span>
           </button>
+          <div class="view-switch" id="detail-view-switch" role="tablist" aria-label="Scenario view">
+            <button class="view-switch-btn" role="tab" id="detail-tab-brief" data-view="brief" aria-controls="detail-panel-brief">
+              <i class="fa-solid fa-id-card" aria-hidden="true"></i> Brief
+            </button>
+            <button class="view-switch-btn" role="tab" id="detail-tab-full" data-view="full" aria-controls="detail-panel-full">
+              <i class="fa-solid fa-file-lines" aria-hidden="true"></i> Full document
+            </button>
+            <button class="view-switch-btn" role="tab" id="detail-tab-files" data-view="files" aria-controls="detail-panel-files">
+              <i class="fa-solid fa-paperclip" aria-hidden="true"></i> Files <span class="tab-count" id="detail-files-count" hidden></span>
+            </button>
+          </div>
           <div class="page-actions">
             <!-- Visibility is owned per-scenario by viewScenarioDetail (Admins
                  always; Editors only for scenarios in their programmes), not the
