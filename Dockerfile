@@ -16,7 +16,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 # Application source (`.dockerignore` excludes tests, docs, git metadata and
 # any local data directory).
-COPY server.js seed.js ./
+COPY server.js seed.js scenario-schema.js ./
 COPY public ./public
 
 # Persistent flat-file storage. Pre-create it owned by the unprivileged

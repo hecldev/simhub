@@ -2226,6 +2226,266 @@ input[type="radio"] {
 .toast-action:hover { background: color-mix(in oklch, var(--color-surface) 16%, transparent); }
 
 /* ==========================================================================
+   Programme categories — coloured tabs, group headings, card caps
+   ========================================================================== */
+.cat-blue   { --cat: var(--cat-blue);   --cat-tint: var(--cat-blue-tint); }
+.cat-green  { --cat: var(--cat-green);  --cat-tint: var(--cat-green-tint); }
+.cat-orange { --cat: var(--cat-orange); --cat-tint: var(--cat-orange-tint); }
+.cat-purple { --cat: var(--cat-purple); --cat-tint: var(--cat-purple-tint); }
+.cat-pink   { --cat: var(--cat-pink);   --cat-tint: var(--cat-pink-tint); }
+.cat-cyan   { --cat: var(--cat-cyan);   --cat-tint: var(--cat-cyan-tint); }
+.cat-amber  { --cat: var(--cat-amber);  --cat-tint: var(--cat-amber-tint); }
+.cat-red    { --cat: var(--cat-red);    --cat-tint: var(--cat-red-tint); }
+
+.cat-dot {
+  flex: none;
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--cat, var(--color-rule-strong));
+}
+
+.category-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-md);
+}
+.category-tabs {
+  display: flex;
+  gap: var(--space-2xs);
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 3px; /* room for focus rings */
+  margin: -3px;
+}
+.category-tabs::-webkit-scrollbar { display: none; }
+.cat-tab {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  height: 40px;
+  padding: 0 var(--space-xs) 0 var(--space-sm);
+  background: var(--color-surface);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-hairline);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-ink-2);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.cat-tab:hover { color: var(--color-ink); background: var(--color-paper-2); }
+.cat-tab[aria-selected="true"] {
+  background: var(--cat-tint, var(--color-paper-3));
+  border-color: var(--cat, var(--color-ink-3));
+  color: var(--color-ink);
+  font-weight: 600;
+}
+.cat-count {
+  min-width: 22px;
+  height: 20px;
+  padding: 0 var(--space-2xs);
+  border-radius: var(--radius-pill);
+  background: var(--color-paper-2);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+  color: var(--color-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.cat-tab[aria-selected="true"] .cat-count { background: var(--color-surface); color: var(--color-ink); }
+.category-tools { display: flex; align-items: center; gap: var(--space-3xs); flex: none; }
+.category-hint { font-size: var(--text-sm); color: var(--color-ink-2); padding: var(--space-2xs) 0; }
+
+/* "All" tab: a tinted heading per category, spanning the grid */
+.programme-group-head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  margin-top: var(--space-lg);
+  padding: var(--space-2xs) var(--space-sm);
+  background: var(--cat-tint, var(--color-paper-3));
+  border-radius: var(--radius-md);
+  font-size: var(--text-md);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+.programme-group-head:first-child { margin-top: 0; }
+.programme-group-count { font-size: var(--text-sm); font-weight: 500; color: var(--color-ink-2); }
+
+/* A programme card's category shows as a thin colour cap */
+.programme-card.has-category { border-top: 4px solid var(--cat); }
+
+/* Category dialog: colour swatches */
+.swatches { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.swatch { position: relative; cursor: pointer; }
+.swatch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.swatch-dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--cat);
+}
+.swatch input:checked + .swatch-dot { outline: 2px solid var(--color-ink); outline-offset: 3px; }
+.swatch input:checked + .swatch-dot::after {
+  content: "\f00c";
+  font-family: "Font Awesome 6 Free";
+  font-weight: 900;
+  font-size: var(--text-sm);
+  color: var(--color-surface);
+}
+.swatch input:focus-visible + .swatch-dot { outline: 2px solid var(--color-focus); outline-offset: 3px; }
+
+/* Manage categories list */
+.cat-manage-list {
+  list-style: none;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-md);
+  max-height: 360px;
+  overflow-y: auto;
+}
+.cat-manage-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 56px;
+  padding: var(--space-2xs) var(--space-2xs) var(--space-2xs) var(--space-sm);
+  border-bottom: 1px solid var(--color-rule);
+}
+.cat-manage-row:last-child { border-bottom: 0; }
+.cat-manage-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.cat-manage-name { font-weight: 600; overflow-wrap: anywhere; }
+.cat-manage-meta { font-size: var(--text-xs); color: var(--color-ink-2); }
+.cat-manage-tools { display: flex; gap: 2px; flex: none; }
+
+/* Organiser lane titles carry their category dot */
+.planner-col-title .cat-dot { margin-right: var(--space-2xs); vertical-align: 1px; }
+
+/* ==========================================================================
+   Drafts and API keys
+   ========================================================================== */
+/* Dashboard: drafts waiting for review */
+.drafts-panel {
+  margin: calc(-1 * var(--space-lg)) 0 var(--space-2xl);
+  padding: var(--space-md);
+  background: var(--color-warning-tint);
+  border-radius: var(--radius-lg);
+}
+.drafts-head { display: flex; gap: var(--space-sm); align-items: flex-start; margin-bottom: var(--space-sm); }
+.drafts-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-warning);
+}
+.drafts-title { font-size: var(--text-md); font-weight: 700; letter-spacing: -0.015em; }
+.drafts-sub { font-size: var(--text-sm); color: var(--color-ink-2); }
+.drafts-list { list-style: none; display: flex; flex-direction: column; gap: var(--space-2xs); }
+.drafts-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  min-height: 56px;
+  padding: var(--space-2xs) var(--space-sm);
+  background: var(--color-surface);
+  border: 0;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-hairline);
+  font: inherit;
+  color: var(--color-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow var(--dur-base) var(--ease-out);
+}
+.drafts-item:hover { box-shadow: var(--shadow-card-hover); }
+.drafts-item-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.drafts-item-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drafts-item-meta { font-size: var(--text-xs); color: var(--color-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drafts-item-go { flex: none; font-size: var(--text-sm); font-weight: 600; color: var(--color-accent); white-space: nowrap; }
+
+/* Scenario page: draft notice above the document */
+.draft-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+  max-width: 1000px;
+  margin: 0 auto var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--color-warning-tint);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-sm);
+}
+.draft-banner > i { color: var(--color-warning); font-size: 1.2rem; }
+.draft-banner-text { flex: 1 1 320px; display: flex; flex-direction: column; gap: 2px; }
+.draft-banner-text strong { color: var(--color-warning); }
+.draft-banner-text span { color: var(--color-ink-2); }
+.planner-card.is-draft { box-shadow: var(--shadow-hairline); background: var(--color-surface); }
+
+/* Users screen: API keys */
+.api-keys-panel { margin-top: var(--space-xl); }
+.api-keys-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: var(--space-md);
+  flex-wrap: wrap;
+  padding: var(--space-md);
+  border-bottom: 1px solid var(--color-rule);
+}
+.api-keys-head .section-title { font-size: var(--text-xl); font-weight: 700; letter-spacing: -0.025em; }
+.api-keys-desc { margin-top: var(--space-3xs); font-size: var(--text-sm); color: var(--color-ink-2); max-width: 70ch; }
+.api-keys-panel .user-name { font-weight: 500; margin-right: var(--space-2xs); }
+
+/* A secret shown once, with its copy button */
+.secret-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm);
+  background: var(--color-paper-2);
+  border-radius: var(--radius-md);
+}
+.secret-value {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.secret-block { align-items: flex-start; }
+.secret-block .secret-value { white-space: pre; overflow-x: auto; overflow-wrap: normal; font-size: var(--text-xs); line-height: 1.5; }
+
+/* ==========================================================================
    Scenario editor (wizard)
    ========================================================================== */
 .editor-shell { padding: 0; overflow: clip; border-radius: var(--radius-xl); }
@@ -2825,6 +3085,9 @@ input[type="radio"] {
   .view-switch-btn { flex: 1; justify-content: center; padding: 0 var(--space-xs); }
   .files-panel { padding: var(--space-md) var(--space-sm); border-radius: var(--radius-lg); }
   .planner-toolbar .search-box { width: 100%; }
+  .category-bar { gap: var(--space-2xs); }
+  .category-tools .btn { width: 36px; padding: 0; }
+  .category-tools-label { display: none; }
   .planner-board { grid-auto-columns: minmax(260px, 86vw); }
   .pm-corner { min-width: 200px; }
   .file-stage { height: 60vh; min-height: 260px; }

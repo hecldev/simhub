@@ -246,6 +246,49 @@ const api = {
     });
   },
 
+  // --- Programme categories ---
+  async getCategories() {
+    return this.request('/api/categories');
+  },
+
+  async createCategory(name, color) {
+    return this.request('/api/categories', { method: 'POST', body: JSON.stringify({ name, color }) });
+  },
+
+  async updateCategory(id, fields) {
+    return this.request(`/api/categories/${id}`, { method: 'PUT', body: JSON.stringify(fields) });
+  },
+
+  async deleteCategory(id) {
+    return this.request(`/api/categories/${id}`, { method: 'DELETE' });
+  },
+
+  async reorderCategories(ids) {
+    return this.request('/api/categories/reorder', { method: 'POST', body: JSON.stringify({ ids }) });
+  },
+
+  // --- API keys (Admins) ---
+  async getApiKeys() {
+    return this.request('/api/api-keys');
+  },
+
+  // Returns the key once, in `key`; it can't be retrieved again.
+  async createApiKey(email, name) {
+    return this.request('/api/api-keys', {
+      method: 'POST',
+      body: JSON.stringify({ email, name })
+    });
+  },
+
+  async revokeApiKey(id) {
+    return this.request(`/api/api-keys/${id}`, { method: 'DELETE' });
+  },
+
+  // --- Drafts ---
+  async approveScenario(id) {
+    return this.request(`/api/scenarios/${id}/approve`, { method: 'POST' });
+  },
+
   // --- Programme organiser API ---
   // action: 'add' | 'copy' | 'remove' | 'move'. Returns { programmes: [...] }
   // with every programme the change touched.

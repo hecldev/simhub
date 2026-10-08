@@ -2,6 +2,7 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { SCENARIO_SCHEMA, SERVER_OWNED_FIELDS, validateScenario } = require('./scenario-schema');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -339,13 +340,113 @@ function saveUsers() {
 loadUsers();
 
 
-// Auth middleware
+// --- API KEYS ---
+// Personal keys for scripts and AI agents. A key acts as the user it belongs
+// to, with their live role and programme allocations. Keys are shown once at
+// creation and stored only as a SHA-256 hash (they are 192-bit random, so a
+// plain hash is enough). They reach a fixed list of scenario and programme
+// endpoints and can never delete anything.
+const API_KEYS_FILE = path.join(DATA_DIR, 'api_keys.json');
+const API_KEY_PREFIX = 'shk_';
+const MAX_KEYS_PER_USER = 10;
+
+function loadApiKeys() {
+  if (!fs.existsSync(API_KEYS_FILE)) return [];
+  const data = readJsonSafe(API_KEYS_FILE);
+  return Array.isArray(data) ? data : [];
+}
+let API_KEYS = loadApiKeys();
+
+function saveApiKeys() {
+  writeJsonAtomic(API_KEYS_FILE, API_KEYS);
+}
+
+function hashApiKey(key) {
+  return crypto.createHash('sha256').update(key).digest('hex');
+}
+
+function publicApiKey(record) {
+  const owner = USERS[record.userEmail];
+  return {
+    id: record.id,
+    name: record.name,
+    userEmail: record.userEmail,
+    userName: owner ? owner.name : record.userEmail,
+    userRole: owner ? owner.role : null,
+    prefix: record.prefix,
+    createdAt: record.createdAt,
+    createdBy: record.createdBy,
+    lastUsedAt: record.lastUsedAt || null
+  };
+}
+
+function revokeApiKeysFor(email) {
+  const before = API_KEYS.length;
+  API_KEYS = API_KEYS.filter(k => k.userEmail !== email);
+  if (API_KEYS.length !== before) saveApiKeys();
+}
+
+// Everything a key may call, as [method, path]. Anything else is refused,
+// including user administration, backups, the recycle bin and all deletes.
+const API_KEY_ROUTES = [
+  ['GET', /^\/api\/me$/],
+  ['GET', /^\/api\/schema\/scenario$/],
+  ['GET', /^\/api\/scenarios$/],
+  ['POST', /^\/api\/scenarios$/],
+  ['POST', /^\/api\/scenarios\/validate$/],
+  ['GET', /^\/api\/scenarios\/[^/]+$/],
+  ['PUT', /^\/api\/scenarios\/[^/]+$/],
+  ['GET', /^\/api\/scenarios\/[^/]+\/files$/],
+  ['GET', /^\/api\/scenarios\/[^/]+\/files\/[^/]+$/],
+  ['POST', /^\/api\/scenarios\/[^/]+\/files$/],
+  ['GET', /^\/api\/programmes$/],
+  ['GET', /^\/api\/categories$/],
+  ['POST', /^\/api\/programmes\/membership$/]
+];
+
+// "Last used" is tracked in memory and written at most once a minute.
+let apiKeysDirty = false;
+setInterval(() => {
+  if (!apiKeysDirty) return;
+  apiKeysDirty = false;
+  try { saveApiKeys(); } catch (e) { console.error('Failed to save API key usage:', e.message); }
+}, 60 * 1000).unref();
+
+function authenticateApiKey(req, res, next, key) {
+  const hash = hashApiKey(key);
+  const record = API_KEYS.find(k => k.hash === hash);
+  if (!record) {
+    return res.status(401).json({ error: 'Unauthorized. Invalid or revoked API key.' });
+  }
+  const owner = USERS[record.userEmail];
+  if (!owner || owner.disabled) {
+    return res.status(401).json({ error: 'Unauthorized. This API key belongs to a disabled or deleted account.' });
+  }
+  if (owner.mustChangePassword) {
+    return res.status(403).json({ error: 'The owner of this API key must sign in to SimHub and change their password first.' });
+  }
+  if (!API_KEY_ROUTES.some(([method, pattern]) => method === req.method && pattern.test(req.path))) {
+    return res.status(403).json({ error: 'API keys cannot use this endpoint. Sign in to SimHub to do this.' });
+  }
+  record.lastUsedAt = new Date().toISOString();
+  apiKeysDirty = true;
+  req.user = { email: owner.email, name: owner.name, role: owner.role };
+  req.apiKey = { id: record.id, name: record.name };
+  next();
+}
+
+// Auth middleware: an API key (X-API-Key, or a Bearer token starting "shk_")
+// or a signed-in session token.
 function authenticate(req, res, next) {
   const authHeader = req.headers['authorization'];
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  const bearer = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const apiKey = req.headers['x-api-key'] || (bearer.startsWith(API_KEY_PREFIX) ? bearer : '');
+  if (apiKey) return authenticateApiKey(req, res, next, String(apiKey).trim());
+
+  if (!bearer) {
     return res.status(401).json({ error: 'Unauthorized. No token provided.' });
   }
-  const token = authHeader.split(' ')[1];
+  const token = bearer;
   const session = SESSIONS.get(token);
   if (!session) {
     return res.status(401).json({ error: 'Unauthorized. Invalid or expired token.' });
@@ -431,12 +532,59 @@ function programmeIdsContainingScenario(scenarioId) {
   return ids;
 }
 
-// An Editor may act on a scenario only if it lives in one of their programmes.
+// An Editor may act on a scenario only if it lives in one of their
+// programmes, or is a draft intended for one of them (drafts can't join a
+// programme until they're approved).
 function editorCanEditScenario(user, scenarioId) {
   const mine = editorProgrammeIds(user);
   if (mine.length === 0) return false;
   const containing = programmeIdsContainingScenario(scenarioId);
-  return mine.some(id => containing.has(id));
+  if (mine.some(id => containing.has(id))) return true;
+  const scenario = readScenario(scenarioId);
+  return isDraft(scenario) && mine.includes(scenario.review.intendedProgrammeId);
+}
+
+// --- DRAFTS ---
+// Scenarios created through an API key arrive as drafts: `review.status` is
+// "draft" until a signed-in Admin or Editor approves them. A scenario with
+// no `review` predates drafts and counts as approved. Drafts are hidden from
+// anyone who can't edit them and can't be added to programmes.
+
+function readScenario(scenarioId) {
+  if (!isValidId(scenarioId)) return null;
+  const filePath = path.join(SCENARIOS_DIR, `${scenarioId}.json`);
+  return fs.existsSync(filePath) ? readJsonSafe(filePath) : null;
+}
+
+function isDraft(scenario) {
+  return !!(scenario && scenario.review && scenario.review.status === 'draft');
+}
+
+function draftIdsAmong(scenarioIds) {
+  return scenarioIds.filter(id => isDraft(readScenario(id)));
+}
+
+// Today as DD/MM/YYYY, the date format used throughout the template.
+function todayDmy() {
+  const d = new Date();
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+}
+
+// Remove server-owned and transient fields from a request body, returning
+// the transient programmeId (used only to pick a programme on create).
+function takeClientScenario(body) {
+  const scenario = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+  const programmeId = scenario.programmeId;
+  delete scenario.programmeId;
+  SERVER_OWNED_FIELDS.forEach(field => delete scenario[field]);
+  return { scenario, programmeId };
+}
+
+function validationFailure(res, errors) {
+  return res.status(400).json({
+    error: `Scenario failed validation (${errors.length} problem${errors.length === 1 ? '' : 's'}). See "errors"; the schema is at GET /api/schema/scenario.`,
+    errors
+  });
 }
 
 // Add a scenario to a programme's scenarioIds (idempotent).
@@ -596,11 +744,14 @@ app.post('/api/me/password', authenticate, async (req, res) => {
 // List scenarios (brief details for catalog)
 app.get('/api/scenarios', authenticate, (req, res) => {
   try {
+    const liveUser = getLiveUser(req);
     const files = fs.readdirSync(SCENARIOS_DIR);
     const scenarios = files
       .filter(file => file.endsWith('.json'))
       .map(file => readJsonSafe(path.join(SCENARIOS_DIR, file)))
       .filter(Boolean)
+      // Drafts are only listed for people who can edit (and so review) them.
+      .filter(data => !isDraft(data) || userCanEditScenario(liveUser, data.id))
       .map(data => {
         // Return summary info
         return {
@@ -614,7 +765,9 @@ app.get('/api/scenarios', authenticate, (req, res) => {
           modality: data.overview?.modality || '',
           duration: data.overview?.duration || 0,
           summary: data.overview?.summary || '',
-          authors: data.authors || ''
+          authors: data.authors || '',
+          status: isDraft(data) ? 'draft' : 'approved',
+          review: data.review || null
         };
       });
     res.json(scenarios);
@@ -637,10 +790,25 @@ app.get('/api/scenarios/:id', authenticate, (req, res) => {
 
   try {
     const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    if (isDraft(data) && !userCanEditScenario(getLiveUser(req), scenarioId)) {
+      return res.status(404).json({ error: 'Scenario not found' });
+    }
     res.json(data);
   } catch (err) {
     res.status(500).json({ error: 'Failed to read scenario file' });
   }
+});
+
+// The scenario template as JSON Schema, with a description on every field.
+app.get('/api/schema/scenario', authenticate, (req, res) => {
+  res.json(SCENARIO_SCHEMA);
+});
+
+// Check a scenario against the schema without saving it.
+app.post('/api/scenarios/validate', authenticate, (req, res) => {
+  const { scenario } = takeClientScenario(req.body);
+  const errors = validateScenario(scenario);
+  res.json({ valid: errors.length === 0, errors });
 });
 
 // Create scenario. Admins create freely; Editors must attach the new scenario
@@ -651,15 +819,12 @@ app.post('/api/scenarios', authenticate, (req, res) => {
     return res.status(403).json({ error: 'Forbidden. You do not have permission to create scenarios.' });
   }
 
-  const scenario = req.body;
-  if (!scenario.title || !scenario.code) {
-    return res.status(400).json({ error: 'Scenario title and code are required.' });
-  }
-
   // programmeId is a transient field used only to attach the scenario; it is
   // never persisted on the scenario itself (programmes own the membership).
-  const requestedProgrammeId = scenario.programmeId;
-  delete scenario.programmeId;
+  const { scenario, programmeId: requestedProgrammeId } = takeClientScenario(req.body);
+  if (req.apiKey) delete scenario.id; // API-created scenarios always get a fresh id
+  const errors = validateScenario(scenario);
+  if (errors.length) return validationFailure(res, errors);
 
   let targetProgrammeId = null;
   if (liveUser.role === 'Editor') {
@@ -671,6 +836,32 @@ app.post('/api/scenarios', authenticate, (req, res) => {
   } else if (requestedProgrammeId && existingProgrammeIds().has(requestedProgrammeId)) {
     // Admins may optionally attach on create too.
     targetProgrammeId = requestedProgrammeId;
+  } else if (requestedProgrammeId && req.apiKey) {
+    return res.status(404).json({ error: 'Programme not found.' });
+  }
+
+  // Through an API key, the scenario is a draft: it remembers its intended
+  // programme but only joins it once a person approves it.
+  if (req.apiKey) {
+    scenario.review = {
+      status: 'draft',
+      createdVia: 'api',
+      apiKeyName: req.apiKey.name,
+      createdBy: req.user.name || req.user.email,
+      createdByEmail: req.user.email,
+      createdAt: new Date().toISOString(),
+      intendedProgrammeId: targetProgrammeId
+    };
+    scenario.versionHistory = [
+      ...(Array.isArray(scenario.versionHistory) ? scenario.versionHistory : []),
+      {
+        version: scenario.version || '0.1',
+        date: todayDmy(),
+        author: `${req.user.name || req.user.email} (API key “${req.apiKey.name}”)`,
+        change: 'Draft created through the SimHub API. Needs clinical and educational review before use.'
+      }
+    ];
+    targetProgrammeId = null;
   }
 
   // Generate ID if not provided; validate any client-supplied id.
@@ -702,15 +893,24 @@ app.put('/api/scenarios/:id', authenticate, requireScenarioAccess, (req, res) =>
   if (!isValidId(scenarioId)) {
     return res.status(400).json({ error: 'Invalid scenario id.' });
   }
-  const scenario = req.body;
-  delete scenario.programmeId; // transient attach hint; never persisted
+  const { scenario } = takeClientScenario(req.body); // programmeId is a create-only hint
   const filePath = path.join(SCENARIOS_DIR, `${scenarioId}.json`);
 
   if (!fs.existsSync(filePath)) {
     return res.status(404).json({ error: 'Scenario not found' });
   }
+  const existing = readJsonSafe(filePath);
+  if (!existing) {
+    return res.status(500).json({ error: 'Failed to read scenario file' });
+  }
+  if (req.apiKey && !isDraft(existing)) {
+    return res.status(403).json({ error: 'API keys can only change draft scenarios. Approved scenarios are edited in SimHub.' });
+  }
 
   scenario.id = scenarioId; // Ensure ID matches
+  const errors = validateScenario(scenario);
+  if (errors.length) return validationFailure(res, errors);
+  if (existing.review) scenario.review = existing.review; // server-owned; survives every edit
 
   try {
     writeJsonAtomic(filePath, scenario);
@@ -757,6 +957,33 @@ app.delete('/api/scenarios/:id', authenticate, requireScenarioAccess, (req, res)
 });
 
 
+// Approve a draft for use. Only signed-in people can approve (API keys
+// cannot reach this route). The scenario then joins its intended programme.
+app.post('/api/scenarios/:id/approve', authenticate, requireScenarioAccess, (req, res) => {
+  const scenarioId = req.params.id;
+  const scenario = readScenario(scenarioId);
+  if (!scenario) {
+    return res.status(404).json({ error: 'Scenario not found' });
+  }
+  if (!isDraft(scenario)) {
+    return res.status(409).json({ error: 'This scenario is already approved.' });
+  }
+  const approver = req.user.name || req.user.email;
+  scenario.review = { ...scenario.review, status: 'approved', approvedBy: approver, approvedByEmail: req.user.email, approvedAt: new Date().toISOString() };
+  scenario.versionHistory = [
+    ...(Array.isArray(scenario.versionHistory) ? scenario.versionHistory : []),
+    { version: scenario.version || '1.0', date: todayDmy(), author: approver, change: 'Reviewed and approved for use.' }
+  ];
+  try {
+    writeJsonAtomic(path.join(SCENARIOS_DIR, `${scenarioId}.json`), scenario);
+    const intended = scenario.review.intendedProgrammeId;
+    if (intended && existingProgrammeIds().has(intended)) addScenarioToProgramme(intended, scenarioId);
+    res.json(scenario);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to approve scenario: ' + err.message });
+  }
+});
+
 // Duplicate a scenario as a new, independent one, attached files included.
 // The copy can go straight into a programme.
 app.post('/api/scenarios/:id/duplicate', authenticate, requireAdmin, (req, res) => {
@@ -790,10 +1017,16 @@ app.post('/api/scenarios/:id/duplicate', authenticate, requireAdmin, (req, res) 
 
   const sourceFiles = scenarioFilesDir(sourceId);
   const copyFiles = scenarioFilesDir(copy.id);
+  // A copy of a draft is still a draft, intended for the chosen programme.
+  if (isDraft(original)) {
+    copy.review = { ...original.review, createdAt: new Date().toISOString(), intendedProgrammeId: programmeId || original.review.intendedProgrammeId || null };
+  } else {
+    delete copy.review;
+  }
   try {
     writeJsonAtomic(path.join(SCENARIOS_DIR, `${copy.id}.json`), copy);
     if (fs.existsSync(sourceFiles)) fs.cpSync(sourceFiles, copyFiles, { recursive: true });
-    if (programmeId) addScenarioToProgramme(programmeId, copy.id);
+    if (programmeId && !isDraft(copy)) addScenarioToProgramme(programmeId, copy.id);
     res.status(201).json(copy);
   } catch (err) {
     fs.rmSync(path.join(SCENARIOS_DIR, `${copy.id}.json`), { force: true });
@@ -924,6 +1157,9 @@ function readUploadBody(req, res, next) {
 app.get('/api/scenarios/:id/files', authenticate, (req, res) => {
   const found = resolveScenarioFile(req, res);
   if (!found) return;
+  if (isDraft(readScenario(found.scenarioId)) && !userCanEditScenario(getLiveUser(req), found.scenarioId)) {
+    return res.status(404).json({ error: 'Scenario not found' });
+  }
   res.json(found.files.map(publicFile));
 });
 
@@ -932,6 +1168,9 @@ app.get('/api/scenarios/:id/files', authenticate, (req, res) => {
 app.get('/api/scenarios/:id/files/:fileId', authenticate, (req, res) => {
   const found = resolveScenarioFile(req, res);
   if (!found) return;
+  if (isDraft(readScenario(found.scenarioId)) && !userCanEditScenario(getLiveUser(req), found.scenarioId)) {
+    return res.status(404).json({ error: 'Scenario not found' });
+  }
   const blob = fileBlobPath(found.scenarioId, found.file);
   if (!fs.existsSync(blob)) {
     return res.status(404).json({ error: 'File content is missing.' });
@@ -947,6 +1186,9 @@ app.get('/api/scenarios/:id/files/:fileId', authenticate, (req, res) => {
 app.post('/api/scenarios/:id/files', authenticate, requireScenarioAccess, readUploadBody, (req, res) => {
   const found = resolveScenarioFile(req, res);
   if (!found) return;
+  if (req.apiKey && !isDraft(readScenario(found.scenarioId))) {
+    return res.status(403).json({ error: 'API keys can only attach files to draft scenarios.' });
+  }
   const body = req.body;
   if (!Buffer.isBuffer(body) || body.length === 0) {
     return res.status(400).json({ error: 'The uploaded file is empty.' });
@@ -1070,6 +1312,147 @@ app.post('/api/scenarios/:id/files/:fileId/transfer', authenticate, (req, res) =
 });
 
 
+// --- PROGRAMME CATEGORIES ---
+// Admin-managed groups for programmes, shown as coloured tabs on the
+// programmes page. Stored in order; each has a name and a colour key from a
+// fixed palette (the colours themselves are design tokens). A programme
+// belongs to at most one category through `categoryId`.
+
+const CATEGORIES_FILE = path.join(DATA_DIR, 'categories.json');
+const CATEGORY_COLOURS = ['blue', 'green', 'orange', 'purple', 'pink', 'cyan', 'amber', 'red'];
+const MAX_CATEGORIES = 30;
+
+function loadCategories() {
+  if (!fs.existsSync(CATEGORIES_FILE)) return [];
+  const data = readJsonSafe(CATEGORIES_FILE);
+  return Array.isArray(data) ? data.filter(c => c && isValidId(c.id) && c.name) : [];
+}
+let CATEGORIES = loadCategories();
+
+function saveCategories() {
+  writeJsonAtomic(CATEGORIES_FILE, CATEGORIES);
+}
+
+function cleanCategoryName(raw) {
+  return String(raw || '').replace(/[\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+
+// The first palette colour not yet used (cycling once all are taken).
+function nextCategoryColour() {
+  const used = CATEGORIES.map(c => c.color);
+  return CATEGORY_COLOURS.find(c => !used.includes(c)) || CATEGORY_COLOURS[CATEGORIES.length % CATEGORY_COLOURS.length];
+}
+
+// Check a programme's categoryId: '' or null clears it; anything else must
+// name an existing category. Returns an error message, or null.
+function normaliseProgrammeCategory(prog) {
+  if (prog.categoryId === undefined) return null;
+  if (prog.categoryId === null || prog.categoryId === '') {
+    delete prog.categoryId;
+    return null;
+  }
+  return CATEGORIES.some(c => c.id === prog.categoryId) ? null : 'Category not found.';
+}
+
+app.get('/api/categories', authenticate, (req, res) => {
+  res.json(CATEGORIES);
+});
+
+app.post('/api/categories', authenticate, requireAdmin, (req, res) => {
+  const name = cleanCategoryName(req.body.name);
+  if (!name) {
+    return res.status(400).json({ error: 'Give the category a name.' });
+  }
+  if (CATEGORIES.some(c => c.name.toLowerCase() === name.toLowerCase())) {
+    return res.status(409).json({ error: `There is already a category called "${name}".` });
+  }
+  if (CATEGORIES.length >= MAX_CATEGORIES) {
+    return res.status(409).json({ error: `There can be at most ${MAX_CATEGORIES} categories.` });
+  }
+  const color = req.body.color === undefined ? nextCategoryColour() : req.body.color;
+  if (!CATEGORY_COLOURS.includes(color)) {
+    return res.status(400).json({ error: `Colour must be one of: ${CATEGORY_COLOURS.join(', ')}.` });
+  }
+  const category = { id: `cat_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`, name, color };
+  try {
+    CATEGORIES.push(category);
+    saveCategories();
+    res.status(201).json(category);
+  } catch (err) {
+    CATEGORIES = CATEGORIES.filter(c => c.id !== category.id);
+    res.status(500).json({ error: 'Failed to create category: ' + err.message });
+  }
+});
+
+// Set the order of all categories at once: `ids` must list every category.
+app.post('/api/categories/reorder', authenticate, requireAdmin, (req, res) => {
+  const ids = Array.isArray(req.body.ids) ? req.body.ids.map(String) : [];
+  const current = CATEGORIES.map(c => c.id);
+  if (ids.length !== current.length || new Set(ids).size !== ids.length || !ids.every(id => current.includes(id))) {
+    return res.status(400).json({ error: 'Provide every category id exactly once.' });
+  }
+  CATEGORIES = ids.map(id => CATEGORIES.find(c => c.id === id));
+  try {
+    saveCategories();
+    res.json(CATEGORIES);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to reorder categories: ' + err.message });
+  }
+});
+
+// Rename or recolour.
+app.put('/api/categories/:id', authenticate, requireAdmin, (req, res) => {
+  const category = CATEGORIES.find(c => c.id === req.params.id);
+  if (!category) {
+    return res.status(404).json({ error: 'Category not found.' });
+  }
+  const updated = { ...category };
+  if (req.body.name !== undefined) {
+    updated.name = cleanCategoryName(req.body.name);
+    if (!updated.name) return res.status(400).json({ error: 'Give the category a name.' });
+    if (CATEGORIES.some(c => c.id !== category.id && c.name.toLowerCase() === updated.name.toLowerCase())) {
+      return res.status(409).json({ error: `There is already a category called "${updated.name}".` });
+    }
+  }
+  if (req.body.color !== undefined) {
+    if (!CATEGORY_COLOURS.includes(req.body.color)) {
+      return res.status(400).json({ error: `Colour must be one of: ${CATEGORY_COLOURS.join(', ')}.` });
+    }
+    updated.color = req.body.color;
+  }
+  try {
+    Object.assign(category, updated);
+    saveCategories();
+    res.json(category);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update category: ' + err.message });
+  }
+});
+
+// Delete a category. Its programmes are kept and become uncategorised.
+app.delete('/api/categories/:id', authenticate, requireAdmin, (req, res) => {
+  const id = req.params.id;
+  if (!CATEGORIES.some(c => c.id === id)) {
+    return res.status(404).json({ error: 'Category not found.' });
+  }
+  try {
+    CATEGORIES = CATEGORIES.filter(c => c.id !== id);
+    saveCategories();
+    let cleared = 0;
+    eachProgramme((prog, pPath) => {
+      if (prog.categoryId === id) {
+        delete prog.categoryId;
+        writeJsonAtomic(pPath, prog);
+        cleared++;
+      }
+    });
+    res.json({ success: true, programmesUncategorised: cleared });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete category: ' + err.message });
+  }
+});
+
+
 // --- PROGRAMMES ENDPOINTS ---
 
 // List programmes
@@ -1098,6 +1481,11 @@ app.post('/api/programmes', authenticate, requireAdmin, (req, res) => {
   if (!prog.scenarioIds) {
     prog.scenarioIds = [];
   }
+  if (Array.isArray(prog.scenarioIds) && draftIdsAmong(prog.scenarioIds.filter(isValidId)).length) {
+    return res.status(409).json({ error: 'Drafts must be approved before they can join a programme.' });
+  }
+  const categoryError = normaliseProgrammeCategory(prog);
+  if (categoryError) return res.status(400).json({ error: categoryError });
 
   const filePath = path.join(PROGRAMMES_DIR, `${prog.id}.json`);
 
@@ -1123,6 +1511,11 @@ app.put('/api/programmes/:id', authenticate, requireAdmin, (req, res) => {
   }
 
   prog.id = progId; // Ensure ID matches
+  if (Array.isArray(prog.scenarioIds) && draftIdsAmong(prog.scenarioIds.filter(isValidId)).length) {
+    return res.status(409).json({ error: 'Drafts must be approved before they can join a programme.' });
+  }
+  const categoryError = normaliseProgrammeCategory(prog);
+  if (categoryError) return res.status(400).json({ error: categoryError });
 
   try {
     writeJsonAtomic(filePath, prog);
@@ -1151,6 +1544,11 @@ app.post('/api/programmes/membership', authenticate, requireAdmin, (req, res) =>
   const missing = scenarioIds.filter(id => !fs.existsSync(path.join(SCENARIOS_DIR, `${id}.json`)));
   if (missing.length) {
     return res.status(404).json({ error: `Scenario not found: ${missing.join(', ')}` });
+  }
+
+  const drafts = action === 'remove' ? [] : draftIdsAmong(scenarioIds);
+  if (drafts.length) {
+    return res.status(409).json({ error: 'Drafts must be approved before they can join a programme.', drafts });
   }
 
   const needsFrom = action === 'remove' || action === 'move';
@@ -1206,6 +1604,65 @@ app.delete('/api/programmes/:id', authenticate, requireAdmin, (req, res) => {
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete programme: ' + err.message });
+  }
+});
+
+
+// --- API KEY MANAGEMENT (Admins, signed in) ---
+
+app.get('/api/api-keys', authenticate, requireAdmin, (req, res) => {
+  res.json(API_KEYS.map(publicApiKey));
+});
+
+// Create a key for a user. The key itself is returned once and never again.
+app.post('/api/api-keys', authenticate, requireAdmin, (req, res) => {
+  const email = String(req.body.email || '').toLowerCase().trim();
+  const name = String(req.body.name || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 80);
+  if (!name) {
+    return res.status(400).json({ error: 'Give the key a name that says where it is used, e.g. "Claude Desktop – Tom".' });
+  }
+  const owner = USERS[email];
+  if (!owner) {
+    return res.status(404).json({ error: 'User not found.' });
+  }
+  if (owner.disabled) {
+    return res.status(400).json({ error: 'That account is disabled.' });
+  }
+  if (API_KEYS.filter(k => k.userEmail === email).length >= MAX_KEYS_PER_USER) {
+    return res.status(409).json({ error: `A user can have at most ${MAX_KEYS_PER_USER} API keys. Revoke one first.` });
+  }
+  const key = API_KEY_PREFIX + crypto.randomBytes(24).toString('base64url');
+  const record = {
+    id: `key_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`,
+    name,
+    userEmail: email,
+    prefix: key.slice(0, 10),
+    hash: hashApiKey(key),
+    createdAt: new Date().toISOString(),
+    createdBy: req.user.name || req.user.email,
+    lastUsedAt: null
+  };
+  try {
+    API_KEYS.push(record);
+    saveApiKeys();
+    res.status(201).json({ ...publicApiKey(record), key });
+  } catch (err) {
+    API_KEYS = API_KEYS.filter(k => k.id !== record.id);
+    res.status(500).json({ error: 'Failed to create API key: ' + err.message });
+  }
+});
+
+app.delete('/api/api-keys/:id', authenticate, requireAdmin, (req, res) => {
+  const before = API_KEYS.length;
+  API_KEYS = API_KEYS.filter(k => k.id !== req.params.id);
+  if (API_KEYS.length === before) {
+    return res.status(404).json({ error: 'API key not found.' });
+  }
+  try {
+    saveApiKeys();
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to revoke API key: ' + err.message });
   }
 });
 
@@ -1349,6 +1806,7 @@ app.delete('/api/users/:email', authenticate, requireAdmin, (req, res) => {
   try {
     saveUsers();
     revokeSessionsFor(targetEmail);
+    revokeApiKeysFor(targetEmail);
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete user: ' + err.message });
@@ -1426,6 +1884,7 @@ app.post('/api/users/bulk', authenticate, requireAdmin, (req, res) => {
       if (action === 'delete') {
         delete USERS[email];
         revokeSessionsFor(email);
+        revokeApiKeysFor(email);
       } else if (action === 'disable') {
         USERS[email].disabled = true;
         revokeSessionsFor(email);

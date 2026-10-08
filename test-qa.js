@@ -370,6 +370,118 @@ async function runTests() {
     await request(`/api/programmes/${progB.id}`, 'DELETE', null, adminToken);
 
     // -------------------------------------------------------------
+    // TEST 8d: Schema, validation, API keys and drafts
+    // -------------------------------------------------------------
+    console.log('\nTesting Schema, API Keys and Drafts...');
+    const schemaRes = await request('/api/schema/scenario', 'GET', null, adminToken);
+    assert(schemaRes.status === 200 && schemaRes.body.properties?.overview?.properties?.summary?.description, 'Schema endpoint describes every field');
+
+    const badScenario = { code: 'BAD', title: 'Bad', overview: { duration: '15 minutes', summry: 'typo' }, progression: [{ vitals: { hr: 110 } }] };
+    const validateBad = await request('/api/scenarios/validate', 'POST', badScenario, adminToken);
+    const badPaths = (validateBad.body.errors || []).map(e => e.path);
+    assert(validateBad.body.valid === false && badPaths.includes('overview.duration') && badPaths.includes('overview.summry') && badPaths.includes('progression[0].vitals.hr'), 'Validation names each wrong field by path');
+    const validateGood = await request('/api/scenarios/validate', 'POST', { code: 'OK', title: 'Fine', overview: { duration: 15 } }, adminToken);
+    assert(validateGood.body.valid === true, 'A well-formed scenario validates');
+    const createBad = await request('/api/scenarios', 'POST', badScenario, adminToken);
+    assert(createBad.status === 400 && Array.isArray(createBad.body.errors), 'Invalid scenarios are refused on create with field errors');
+
+    const facultyKeyAttempt = await request('/api/api-keys', 'POST', { email: 'admin@simhub.local', name: 'x' }, facultyToken);
+    assert(facultyKeyAttempt.status === 403, 'Only Admins can create API keys');
+    const keyRes = await request('/api/api-keys', 'POST', { email: 'admin@simhub.local', name: 'QA agent key' }, adminToken);
+    const apiKey = keyRes.body.key;
+    assert(keyRes.status === 201 && /^shk_/.test(apiKey || ''), 'Admin can create an API key, shown once');
+    const keyList = await request('/api/api-keys', 'GET', null, adminToken);
+    assert(keyList.body.some(k => k.id === keyRes.body.id) && keyList.body.every(k => !k.key && !k.hash), 'Key listings never include the key or its hash');
+
+    assert((await request('/api/scenarios', 'GET', null, apiKey)).status === 200, 'An API key can list scenarios');
+    assert((await request('/api/users', 'GET', null, apiKey)).status === 403, 'An API key cannot reach user administration');
+    assert((await request('/api/backup/export', 'GET', null, apiKey)).status === 403, 'An API key cannot export backups');
+    assert((await request('/api/scenarios/scenario_qa_test', 'DELETE', null, apiKey)).status === 403, 'An API key can never delete');
+
+    const draftProg = (await request('/api/programmes', 'POST', { id: 'prog_qa_drafts', name: 'QA Drafts', scenarioIds: [] }, adminToken)).body;
+    const draftRes = await request('/api/scenarios', 'POST', {
+      id: 'scenario_should_be_ignored', code: 'QA-DRAFT', title: 'QA Draft from an agent', version: '0.1',
+      overview: { summary: 'Drafted by an agent.', duration: 15 }, programmeId: draftProg.id
+    }, apiKey);
+    const draftId = draftRes.body.id;
+    assert(draftRes.status === 201 && draftRes.body.review?.status === 'draft' && draftRes.body.review?.apiKeyName === 'QA agent key', 'Scenarios created by API key arrive as drafts, with the key recorded');
+    assert(draftId && draftId !== 'scenario_should_be_ignored', 'API-created scenarios get a fresh server id');
+    assert(/API key/.test(draftRes.body.versionHistory?.slice(-1)[0]?.author || ''), 'Version history records the API key');
+    assert(!(await progIds(draftProg.id)).includes(draftId), 'A draft does not join its intended programme yet');
+
+    const facultyScenarios = await request('/api/scenarios', 'GET', null, facultyToken);
+    assert(!facultyScenarios.body.some(s => s.id === draftId), 'Read-Only users do not see drafts in lists');
+    assert((await request(`/api/scenarios/${draftId}`, 'GET', null, facultyToken)).status === 404, 'Read-Only users cannot open drafts');
+    assert((await request('/api/scenarios', 'GET', null, adminToken)).body.find(s => s.id === draftId)?.status === 'draft', 'Admins see drafts flagged as drafts');
+
+    const draftJoin = await membership({ action: 'add', scenarioIds: [draftId], to: draftProg.id });
+    assert(draftJoin.status === 409, 'Drafts cannot be added to a programme');
+
+    const draftUpdate = await request(`/api/scenarios/${draftId}`, 'PUT', { ...draftRes.body, title: 'QA Draft (revised)', review: { status: 'approved' } }, apiKey);
+    assert(draftUpdate.status === 200 && draftUpdate.body.review.status === 'draft', 'API keys can revise drafts but cannot approve them by editing');
+    assert((await request(`/api/scenarios/${draftId}/approve`, 'POST', null, apiKey)).status === 403, 'API keys cannot approve drafts');
+
+    const approve = await request(`/api/scenarios/${draftId}/approve`, 'POST', null, adminToken);
+    assert(approve.status === 200 && approve.body.review.status === 'approved' && approve.body.review.approvedBy, 'A signed-in Admin can approve a draft');
+    assert((await progIds(draftProg.id)).includes(draftId), 'Approval adds the scenario to its intended programme');
+    const keyEditApproved = await request(`/api/scenarios/${draftId}`, 'PUT', { ...approve.body, title: 'Changed by agent' }, apiKey);
+    assert(keyEditApproved.status === 403, 'API keys cannot change approved scenarios');
+    const keyUploadApproved = await uploadFile(draftId, pdfBytes, 'x.pdf', apiKey, 'application/pdf');
+    assert(keyUploadApproved.status === 403, 'API keys cannot attach files to approved scenarios');
+
+    const webEdit = await request(`/api/scenarios/${draftId}`, 'PUT', { code: 'QA-DRAFT', title: 'Edited in SimHub' }, adminToken);
+    assert(webEdit.status === 200 && webEdit.body.review?.status === 'approved', 'Editing in SimHub keeps the review record');
+
+    const readOnlyKey = (await request('/api/api-keys', 'POST', { email: 'faculty@simhub.local', name: 'QA read-only key' }, adminToken)).body;
+    assert((await request('/api/scenarios', 'POST', { code: 'RO', title: 'Nope' }, readOnlyKey.key)).status === 403, 'A Read-Only user\'s key cannot create scenarios');
+
+    await request(`/api/api-keys/${keyRes.body.id}`, 'DELETE', null, adminToken);
+    await request(`/api/api-keys/${readOnlyKey.id}`, 'DELETE', null, adminToken);
+    assert((await request('/api/scenarios', 'GET', null, apiKey)).status === 401, 'A revoked key stops working immediately');
+
+    await request(`/api/scenarios/${draftId}`, 'DELETE', null, adminToken);
+    await request(`/api/recycle-bin/${draftId}`, 'DELETE', null, adminToken);
+    await request(`/api/programmes/${draftProg.id}`, 'DELETE', null, adminToken);
+
+    // -------------------------------------------------------------
+    // TEST 8e: Programme categories
+    // -------------------------------------------------------------
+    console.log('\nTesting Programme Categories...');
+    const catA = await request('/api/categories', 'POST', { name: 'QA Undergraduate', color: 'blue' }, adminToken);
+    const catB = await request('/api/categories', 'POST', { name: 'QA Foundation' }, adminToken);
+    assert(catA.status === 201 && catA.body.color === 'blue', 'Admin can create a category with a colour');
+    assert(catB.status === 201 && catB.body.color && catB.body.color !== 'blue', 'A new category gets an unused colour by default');
+    assert((await request('/api/categories', 'POST', { name: 'qa undergraduate' }, adminToken)).status === 409, 'Category names must be unique (ignoring case)');
+    assert((await request('/api/categories', 'POST', { name: 'Bad colour', color: '#ff0000' }, adminToken)).status === 400, 'Colours must come from the palette');
+    assert((await request('/api/categories', 'POST', { name: 'Nope' }, facultyToken)).status === 403, 'Only Admins can create categories');
+
+    const renamed = await request(`/api/categories/${catA.body.id}`, 'PUT', { name: 'QA Medicine (UG)', color: 'green' }, adminToken);
+    assert(renamed.status === 200 && renamed.body.name === 'QA Medicine (UG)' && renamed.body.color === 'green', 'Admin can rename and recolour a category');
+
+    const allCats = (await request('/api/categories', 'GET', null, facultyToken)).body;
+    const reordered = await request('/api/categories/reorder', 'POST', { ids: [...allCats.map(c => c.id)].reverse() }, adminToken);
+    assert(reordered.status === 200 && reordered.body[0].id === allCats[allCats.length - 1].id, 'Categories can be reordered');
+    assert((await request('/api/categories/reorder', 'POST', { ids: [catA.body.id] }, adminToken)).status === 400, 'Reordering must list every category');
+
+    const catProg = await request('/api/programmes', 'POST', { id: 'prog_qa_cat', name: 'QA Categorised', categoryId: catA.body.id, scenarioIds: [] }, adminToken);
+    assert(catProg.status === 201 && catProg.body.categoryId === catA.body.id, 'A programme can belong to a category');
+    assert((await request('/api/programmes/prog_qa_cat', 'PUT', { name: 'QA Categorised', categoryId: 'cat_missing', scenarioIds: [] }, adminToken)).status === 400, 'Unknown categories are refused');
+    const moved = await request('/api/programmes/prog_qa_cat', 'PUT', { name: 'QA Categorised', categoryId: catB.body.id, scenarioIds: [] }, adminToken);
+    assert(moved.status === 200 && moved.body.categoryId === catB.body.id, 'A programme can move to another category');
+
+    const delCat = await request(`/api/categories/${catB.body.id}`, 'DELETE', null, adminToken);
+    const progAfter = (await request('/api/programmes', 'GET', null, adminToken)).body.find(p => p.id === 'prog_qa_cat');
+    assert(delCat.status === 200 && delCat.body.programmesUncategorised === 1 && progAfter && !progAfter.categoryId, 'Deleting a category keeps its programmes, uncategorised');
+
+    const catKey = (await request('/api/api-keys', 'POST', { email: 'admin@simhub.local', name: 'QA category key' }, adminToken)).body;
+    assert((await request('/api/categories', 'GET', null, catKey.key)).status === 200, 'API keys can read categories');
+    assert((await request('/api/categories', 'POST', { name: 'Agent cat' }, catKey.key)).status === 403, 'API keys cannot change categories');
+    await request(`/api/api-keys/${catKey.id}`, 'DELETE', null, adminToken);
+
+    await request('/api/programmes/prog_qa_cat', 'DELETE', null, adminToken);
+    await request(`/api/categories/${catA.body.id}`, 'DELETE', null, adminToken);
+
+    // -------------------------------------------------------------
     // TEST 9: Delete Scenario (Admin)
     // -------------------------------------------------------------
     console.log('\nTesting Scenario Deletion (Admin)...');

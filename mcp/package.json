@@ -1,0 +1,21 @@
+{
+  "name": "simhub-mcp",
+  "version": "1.0.0",
+  "description": "MCP server that lets AI assistants draft and manage SimHub scenarios through the SimHub API.",
+  "type": "module",
+  "main": "simhub-mcp.js",
+  "bin": {
+    "simhub-mcp": "simhub-mcp.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node simhub-mcp.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.1",
+    "zod": "^4.6.5"
+  }
+}

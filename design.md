@@ -35,12 +35,19 @@ entry, the ring of an SBAR letter. The tint fills section header bands. Never
 text, never behind text (several fail contrast with white), never a side
 stripe, and always beside the section or group name.
 
+**Category palette.** Programme categories use eight Admin-chosen colours
+(`--cat-blue`, `-green`, `-orange`, `-purple`, `-pink`, `-cyan`, `-amber`, `-red`,
+each with a `-tint`). Like the section key, they're wayfinding only. The base
+colour is a marker: a tab dot, a heading dot, a programme card's 4px top cap.
+The tint fills the selected tab and the group headings. Text on them is always
+ink, and a colour is always shown with the category's name.
+
 ## Page families
 
 | Family | Screens | Shape |
 | --- | --- | --- |
 | Entry (Split Studio) | Sign-in | Two halves on the page canvas: wordmark, display headline, one-paragraph lede and the rhythm strip (an ECG trace on monitor-grid paper, drawn once) on the left; the sign-in card on the right. Stacks to one column below 960px, statement first. The only screen with enrichment. |
-| Workbench | Programme dashboard, programme scenarios, Users, Recycle bin | Large title (+ one-line description) left, actions right, over a card grid or a table card. The dashboard opens with a greeting: today's date over "Good morning, <first name>", then the stats card. |
+| Workbench | Programme dashboard, programme scenarios, Users, Recycle bin | Large title (+ one-line description) left, actions right, over a card grid or a table card. The dashboard opens with a greeting: today's date over "Good morning, <first name>", then the stats card. Its programmes section has a **category tab bar** (pill tabs with a dot and a count; "All" groups programmes under tinted category headings), with New category and Manage categories at the end for Admins. |
 | Document | Scenario detail | **Brief / Full document** segmented control in the page header (the last choice is remembered per browser; Brief by default). **Brief:** a one-page faculty sheet — patient card, scenario snapshot, starting observations, SBAR. **Full:** sticky "On this page" contents + a single raised document; numbered sections, each with a tinted header band carrying its colour marker, number and (on a group's first section) group name above the heading. Export PDF exports the open view (it's disabled on Files). **Files:** a third tab with a count; a raised panel holding a file list (left, 320px) and a viewer (right): title bar with open/download, the manager actions for editors, then the stage (image contained, or the browser's PDF viewer). Collapses to list-over-viewer below 960px. |
 | Organiser | Programme organiser | Large title, then a toolbar (Board / Matrix segmented control, filter). **Board:** grey lanes (one per programme, sharing the width, scrolling sideways only when they don't fit) holding white cards; the first lane, "Not in a programme", is a dashed outline instead. **Matrix:** a raised table with a sticky header row and scenario column; included cells take the accent tint. Read-only for non-Admins. |
 | Wizard | Scenario editor | Pill step tabs on a tinted bar, form body, sticky Previous/Next footer. |
@@ -131,6 +138,8 @@ alone. Pair it with an icon or a word ("Met", "Never", "Deleted").
 | Organiser card | White, 10px radius, card shadow; checkbox · code + minutes · title (2 lines) · "In N programmes" (hover lists them) · ⋯ menu. Drag moves; ⌥/Alt copies; dropping shows a dashed accent slot labelled with the outcome ("Move here", "Copy here", "Add here", "Drop to remove…"). Selected cards take the accent tint and a 2px accent ring. |
 | Popover menu | `components.openMenu(anchor, items)`: anchored below (or above) its button, arrow keys move, Escape returns focus, outside click / scroll / resize close it. Danger items in red after a separator. |
 | Bulk bar | A floating capsule that docks under the top bar while scrolling: "N selected in <programme>" then actions. |
+| Draft notice | Warning-tint panel above a draft's document: icon, "Draft — needs clinical review before use.", who created it and with which key, and **Approve for use** (primary) for people who can edit it. Approval confirms first. The dashboard lists drafts in a warning-tint panel under the stats; drafts carry a "Draft" badge everywhere else and are never draggable into programmes. |
+| One-time secret | A new API key is shown once in a locked sheet (no backdrop or Escape close) with Copy buttons; the key and its config are tinted mono blocks. |
 | Rhythm strip | Sign-in only. A hand-built SVG ECG trace (`pathLength="1"`) on a 28px monitor grid, drawn once over 2.4s, ending in a dot. `aria-hidden`. |
 
 ## Motion
