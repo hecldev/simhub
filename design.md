@@ -140,6 +140,7 @@ alone. Pair it with an icon or a word ("Met", "Never", "Deleted").
 | Bulk bar | A floating capsule that docks under the top bar while scrolling: "N selected in <programme>" then actions. |
 | Draft notice | Warning-tint panel above a draft's document: icon, "Draft — needs clinical review before use.", who created it and with which key, and **Approve for use** (primary) for people who can edit it. Approval confirms first. The dashboard lists drafts in a warning-tint panel under the stats; drafts carry a "Draft" badge everywhere else and are never draggable into programmes. |
 | One-time secret | A new API key is shown once in a locked sheet (no backdrop or Escape close) with Copy buttons; the key and its config are tinted mono blocks. |
+| Welcome tour | `tour.js`. Offered once per account after first sign-in (the server records it on the user; finishing or dismissing both count), replayable from the user menu (**Take the tour**). Starts with a centred welcome card (brand mark, "Welcome to SimHub, <first name>", the user's role badge with one line on what that role can do, stop count, **Not now** / **Show me around**). Then a scrim (`--color-scrim`) with a cut-out over the real interface, a 2px teal ring around it, and a coach card beside it (below, above, right or left, whichever fits; docked to the bottom on phones): "N of M", title, two short paragraphs naming controls in bold, a dot per stop (current one a teal pill), **Back** / **Next** (**Finish** on the last). Stops are role-aware and any whose element isn't on screen are dropped. The tour opens an example scenario and the organiser itself. The page underneath is `inert`; Escape closes, arrow keys move. Stopping early on the first run toasts where to find it again. |
 | Rhythm strip | Sign-in only. A hand-built SVG ECG trace (`pathLength="1"`) on a 28px monitor grid, drawn once over 2.4s, ending in a dot. `aria-hidden`. |
 
 ## Motion
@@ -150,6 +151,7 @@ alone. Pair it with an icon or a word ("Met", "Never", "Deleted").
   animation, and it runs once).
 - Views rise 8px and fade in (440ms). Menus scale from 0.97 at their corner.
   Sheets scale from 0.96. Toasts rise 12px. Buttons press to 0.97.
+- The welcome tour's cut-out glides between stops (position and size, 300ms), the one layout animation besides the rhythm-strip draw.
 - No hover lift, scale, glow, bounce or infinite loop (skeleton pulse excepted).
   Focus rings appear instantly.
 - `prefers-reduced-motion: reduce` collapses all motion; the trace appears drawn.

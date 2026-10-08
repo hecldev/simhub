@@ -57,4 +57,14 @@ async function ensureRotatedLogin(baseUrl, email, password) {
   return login();
 }
 
-module.exports = { getChromePath, postJson, ensureRotatedLogin };
+// New accounts are offered the welcome tour on first sign-in. Browser-driven
+// scripts mark it seen so the tour doesn't cover the pages they drive.
+async function skipTour(baseUrl, token) {
+  await fetch(`${baseUrl}/api/me/tour`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ seen: true })
+  });
+}
+
+module.exports = { getChromePath, postJson, ensureRotatedLogin, skipTour };

@@ -444,7 +444,25 @@ async function runTests() {
     await request(`/api/programmes/${draftProg.id}`, 'DELETE', null, adminToken);
 
     // -------------------------------------------------------------
-    // TEST 8e: Programme categories
+    // TEST 8e: Welcome tour
+    // -------------------------------------------------------------
+    console.log('\nTesting Welcome Tour...');
+    await request('/api/me/tour', 'PUT', { seen: false }, facultyToken);
+    const freshMe = await request('/api/me', 'GET', null, facultyToken);
+    assert(freshMe.status === 200 && freshMe.body.user.tourCompletedAt === null, 'A user who has not seen the tour has no tourCompletedAt');
+    const seenRes = await request('/api/me/tour', 'PUT', { seen: true }, facultyToken);
+    assert(seenRes.status === 200 && !isNaN(Date.parse(seenRes.body.tourCompletedAt)), 'Marking the tour seen records when');
+    const seenMe = await request('/api/me', 'GET', null, facultyToken);
+    assert(seenMe.body.user.tourCompletedAt === seenRes.body.tourCompletedAt, '/api/me reports the tour as seen');
+    const relogin = await request('/api/login', 'POST', { email: 'faculty@simhub.local', password: 'faculty123' });
+    assert(relogin.body.user?.tourCompletedAt === seenRes.body.tourCompletedAt, 'Signing in again reports the tour as seen');
+    assert((await request('/api/me/tour', 'PUT', { seen: 'yes' }, facultyToken)).status === 400, 'The tour flag must be true or false');
+    const tourKey = (await request('/api/api-keys', 'POST', { email: 'faculty@simhub.local', name: 'QA tour key' }, adminToken)).body;
+    assert((await request('/api/me/tour', 'PUT', { seen: false }, tourKey.key)).status === 403, 'API keys cannot change the tour flag');
+    await request(`/api/api-keys/${tourKey.id}`, 'DELETE', null, adminToken);
+
+    // -------------------------------------------------------------
+    // TEST 8f: Programme categories
     // -------------------------------------------------------------
     console.log('\nTesting Programme Categories...');
     const catA = await request('/api/categories', 'POST', { name: 'QA Undergraduate', color: 'blue' }, adminToken);

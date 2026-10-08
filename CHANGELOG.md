@@ -4,6 +4,12 @@ All notable changes to SimHub are documented in this file, newest first.
 
 ---
 
+## [2026-10-08] - Welcome Tour
+
+*   **Welcome Tour**: The first time someone signs in (after setting their password), SimHub offers a short tour. A welcome card names their role and what it lets them do. The tour then spotlights the real interface one part at a time: the top bar, search, categories, programmes, drafts to review, the admin tools, an example scenario's Brief / Full document / Files views, the Organiser, the editor, Users, and the account menu. Stops are tailored to the role, and any that don't apply are skipped.
+*   **Replay**: **Take the tour** in the menu under your name runs it again. Escape closes it, arrow keys move between stops, and it works on phones (the card docks to the bottom of the screen).
+*   **Seen Once**: Finishing or dismissing the tour is recorded on the account, so it isn't offered again on any device. `PUT /api/me/tour` with `{ "seen": true | false }` sets or clears it; API keys can't.
+
 ## [2026-10-08] - Programme Categories
 
 *   **Category Tabs**: The programmes page has a row of coloured tabs, one per category, each with a colour dot and a count, plus **All** and, when needed, **Uncategorised**. A category tab shows just its programmes. **All** shows every programme grouped under tinted category headings. Programme cards carry a thin cap in their category's colour, and the chosen tab is remembered. Arrow keys move between tabs.

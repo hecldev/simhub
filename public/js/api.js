@@ -102,6 +102,20 @@ const api = {
     });
   },
 
+  // Record that the welcome tour has been seen, on the account, so it isn't
+  // offered again on any device.
+  async markTourSeen() {
+    const data = await this.request('/api/me/tour', {
+      method: 'PUT',
+      body: JSON.stringify({ seen: true })
+    });
+    if (this.user) {
+      this.user.tourCompletedAt = data.tourCompletedAt;
+      localStorage.setItem('simhub_user', JSON.stringify(this.user));
+    }
+    return data;
+  },
+
   // --- Scenarios API ---
   async getScenarios() {
     return this.request('/api/scenarios');

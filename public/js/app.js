@@ -140,11 +140,16 @@ const app = {
       return;
     }
 
-    // Boot Components
-    components.init();
+    this.boot();
+  },
 
-    // Go to dashboard
+  // Load the library, open the dashboard, and offer the welcome tour to
+  // anyone who hasn't seen it once the dashboard has its data.
+  async boot() {
+    const loaded = components.init();
     this.navigate('dashboard');
+    await loaded;
+    tour.offer();
   },
 
   showLoginScreen() {

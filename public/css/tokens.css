@@ -138,6 +138,7 @@
   --z-sticky:   200;
   --z-dropdown: 300;
   --z-modal:    400;
+  --z-tour:     450;  /* welcome tour: over sheets, under toasts */
   --z-toast:    500;
 
   --header-h: 64px;
