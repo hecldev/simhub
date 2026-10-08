@@ -29,6 +29,57 @@ function deepEscape(value) {
   return value;
 }
 
+// Convert one CSS oklch() colour to rgb()/rgba(). html2canvas (bundled in
+// html2pdf) cannot parse oklch, so the PDF export swaps converted values in.
+// Out-of-gamut colours are clamped to sRGB.
+function oklchToRgb(match, lRaw, cRaw, hRaw, aRaw) {
+  const L = lRaw.endsWith('%') ? parseFloat(lRaw) / 100 : parseFloat(lRaw);
+  const C = cRaw.endsWith('%') ? parseFloat(cRaw) * 0.004 : parseFloat(cRaw);
+  const h = (parseFloat(hRaw) || 0) * Math.PI / 180;
+  const a = C * Math.cos(h), b = C * Math.sin(h);
+
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+
+  const toSrgb = (x) => {
+    const v = x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055;
+    return Math.round(Math.min(1, Math.max(0, v)) * 255);
+  };
+  const r = toSrgb( 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s);
+  const g = toSrgb(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s);
+  const bl = toSrgb(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s);
+
+  if (aRaw === undefined) return `rgb(${r}, ${g}, ${bl})`;
+  const alpha = aRaw.endsWith('%') ? parseFloat(aRaw) / 100 : parseFloat(aRaw);
+  return `rgba(${r}, ${g}, ${bl}, ${alpha})`;
+}
+
+const OKLCH_PATTERN = /oklch\(\s*([\d.]+%?)\s+([\d.]+%?)\s+([\d.]+)(?:deg)?\s*(?:\/\s*([\d.]+%?))?\s*\)/g;
+
+// Every :root custom property whose value uses oklch(), rewritten to sRGB.
+// Follows @import (tokens.css is imported by style.css). Cross-origin sheets
+// (Google Fonts) throw on cssRules access and are skipped.
+function srgbTokenOverrides() {
+  const overrides = {};
+  const collect = (sheet) => {
+    let rules;
+    try { rules = sheet.cssRules; } catch { return; }
+    for (const rule of rules) {
+      if (rule.styleSheet) { collect(rule.styleSheet); continue; }
+      if (rule.selectorText !== ':root') continue;
+      for (const prop of rule.style) {
+        const value = rule.style.getPropertyValue(prop);
+        if (prop.startsWith('--') && value.includes('oklch(')) {
+          overrides[prop] = value.replace(OKLCH_PATTERN, oklchToRgb);
+        }
+      }
+    }
+  };
+  for (const sheet of document.styleSheets) collect(sheet);
+  return overrides;
+}
+
 const components = {
   activeProgrammeId: null,
   allScenarios: [],
@@ -2961,6 +3012,13 @@ const components = {
     // Add printing class to body to enforce high-contrast light styles and hide layout headers
     document.body.classList.add('pdf-printing');
     
+    // html2canvas can't parse the oklch() design tokens, so pin sRGB equivalents
+    // on <html> for the duration of the capture. The values are colour-exact, so
+    // the page looks the same; the inline overrides are removed afterwards.
+    const tokenOverrides = srgbTokenOverrides();
+    const rootStyle = document.documentElement.style;
+    for (const [prop, value] of Object.entries(tokenOverrides)) rootStyle.setProperty(prop, value);
+
     // Configure pdf options
     const opt = {
       margin:       [12, 15, 12, 15],
@@ -2980,6 +3038,7 @@ const components = {
     } finally {
       // Restore standard styles immediately
       document.body.classList.remove('pdf-printing');
+      for (const prop of Object.keys(tokenOverrides)) rootStyle.removeProperty(prop);
     }
   },
 
