@@ -56,6 +56,12 @@ clinical background, SBAR handovers, faculty and simulated-participant roles
 with scripts, equipment and medication checklists, environment setup, and
 multi-phase clinical progression with target vitals.
 
+**Categorise** — Admins can group programmes into colour-coded categories (for
+example *Undergraduate*, *Foundation*, *Nursing & Midwifery*). The programmes
+page then shows them as coloured tabs: pick one to see just its programmes, or
+**All** to see every programme grouped by category. Categories can be renamed,
+recoloured, reordered and deleted; deleting one never deletes its programmes.
+
 **Organise** — The dashboard opens on your curriculum programmes (for example
 *Year 5 Undergraduate Medicine*, *FY1 Induction*); open one to see its
 scenarios, or browse the full library. Search across programmes and scenarios
@@ -73,6 +79,13 @@ programme" to remove them, or reorder them within a programme. Every change can
 be undone. A matrix view lays scenarios against programmes with one checkbox
 per cell, so overlaps are obvious at a glance. Copying can share one scenario
 between programmes or make an independent duplicate (attached files included).
+
+**Draft with AI** — Admins can issue API keys so scripts and AI assistants can
+work with the library. The bundled MCP server ([`mcp/`](mcp/README.md)) lets
+Claude Desktop, Claude Code or any MCP-capable assistant draft a scenario from a
+plain request. Everything it creates is validated against the template and
+arrives as a **draft**, hidden from Read-Only faculty and kept out of programmes
+until a clinician reviews it and chooses **Approve for use**.
 
 **Files** — Attach PDFs and images (handouts, ECGs, X-rays, photos of the set-up)
 to each scenario and view them in place. Editors can upload by drag and drop,
@@ -237,6 +250,8 @@ simhub/
 │   ├── programmes/            # Programme tracks
 │   ├── recycle_bin/           # Soft-deleted scenarios
 │   ├── files/                 # Attached PDFs and images, one folder per scenario
+│   ├── api_keys.json          # API keys (hashed), for scripts and AI assistants
+│   ├── categories.json        # Programme categories (name, colour, order)
 │   ├── users.json             # Faculty accounts (hashed credentials)
 │   └── sessions.json          # Persisted sign-in sessions
 ├── public/                    # Frontend static files
@@ -244,10 +259,12 @@ simhub/
 │   ├── css/style.css          # Component and layout styles
 │   ├── js/                    # SPA logic (api / components / app)
 │   └── index.html             # Application shell
+├── mcp/                       # MCP server for AI assistants (separate package)
 ├── design.md                  # Design system: tokens, type, components, a11y rules
 ├── Dockerfile                 # Production container image
 ├── compose.yaml               # Departmental deployment recipe (pull-based)
 ├── scenario_template.md       # ASPiH scenario blueprint (reference)
+├── scenario-schema.js         # Scenario JSON Schema + validator (API and editor)
 ├── seed.js                    # Example dataset generator
 ├── server.js                  # Express application server
 ├── test-qa.js                 # API integration tests
@@ -262,7 +279,7 @@ names and details, plus the files themselves.
 ### Tests
 
 ```bash
-npm run test          # API integration suite (auth, roles, CRUD, organiser, files, backups)
+npm run test          # API integration suite (auth, roles, CRUD, schema, API keys, drafts, categories, organiser, files, backups)
 npm run test:ui       # Puppeteer end-to-end: full scenario wizard save flow
 npm run screenshots   # regenerate the README screenshots
 ```

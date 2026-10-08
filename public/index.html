@@ -144,6 +144,8 @@
               <!-- Dynamically populated stat tiles -->
             </div>
 
+            <div id="dashboard-drafts" hidden></div>
+
             <div class="scenario-catalog-header">
               <div>
                 <h2 class="section-title">Programmes</h2>
@@ -157,6 +159,18 @@
                   <kbd class="search-kbd" aria-hidden="true">/</kbd>
                 </div>
                 <div class="results-count" id="programme-results-count" aria-live="polite"></div>
+              </div>
+            </div>
+
+            <div class="category-bar" id="programme-category-bar" hidden>
+              <div class="category-tabs" id="programme-category-tabs" role="tablist" aria-label="Programme categories"></div>
+              <div class="category-tools admin-only" style="display: none;">
+                <button class="btn btn-ghost btn-sm" onclick="components.openCategoryModal()" aria-label="New category" title="New category">
+                  <i class="fa-solid fa-plus" aria-hidden="true"></i><span class="category-tools-label">New category</span>
+                </button>
+                <button class="icon-btn" onclick="components.openManageCategories()" aria-label="Manage categories" title="Manage categories">
+                  <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+                </button>
               </div>
             </div>
 
@@ -308,6 +322,33 @@
             </table>
           </div>
         </div>
+
+        <section class="panel table-panel api-keys-panel" aria-labelledby="api-keys-title">
+          <div class="api-keys-head">
+            <div>
+              <h2 class="section-title" id="api-keys-title">API keys</h2>
+              <p class="api-keys-desc">Let scripts and AI assistants work as a user. A key can read, create and update scenarios, but never delete anything, and scenarios it creates arrive as drafts for review.</p>
+            </div>
+            <button class="btn btn-secondary" onclick="components.openApiKeyModal()">
+              <i class="fa-solid fa-key" aria-hidden="true"></i> New API key
+            </button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Acts as</th>
+                  <th>Key</th>
+                  <th>Created</th>
+                  <th>Last used</th>
+                  <th class="col-actions"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody id="api-keys-tbody"></tbody>
+            </table>
+          </div>
+        </section>
       </section>
 
       <!-- VIEW: RECYCLE BIN -->

@@ -4,6 +4,20 @@ All notable changes to SimHub are documented in this file, newest first.
 
 ---
 
+## [2026-10-08] - Programme Categories
+
+*   **Category Tabs**: The programmes page has a row of coloured tabs, one per category, each with a colour dot and a count, plus **All** and, when needed, **Uncategorised**. A category tab shows just its programmes. **All** shows every programme grouped under tinted category headings. Programme cards carry a thin cap in their category's colour, and the chosen tab is remembered. Arrow keys move between tabs.
+*   **Managing Categories** (Admins): **New category** sits at the end of the tabs, and **Manage categories** lets Admins rename, recolour, reorder and delete categories. There are eight colours to choose from. Deleting a category keeps its programmes; they become uncategorised. A programme's category is chosen in its edit dialog, and a new programme created while a category tab is open starts in that category.
+*   **Organiser**: Lanes and matrix columns follow category order, and each lane shows its category's colour dot.
+*   **API**: `GET/POST /api/categories`, `PUT/DELETE /api/categories/:id`, `POST /api/categories/reorder`. Programmes accept a `categoryId`, which is checked against existing categories. API keys can read categories but not change them.
+
+## [2026-10-08] - API Keys, Scenario Schema, Drafts and MCP Server
+
+*   **API Keys**: Admins can create named keys under **Users → API keys**. Each key acts as one user, with their live role and programme access. A key is shown once, stored only as a hash, shows when it was last used, and can be revoked instantly. Keys reach only the scenario, programme and file endpoints. They can never delete anything, and can't reach user administration, backups or the recycle bin. Deleting a user revokes their keys.
+*   **Scenario Schema and Validation**: The template is now a JSON Schema (`scenario-schema.js`) with a description of every field. Every create and update, from the editor or the API, is checked against it. Mistakes come back as field-level errors (e.g. `overview.duration: must be a whole number`), and misspelt fields are named along with the expected ones. `GET /api/schema/scenario` publishes the schema, and `POST /api/scenarios/validate` checks a scenario without saving it.
+*   **Drafts and Review**: Scenarios created through an API key arrive as drafts, with the key, author and intended programme recorded in the scenario and its version history. Drafts are hidden from Read-Only users and can't join a programme. API keys can revise drafts but not approved scenarios. The dashboard lists drafts to review, and a draft's page shows a notice with **Approve for use**, which records the approver and adds the scenario to its intended programme. Editors can review drafts intended for their programmes.
+*   **MCP Server** (`mcp/`): A small separate package that lets Claude Desktop, Claude Code or any MCP client read the template, search the library, and validate, create and revise drafts. It can also attach files and add approved scenarios to programmes. Setup steps, and a ready-made Claude Desktop config shown when a key is created, are in `mcp/README.md`.
+
 ## [2026-10-08] - Programme Organiser
 
 *   **Organiser Tab**: A new **Organiser** view shows every programme as a column of scenario cards, with each column's scenario count and total time. A **Not in a programme** column keeps unassigned scenarios visible. Each card shows how many programmes it belongs to; hover to see which.

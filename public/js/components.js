@@ -95,6 +95,7 @@ const components = {
     try {
       this.allScenarios = await api.getScenarios();
       this.allProgrammes = await api.getProgrammes();
+      this.allCategories = await api.getCategories();
       this.renderDashboard();
       if (app.currentView === 'programme') this.renderProgrammeView();
     } catch (err) {
@@ -175,7 +176,48 @@ const components = {
   renderDashboard() {
     this.renderGreeting();
     this.renderDashboardStats();
+    this.renderDraftsPanel();
     this.renderProgrammeCards();
+  },
+
+  // Drafts waiting for review (only drafts this user can edit are listed by the server).
+  renderDraftsPanel() {
+    const box = document.getElementById('dashboard-drafts');
+    if (!box) return;
+    const drafts = this.allScenarios.filter(s => s.status === 'draft')
+      .sort((a, b) => String(b.review?.createdAt || '').localeCompare(String(a.review?.createdAt || '')));
+    box.hidden = drafts.length === 0;
+    if (!drafts.length) { box.innerHTML = ''; return; }
+    const progName = (id) => this.allProgrammes.find(p => p.id === id)?.name;
+    box.innerHTML = `
+      <section class="drafts-panel" aria-labelledby="drafts-title">
+        <div class="drafts-head">
+          <span class="drafts-icon" aria-hidden="true"><i class="fa-solid fa-file-circle-exclamation"></i></span>
+          <div>
+            <h2 class="drafts-title" id="drafts-title">${drafts.length} draft${drafts.length === 1 ? '' : 's'} to review</h2>
+            <p class="drafts-sub">Created through the API. Check the clinical content, then approve ${drafts.length === 1 ? 'it' : 'them'} for use.</p>
+          </div>
+        </div>
+        <ul class="drafts-list">
+          ${drafts.map(d => {
+            const r = d.review || {};
+            const meta = [r.apiKeyName ? `“${r.apiKeyName}”` : 'API', r.createdBy, r.createdAt ? this.formatFileDate(r.createdAt) : '', progName(r.intendedProgrammeId) ? `for ${progName(r.intendedProgrammeId)}` : '']
+              .filter(Boolean).join(' · ');
+            return `
+            <li>
+              <button type="button" class="drafts-item" data-open-draft="${esc(d.id)}">
+                <span class="scenario-code">${esc(d.code)}</span>
+                <span class="drafts-item-text">
+                  <span class="drafts-item-title">${esc(d.title)}</span>
+                  <span class="drafts-item-meta">${esc(meta)}</span>
+                </span>
+                <span class="drafts-item-go">Review <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></span>
+              </button>
+            </li>`;
+          }).join('')}
+        </ul>
+      </section>`;
+    box.querySelectorAll('[data-open-draft]').forEach(b => b.addEventListener('click', () => this.viewScenarioDetail(b.dataset.openDraft)));
   },
 
   // Dashboard title: today's date over a time-of-day greeting.
@@ -195,6 +237,7 @@ const components = {
     try {
       this.allProgrammes = await api.getProgrammes();
       this.allScenarios = await api.getScenarios();
+      this.allCategories = await api.getCategories();
     } catch (err) {
       app.showToast('Failed to load programmes: ' + err.message, 'error');
       return;
@@ -207,23 +250,28 @@ const components = {
   renderProgrammeCards() {
     const grid = document.getElementById('programmes-grid');
     if (!grid) return;
+    this.renderCategoryTabs();
+    const active = this.activeCategory;
+    const categoryOf = (p) => this.programmeCategory(p)?.id || 'none';
 
     const q = (document.getElementById('programme-search')?.value || '').trim().toLowerCase();
-    const programmes = this.allProgrammes.filter(p => !q
+    const programmes = this.allProgrammes.filter(p => (active === 'all' || categoryOf(p) === active) && (!q
       || String(p.name || '').toLowerCase().includes(q)
       || String(p.description || '').toLowerCase().includes(q)
-      || this.programmeScenarios(p).some(s => this.scenarioMatches(s, q)));
+      || this.programmeScenarios(p).some(s => this.scenarioMatches(s, q))))
+      .sort((a, b) => String(a.name).localeCompare(String(b.name)));
 
     const countEl = document.getElementById('programme-results-count');
     if (countEl) {
-      const n = this.allProgrammes.length;
+      const n = active === 'all' ? this.allProgrammes.length : this.allProgrammes.filter(p => categoryOf(p) === active).length;
       countEl.textContent = q
         ? `${programmes.length} of ${n} programme${n === 1 ? '' : 's'}`
         : `${n} programme${n === 1 ? '' : 's'}`;
     }
 
-    const cards = programmes.map(p => {
+    const cardFor = (p) => {
       const scenarios = this.programmeScenarios(p);
+      const category = this.programmeCategory(p);
       const shown = scenarios.slice(0, 4);
       const more = scenarios.length - shown.length;
       const adminButtons = api.isAdmin() ? `
@@ -237,7 +285,7 @@ const components = {
             </div>` : '';
 
       return `
-        <article class="panel programme-card">
+        <article class="panel programme-card ${category ? `has-category cat-${esc(category.color)}` : ''}">
           <div class="programme-card-head">
             <h3><button class="card-link" onclick="components.openProgramme('${esc(p.id)}')">${esc(p.name)}</button></h3>
             <span class="badge badge-neutral">${scenarios.length} scenario${scenarios.length === 1 ? '' : 's'}</span>
@@ -260,7 +308,25 @@ const components = {
           </div>
         </article>
       `;
-    }).join('');
+    };
+
+    // "All" groups programmes under their categories (in category order);
+    // a category tab shows just its programmes.
+    let cards;
+    const categories = this.allCategories || [];
+    if (active === 'all' && categories.length) {
+      const groups = [...categories, { id: 'none', name: 'Uncategorised' }]
+        .map(g => ({ g, items: programmes.filter(p => categoryOf(p) === g.id) }))
+        .filter(x => x.items.length);
+      cards = groups.map(({ g, items }) => `
+        <h3 class="programme-group-head ${g.color ? `cat-${esc(g.color)}` : ''}">
+          ${g.color ? '<span class="cat-dot" aria-hidden="true"></span>' : ''}${esc(g.name)}
+          <span class="programme-group-count">${items.length}</span>
+        </h3>
+        ${items.map(cardFor).join('')}`).join('');
+    } else {
+      cards = programmes.map(cardFor).join('');
+    }
 
     // Scenarios outside every programme stay reachable through this card.
     const assigned = new Set(this.allProgrammes.flatMap(p => Array.isArray(p.scenarioIds) ? p.scenarioIds : []));
@@ -278,7 +344,16 @@ const components = {
         </article>`;
 
     let lead = '';
-    if (this.allProgrammes.length === 0) {
+    const activeCat = (this.allCategories || []).find(c => c.id === active);
+    if (active !== 'all' && !q && programmes.length === 0) {
+      lead = `
+        <div class="empty-state">
+          <div class="empty-icon" aria-hidden="true"><i class="fa-solid fa-folder-open"></i></div>
+          <h3>No programmes in ${esc(activeCat ? activeCat.name : 'this category')} yet</h3>
+          <p>${api.isAdmin() ? 'Choose this category when you create or edit a programme.' : 'Programmes an administrator adds to this category appear here.'}</p>
+          ${api.isAdmin() ? '<button class="btn btn-primary" onclick="components.openProgrammeModal()"><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New programme</button>' : ''}
+        </div>`;
+    } else if (this.allProgrammes.length === 0) {
       lead = `
         <div class="empty-state">
           <div class="empty-icon" aria-hidden="true"><i class="fa-solid fa-graduation-cap"></i></div>
@@ -295,7 +370,207 @@ const components = {
         </div>`;
     }
 
-    grid.innerHTML = lead + cards + allCard;
+    grid.innerHTML = lead + cards + (active === 'all' ? allCard : '');
+  },
+
+  // --- 1a. PROGRAMME CATEGORIES ---
+  // Coloured tabs above the programme grid. "All" groups programmes by
+  // category; each category tab filters to its programmes. The chosen tab is
+  // remembered per browser.
+
+  CATEGORY_COLOURS: [
+    ['blue', 'Blue'], ['green', 'Green'], ['orange', 'Orange'], ['purple', 'Purple'],
+    ['pink', 'Pink'], ['cyan', 'Cyan'], ['amber', 'Amber'], ['red', 'Red']
+  ],
+
+  programmeCategory(prog) {
+    return (this.allCategories || []).find(c => c.id === prog?.categoryId) || null;
+  },
+
+  get activeCategory() {
+    if (this._activeCategory === undefined) {
+      try { this._activeCategory = localStorage.getItem('simhub.programmeCategory') || 'all'; } catch { this._activeCategory = 'all'; }
+    }
+    const valid = this._activeCategory === 'all' || this._activeCategory === 'none'
+      || (this.allCategories || []).some(c => c.id === this._activeCategory);
+    return valid ? this._activeCategory : 'all';
+  },
+
+  set activeCategory(id) {
+    this._activeCategory = id;
+    try { localStorage.setItem('simhub.programmeCategory', id); } catch { /* per-browser only */ }
+  },
+
+  renderCategoryTabs() {
+    const bar = document.getElementById('programme-category-bar');
+    const tabsEl = document.getElementById('programme-category-tabs');
+    if (!bar || !tabsEl) return;
+    const categories = this.allCategories || [];
+    const isAdmin = api.isAdmin();
+    bar.hidden = !categories.length && !isAdmin;
+    if (bar.hidden) return;
+
+    const countIn = (id) => this.allProgrammes.filter(p => (this.programmeCategory(p)?.id || 'none') === id).length;
+    const uncategorised = countIn('none');
+    const tabs = categories.length ? [
+      { id: 'all', name: 'All', count: this.allProgrammes.length },
+      ...categories.map(c => ({ ...c, count: countIn(c.id) })),
+      ...(uncategorised ? [{ id: 'none', name: 'Uncategorised', count: uncategorised }] : [])
+    ] : [];
+    const active = this.activeCategory;
+
+    tabsEl.innerHTML = tabs.length ? tabs.map(t => `
+      <button type="button" role="tab" class="cat-tab ${t.color ? `cat-${esc(t.color)}` : ''}" data-cat="${esc(t.id)}"
+              aria-selected="${t.id === active}" aria-controls="programmes-grid" tabindex="${t.id === active ? 0 : -1}">
+        ${t.color ? '<span class="cat-dot" aria-hidden="true"></span>' : ''}
+        <span class="cat-tab-name">${esc(t.name)}</span>
+        <span class="cat-count">${t.count}</span>
+      </button>`).join('')
+      : '<p class="category-hint">Group programmes into categories to show them here as coloured tabs.</p>';
+
+    const buttons = [...tabsEl.querySelectorAll('.cat-tab')];
+    const select = (btn, focus = false) => {
+      this.activeCategory = btn.dataset.cat;
+      this.renderProgrammeCards();
+      if (focus) document.querySelector(`#programme-category-tabs [data-cat="${CSS.escape(btn.dataset.cat)}"]`)?.focus();
+    };
+    buttons.forEach((btn, i) => {
+      btn.addEventListener('click', () => select(btn));
+      btn.addEventListener('keydown', (e) => {
+        const next = e.key === 'ArrowRight' ? buttons[(i + 1) % buttons.length]
+          : e.key === 'ArrowLeft' ? buttons[(i - 1 + buttons.length) % buttons.length]
+          : e.key === 'Home' ? buttons[0] : e.key === 'End' ? buttons[buttons.length - 1] : null;
+        if (!next) return;
+        e.preventDefault();
+        select(next, true);
+      });
+    });
+  },
+
+  async reloadCategories() {
+    try {
+      this.allCategories = await api.getCategories();
+      this.allProgrammes = await api.getProgrammes();
+    } catch (err) {
+      app.showToast('Failed to load categories: ' + err.message, 'error');
+    }
+    this.renderDashboard();
+    if (app.currentView === 'planner') this.renderPlanner();
+  },
+
+  // Create (no category) or edit a category. `onDone` lets the Manage dialog
+  // take over again afterwards.
+  openCategoryModal(category = null, onDone = null) {
+    const card = document.getElementById('modal-card');
+    if (!card) return;
+    const used = (this.allCategories || []).map(c => c.color);
+    const colour = category ? category.color : (this.CATEGORY_COLOURS.find(([c]) => !used.includes(c)) || this.CATEGORY_COLOURS[0])[0];
+    card.innerHTML = `
+      ${this.modalHeader(category ? 'Edit category' : 'New category')}
+      <form id="category-form">
+        <div class="form-group">
+          <label for="category-name">Name</label>
+          <input type="text" id="category-name" required maxlength="40" placeholder="e.g. Undergraduate, Foundation, Nursing" value="${category ? esc(category.name) : ''}">
+        </div>
+        <fieldset class="form-group" style="border: 0;">
+          <legend class="field-label">Colour</legend>
+          <div class="swatches">
+            ${this.CATEGORY_COLOURS.map(([c, label]) => `
+              <label class="swatch cat-${c}" title="${label}">
+                <input type="radio" name="category-colour" value="${c}" ${c === colour ? 'checked' : ''}>
+                <span class="swatch-dot" aria-hidden="true"></span>
+                <span class="sr-only">${label}</span>
+              </label>`).join('')}
+          </div>
+        </fieldset>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="category-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">${category ? 'Save category' : 'Create category'}</button>
+        </div>
+      </form>`;
+    document.getElementById('category-cancel').addEventListener('click', () => (onDone ? onDone() : this.closeModal()));
+    document.getElementById('category-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = document.getElementById('category-name').value;
+      const color = card.querySelector('input[name="category-colour"]:checked')?.value;
+      try {
+        const saved = category
+          ? await api.updateCategory(category.id, { name, color })
+          : await api.createCategory(name, color);
+        await this.reloadCategories();
+        if (!category) this.activeCategory = saved.id;
+        this.renderProgrammeCards();
+        if (onDone) onDone(); else this.closeModal();
+      } catch (err) {
+        app.showToast(err.message, 'error');
+      }
+    });
+    this.showModal('category-name');
+  },
+
+  openManageCategories() {
+    const card = document.getElementById('modal-card');
+    if (!card) return;
+    const categories = this.allCategories || [];
+    const countIn = (id) => this.allProgrammes.filter(p => p.categoryId === id).length;
+    card.innerHTML = `
+      ${this.modalHeader('Manage categories')}
+      <p class="modal-intro">Categories group programmes into coloured tabs on the programmes page. Deleting one keeps its programmes; they become uncategorised.</p>
+      ${categories.length ? `
+      <ul class="cat-manage-list">
+        ${categories.map((c, i) => `
+          <li class="cat-manage-row cat-${esc(c.color)}" data-id="${esc(c.id)}">
+            <span class="cat-dot" aria-hidden="true"></span>
+            <span class="cat-manage-text">
+              <span class="cat-manage-name">${esc(c.name)}</span>
+              <span class="cat-manage-meta">${countIn(c.id)} programme${countIn(c.id) === 1 ? '' : 's'}</span>
+            </span>
+            <span class="cat-manage-tools">
+              <button type="button" class="icon-btn" data-cat-action="up" aria-label="Move ${esc(c.name)} earlier" title="Move earlier" ${i === 0 ? 'disabled' : ''}><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+              <button type="button" class="icon-btn" data-cat-action="down" aria-label="Move ${esc(c.name)} later" title="Move later" ${i === categories.length - 1 ? 'disabled' : ''}><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
+              <button type="button" class="icon-btn" data-cat-action="edit" aria-label="Rename or recolour ${esc(c.name)}" title="Rename or recolour"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+              <button type="button" class="icon-btn danger" data-cat-action="delete" aria-label="Delete ${esc(c.name)}" title="Delete"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+            </span>
+          </li>`).join('')}
+      </ul>` : '<p class="empty-note">No categories yet.</p>'}
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" id="cat-manage-new"><i class="fa-solid fa-plus" aria-hidden="true"></i> New category</button>
+        <button type="button" class="btn btn-primary" onclick="components.closeModal()">Done</button>
+      </div>`;
+    const back = () => this.openManageCategories();
+    document.getElementById('cat-manage-new').addEventListener('click', () => this.openCategoryModal(null, back));
+    card.querySelectorAll('[data-cat-action]').forEach(btn => btn.addEventListener('click', async () => {
+      const id = btn.closest('.cat-manage-row').dataset.id;
+      const category = categories.find(c => c.id === id);
+      const action = btn.dataset.catAction;
+      if (action === 'edit') return this.openCategoryModal(category, back);
+      if (action === 'delete') {
+        const n = countIn(id);
+        const ok = await app.confirm({
+          title: `Delete “${category.name}”?`,
+          message: n ? `Its ${n} programme${n === 1 ? '' : 's'} will be kept and become uncategorised.` : 'No programmes are in this category.',
+          confirmText: 'Delete category',
+          danger: true
+        });
+        if (ok) {
+          try { await api.deleteCategory(id); await this.reloadCategories(); } catch (err) { app.showToast(err.message, 'error'); }
+        }
+        return back();
+      }
+      const ids = categories.map(c => c.id);
+      const i = ids.indexOf(id);
+      const j = action === 'up' ? i - 1 : i + 1;
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+      try {
+        await api.reorderCategories(ids);
+        await this.reloadCategories();
+      } catch (err) {
+        app.showToast(err.message, 'error');
+      }
+      back();
+      card.querySelector(`.cat-manage-row[data-id="${CSS.escape(id)}"] [data-cat-action="${action}"]:not(:disabled)`)?.focus();
+    }));
+    this.showModal();
   },
 
   // Open one programme's scenario list (id null = every scenario).
@@ -371,7 +646,9 @@ const components = {
         <div>
           <div class="scenario-card-header">
             <span class="scenario-code">${esc(s.code)}</span>
-            <span class="scenario-modality" title="${esc(s.modality)}">${esc(s.modality)}</span>
+            ${s.status === 'draft'
+              ? '<span class="badge badge-warning"><i class="fa-solid fa-file-circle-exclamation" aria-hidden="true"></i> Draft</span>'
+              : `<span class="scenario-modality" title="${esc(s.modality)}">${esc(s.modality)}</span>`}
           </div>
           <h3><button class="card-link" onclick="components.viewScenarioDetail('${esc(s.id)}')">${esc(s.title)}</button></h3>
           <p class="scenario-summary-text">${esc(s.summary) || 'No summary provided.'}</p>
@@ -426,7 +703,7 @@ const components = {
     const existing = progId ? this.allProgrammes.find(p => p.id === progId) : null;
     const activeIds = existing?.scenarioIds || [];
 
-    const scenariosCheckboxes = this.allScenarios.map(s => `
+    const scenariosCheckboxes = this.allScenarios.filter(s => s.status !== 'draft').map(s => `
       <label class="programme-scenario-option">
         <input type="checkbox" value="${esc(s.id)}" ${activeIds.includes(s.id) ? 'checked' : ''}>
         <span class="scenario-code">${esc(s.code)}</span>
@@ -442,6 +719,14 @@ const components = {
           <label for="prog-name">Name</label>
           <input type="text" id="prog-name" required value="${existing ? esc(existing.name) : ''}" placeholder="e.g. Foundation Year 1 induction">
         </div>
+        ${(this.allCategories || []).length ? `
+        <div class="form-group">
+          <label for="prog-category">Category</label>
+          <select id="prog-category">
+            <option value="">No category</option>
+            ${this.allCategories.map(c => `<option value="${esc(c.id)}" ${(existing ? existing.categoryId : this.activeCategory) === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+          </select>
+        </div>` : ''}
         <div class="form-group">
           <label for="prog-desc">Description</label>
           <textarea id="prog-desc" rows="3" placeholder="Who the programme is for and what it covers">${existing ? esc(existing.description || '') : ''}</textarea>
@@ -516,6 +801,9 @@ const components = {
     const scenarioIds = [...existing.filter(sid => checked.includes(sid)), ...checked.filter(sid => !existing.includes(sid))];
 
     const progData = { name, description, scenarioIds };
+    const categorySelect = document.getElementById('prog-category');
+    if (categorySelect) progData.categoryId = categorySelect.value || null;
+    else if (id) progData.categoryId = this.allProgrammes.find(p => p.id === id)?.categoryId || null;
 
     try {
       if (id) {
@@ -1066,7 +1354,18 @@ const components = {
 
       // Three tab panels: the one-page brief, the full document in a centred
       // layout with a sticky table of contents, and the scenario's files.
-      container.innerHTML = `
+      const review = scenario.review || {};
+      const draftBanner = review.status === 'draft' ? `
+        <div class="draft-banner" role="note">
+          <i class="fa-solid fa-file-circle-exclamation" aria-hidden="true"></i>
+          <div class="draft-banner-text">
+            <strong>Draft — needs clinical review before use.</strong>
+            <span>Created through the API${review.apiKeyName ? ` with the key “${review.apiKeyName}”` : ''}${review.createdBy ? ` by ${review.createdBy}` : ''}${review.createdAt ? ` on ${this.formatFileDate(review.createdAt)}` : ''}${this.allProgrammes.find(p => p.id === review.intendedProgrammeId) ? `, for ${esc(this.allProgrammes.find(p => p.id === review.intendedProgrammeId).name)}` : ''}. Check every dose, observation and result before approving it.</span>
+          </div>
+          ${canEdit ? '<button type="button" class="btn btn-primary btn-sm" id="btn-approve-draft"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Approve for use</button>' : ''}
+        </div>` : '';
+
+      container.innerHTML = `${draftBanner}
         <div class="detail-panel" id="detail-panel-brief" role="tabpanel" aria-labelledby="detail-tab-brief">
           <div class="brief-wrap">${briefHtml}</div>
         </div>
@@ -1112,6 +1411,8 @@ const components = {
       }, { rootMargin: '-90px 0px -65% 0px' });
       headers.forEach(h => this._detailObserver.observe(h));
 
+      document.getElementById('btn-approve-draft')?.addEventListener('click', () => this.approveDraft(id, review.intendedProgrammeId));
+
       this.bindDetailViewSwitch();
       // A newly opened scenario starts on the remembered document view; the
       // Files tab is only kept when re-rendering the same scenario.
@@ -1127,6 +1428,24 @@ const components = {
       app.applyRoleRestrictions();
     } catch (err) {
       app.showToast('Failed to load scenario details: ' + err.message, 'error');
+    }
+  },
+
+  async approveDraft(id, intendedProgrammeId) {
+    const prog = this.allProgrammes.find(p => p.id === intendedProgrammeId);
+    const ok = await app.confirm({
+      title: 'Approve this scenario for use?',
+      message: `Confirm you’ve checked the clinical content: doses, observations, results and cues.${prog ? ` It will be added to ${prog.name}.` : ''}`,
+      confirmText: 'Approve for use'
+    });
+    if (!ok) return;
+    try {
+      await api.approveScenario(id);
+      await this.refreshDashboard();
+      await this.viewScenarioDetail(id);
+      if (prog) app.showToast(`Approved and added to ${prog.name}.`, 'success');
+    } catch (err) {
+      app.showToast('Couldn’t approve the scenario: ' + err.message, 'error');
     }
   },
 
@@ -2439,6 +2758,144 @@ const components = {
     } catch (err) {
       app.showToast('Failed to load users: ' + err.message, 'error');
     }
+    this.renderApiKeys();
+  },
+
+  // --- API KEYS ---
+
+  async renderApiKeys() {
+    const tbody = document.getElementById('api-keys-tbody');
+    if (!tbody) return;
+    let keys;
+    try {
+      keys = await api.getApiKeys();
+    } catch (err) {
+      tbody.innerHTML = '<tr><td colspan="6" class="table-empty"></td></tr>';
+      tbody.querySelector('td').textContent = `Couldn’t load API keys: ${err.message}`;
+      return;
+    }
+    if (!keys.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="table-empty">No API keys yet. Create one to connect an AI assistant or script.</td></tr>';
+      return;
+    }
+    const date = (iso) => iso ? this.formatFileDate(iso) : '';
+    tbody.innerHTML = keys
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+      .map(k => `
+        <tr>
+          <td class="strong-cell">${esc(k.name)}</td>
+          <td>
+            <span class="user-name">${esc(k.userName)}</span>
+            ${k.userRole ? `<span class="badge ${k.userRole === 'Admin' ? 'badge-admin' : k.userRole === 'Editor' ? 'badge-editor' : 'badge-readonly'}">${esc(k.userRole)}</span>` : ''}
+          </td>
+          <td class="mono">${esc(k.prefix)}…</td>
+          <td class="cell-muted">${date(k.createdAt)}${k.createdBy ? `<div class="alloc-hint">by ${esc(k.createdBy)}</div>` : ''}</td>
+          <td class="cell-muted">${k.lastUsedAt ? date(k.lastUsedAt) : 'Never'}</td>
+          <td class="col-actions">
+            <button class="icon-btn danger" data-revoke-key="${esc(k.id)}" aria-label="Revoke ${esc(k.name)}" title="Revoke key">
+              <i class="fa-solid fa-ban" aria-hidden="true"></i>
+            </button>
+          </td>
+        </tr>`).join('');
+    tbody.querySelectorAll('[data-revoke-key]').forEach(btn => btn.addEventListener('click', () => {
+      const key = keys.find(k => k.id === btn.dataset.revokeKey);
+      if (key) this.revokeApiKey(key);
+    }));
+  },
+
+  openApiKeyModal() {
+    const card = document.getElementById('modal-card');
+    if (!card) return;
+    const users = (this.adminUsersState.users || []).filter(u => !u.disabled);
+    const me = api.user?.email;
+    card.innerHTML = `
+      ${this.modalHeader('New API key')}
+      <p class="modal-intro">The key acts as the chosen user, with their role and programme access. Scenarios it creates arrive as drafts that need approving.</p>
+      <form id="api-key-form">
+        <div class="form-group">
+          <label for="api-key-name">Name</label>
+          <input type="text" id="api-key-name" required maxlength="80" placeholder="e.g. Claude Desktop – Tom">
+          <p class="form-help">Say where it’s used, so you know what you’re revoking later.</p>
+        </div>
+        <div class="form-group">
+          <label for="api-key-user">Acts as</label>
+          <select id="api-key-user">
+            ${users.map(u => `<option value="${esc(u.email)}" ${u.email === me ? 'selected' : ''}>${esc(u.name)} · ${esc(u.role)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Create key</button>
+        </div>
+      </form>`;
+    document.getElementById('api-key-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const created = await api.createApiKey(document.getElementById('api-key-user').value, document.getElementById('api-key-name').value);
+        this.showNewApiKey(created);
+        this.renderApiKeys();
+      } catch (err) {
+        app.showToast(err.message, 'error');
+      }
+    });
+    this.showModal('api-key-name');
+  },
+
+  // Show a new key once, with a ready-made Claude Desktop config.
+  showNewApiKey(created) {
+    const card = document.getElementById('modal-card');
+    const config = JSON.stringify({
+      mcpServers: {
+        simhub: {
+          command: 'node',
+          args: ['/path/to/simhub/mcp/simhub-mcp.js'],
+          env: { SIMHUB_URL: window.location.origin, SIMHUB_API_KEY: created.key }
+        }
+      }
+    }, null, 2);
+    card.innerHTML = `
+      ${this.modalHeader('Copy your API key', false)}
+      <p class="modal-intro"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> This is the only time the key is shown. Store it somewhere safe; treat it like a password.</p>
+      <div class="secret-row">
+        <code class="secret-value" id="api-key-value"></code>
+        <button type="button" class="btn btn-secondary btn-sm" data-copy="api-key-value"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
+      </div>
+      <h3 class="field-label" style="margin-top: var(--space-md);">Connect Claude Desktop</h3>
+      <p class="form-help" style="margin: 0 0 var(--space-2xs);">Add this to Claude Desktop’s <span class="mono">claude_desktop_config.json</span>, with the real path to SimHub’s <span class="mono">mcp</span> folder. See <span class="mono">mcp/README.md</span>.</p>
+      <div class="secret-row secret-block">
+        <pre class="secret-value" id="api-key-config"></pre>
+        <button type="button" class="btn btn-secondary btn-sm" data-copy="api-key-config"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary" onclick="components.closeModal()">Done</button>
+      </div>`;
+    document.getElementById('api-key-value').textContent = created.key;
+    document.getElementById('api-key-config').textContent = config;
+    card.querySelectorAll('[data-copy]').forEach(btn => btn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(document.getElementById(btn.dataset.copy).textContent);
+        app.showToast('Copied to the clipboard.', 'success');
+      } catch {
+        app.showToast('Couldn’t copy automatically. Select the text and copy it.', 'error');
+      }
+    }));
+    this.showModal(null, true);
+  },
+
+  async revokeApiKey(key) {
+    const ok = await app.confirm({
+      title: 'Revoke this API key?',
+      message: `“${key.name}” stops working immediately. Anything using it will need a new key.`,
+      confirmText: 'Revoke key',
+      danger: true
+    });
+    if (!ok) return;
+    try {
+      await api.revokeApiKey(key.id);
+      this.renderApiKeys();
+    } catch (err) {
+      app.showToast(err.message, 'error');
+    }
   },
 
   filterUsers() {
@@ -3207,8 +3664,11 @@ const components = {
     return this.planner;
   },
 
+  // Lanes and matrix columns follow category order, then name.
   plannerProgrammes() {
-    return [...this.allProgrammes].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const order = new Map((this.allCategories || []).map((c, i) => [c.id, i]));
+    const rank = (p) => order.has(p.categoryId) ? order.get(p.categoryId) : order.size;
+    return [...this.allProgrammes].sort((a, b) => rank(a) - rank(b) || String(a.name).localeCompare(String(b.name)));
   },
 
   plannerColumns() {
@@ -3224,6 +3684,7 @@ const components = {
     return [none, ...progs.map(p => ({
       id: p.id,
       name: p.name,
+      category: this.programmeCategory(p),
       scenarios: (p.scenarioIds || []).map(id => byId.get(id)).filter(Boolean)
     }))];
   },
@@ -3236,7 +3697,7 @@ const components = {
   async openPlanner() {
     this.renderPlanner();
     try {
-      [this.allProgrammes, this.allScenarios] = await Promise.all([api.getProgrammes(), api.getScenarios()]);
+      [this.allProgrammes, this.allScenarios, this.allCategories] = await Promise.all([api.getProgrammes(), api.getScenarios(), api.getCategories()]);
     } catch (err) {
       app.showToast('Failed to load programmes: ' + err.message, 'error');
       return;
@@ -3301,7 +3762,7 @@ const components = {
         <section class="planner-col ${isNone ? 'planner-col-none' : ''}" data-col="${esc(col.id)}" aria-label="${esc(col.name)}">
           <header class="planner-col-head">
             <div class="planner-col-heading">
-              <h2 class="planner-col-title">${esc(col.name)}</h2>
+              <h2 class="planner-col-title">${col.category ? `<span class="cat-dot cat-${esc(col.category.color)}" title="${esc(col.category.name)}"></span>` : ''}${esc(col.name)}</h2>
               <p class="planner-col-meta">${meta}</p>
             </div>
             ${canEdit && !isNone ? `
@@ -3326,15 +3787,17 @@ const components = {
     const memberOf = this.allProgrammes.filter(p => (p.scenarioIds || []).includes(s.id));
     const others = memberOf.filter(p => p.id !== colId).map(p => p.name);
     const selected = st.selectedCol === colId && st.selected.has(s.id);
+    const draft = s.status === 'draft';
     return `
-      <li class="planner-card ${selected ? 'is-selected' : ''}" data-sid="${esc(s.id)}" ${canEdit ? 'draggable="true"' : ''}>
-        ${canEdit ? `<input type="checkbox" class="planner-check" data-select="${esc(s.id)}" ${selected ? 'checked' : ''} aria-label="Select ${esc(s.title)}">` : ''}
+      <li class="planner-card ${selected ? 'is-selected' : ''} ${draft ? 'is-draft' : ''}" data-sid="${esc(s.id)}" ${canEdit && !draft ? 'draggable="true"' : ''}>
+        ${canEdit && !draft ? `<input type="checkbox" class="planner-check" data-select="${esc(s.id)}" ${selected ? 'checked' : ''} aria-label="Select ${esc(s.title)}">` : ''}
         <button type="button" class="planner-card-main" data-open="${esc(s.id)}">
           <span class="planner-card-top">
             <span class="scenario-code">${esc(s.code)}</span>
             <span class="planner-card-mins">${esc(s.duration)} min</span>
           </span>
           <span class="planner-card-title">${esc(s.title)}</span>
+          ${draft ? '<span class="planner-card-shared"><span class="badge badge-warning">Draft</span> Approve before adding to a programme</span>' : ''}
           ${others.length ? `<span class="planner-card-shared" title="${esc(`Also in ${others.join(', ')}`)}"><i class="fa-solid fa-link" aria-hidden="true"></i> In ${memberOf.length} programmes<span class="sr-only">: also in ${esc(others.join(', '))}</span></span>` : ''}
         </button>
         ${canEdit ? `
@@ -3370,7 +3833,7 @@ const components = {
         const inProg = (p.scenarioIds || []).includes(s.id);
         const label = `${s.title} in ${p.name}`;
         return `<td class="pm-cell ${inProg ? 'is-in' : ''}">${canEdit
-          ? `<input type="checkbox" data-matrix-sid="${esc(s.id)}" data-matrix-prog="${esc(p.id)}" ${inProg ? 'checked' : ''} aria-label="${esc(label)}">`
+          ? `<input type="checkbox" data-matrix-sid="${esc(s.id)}" data-matrix-prog="${esc(p.id)}" ${inProg ? 'checked' : ''} ${s.status === 'draft' ? 'disabled title="Approve this draft before adding it to a programme"' : ''} aria-label="${esc(label)}">`
           : (inProg ? '<i class="fa-solid fa-check" aria-hidden="true"></i><span class="sr-only">In programme</span>' : '<span class="sr-only">Not in programme</span>')}</td>`;
       }).join('');
       return `
@@ -3382,7 +3845,7 @@ const components = {
             </button>
           </th>
           ${cells}
-          <td class="pm-total">${count === 0 ? '<span class="badge badge-warning">None</span>' : count}</td>
+          <td class="pm-total">${s.status === 'draft' ? '<span class="badge badge-warning">Draft</span>' : count === 0 ? '<span class="badge badge-warning">None</span>' : count}</td>
         </tr>`;
     }).join('') || `<tr><td class="table-empty" colspan="${progs.length + 2}">No scenarios match the filter.</td></tr>`;
 
@@ -3677,6 +4140,13 @@ const components = {
   },
 
   openCardMenu(anchor, sid, colId) {
+    if (this.allScenarios.find(s => s.id === sid)?.status === 'draft') {
+      this.openMenu(anchor, [
+        { label: 'Review draft', icon: 'fa-arrow-up-right-from-square', onClick: () => this.viewScenarioDetail(sid) },
+        { label: 'Duplicate', icon: 'fa-clone', onClick: () => this.plannerDuplicate([sid], null) }
+      ]);
+      return;
+    }
     const inProg = colId !== this.NO_PROGRAMME;
     const prog = inProg ? this.allProgrammes.find(p => p.id === colId) : null;
     const pos = prog ? prog.scenarioIds.indexOf(sid) : -1;
@@ -3787,7 +4257,7 @@ const components = {
     const card = document.getElementById('modal-card');
     if (!prog || !card) return;
     const candidates = this.allScenarios
-      .filter(s => !(prog.scenarioIds || []).includes(s.id))
+      .filter(s => s.status !== 'draft' && !(prog.scenarioIds || []).includes(s.id))
       .sort((a, b) => String(a.title).localeCompare(String(b.title)));
     const whereIs = (sid) => {
       const names = this.allProgrammes.filter(p => (p.scenarioIds || []).includes(sid)).map(p => p.name);
