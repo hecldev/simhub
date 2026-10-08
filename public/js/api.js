@@ -244,5 +244,74 @@ const api = {
       method: 'POST',
       body: JSON.stringify(backupData)
     });
+  },
+
+  // --- Programme organiser API ---
+  // action: 'add' | 'copy' | 'remove' | 'move'. Returns { programmes: [...] }
+  // with every programme the change touched.
+  async changeMembership({ action, scenarioIds, from = null, to = null, index = null }) {
+    const body = { action, scenarioIds, from, to };
+    if (Number.isInteger(index)) body.index = index;
+    return this.request('/api/programmes/membership', {
+      method: 'POST',
+      body: JSON.stringify(body)
+    });
+  },
+
+  async duplicateScenario(id, programmeId = null) {
+    return this.request(`/api/scenarios/${id}/duplicate`, {
+      method: 'POST',
+      body: JSON.stringify({ programmeId })
+    });
+  },
+
+  // --- Scenario files API ---
+  async getFiles(scenarioId) {
+    return this.request(`/api/scenarios/${scenarioId}/files`);
+  },
+
+  // File bytes as a Blob. Fetched with the bearer token, then shown through a
+  // blob URL, so files are never reachable by a bare link.
+  async getFileBlob(scenarioId, fileId) {
+    const response = await fetch(`/api/scenarios/${scenarioId}/files/${fileId}`, {
+      headers: { 'Authorization': `Bearer ${this.token}` }
+    });
+    if (!response.ok) {
+      const errData = await response.json().catch(() => ({}));
+      throw new Error(errData.error || `HTTP error! status: ${response.status}`);
+    }
+    return response.blob();
+  },
+
+  async uploadFile(scenarioId, file) {
+    return this.request(`/api/scenarios/${scenarioId}/files`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': file.type || 'application/octet-stream',
+        'X-File-Name': encodeURIComponent(file.name)
+      },
+      body: file
+    });
+  },
+
+  async renameFile(scenarioId, fileId, name) {
+    return this.request(`/api/scenarios/${scenarioId}/files/${fileId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name })
+    });
+  },
+
+  async deleteFile(scenarioId, fileId) {
+    return this.request(`/api/scenarios/${scenarioId}/files/${fileId}`, {
+      method: 'DELETE'
+    });
+  },
+
+  // mode: 'copy' or 'move'
+  async transferFile(scenarioId, fileId, targetScenarioId, mode) {
+    return this.request(`/api/scenarios/${scenarioId}/files/${fileId}/transfer`, {
+      method: 'POST',
+      body: JSON.stringify({ targetScenarioId, mode })
+    });
   }
 };

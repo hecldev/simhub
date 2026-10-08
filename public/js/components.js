@@ -173,8 +173,21 @@ const components = {
   },
 
   renderDashboard() {
+    this.renderGreeting();
     this.renderDashboardStats();
     this.renderProgrammeCards();
+  },
+
+  // Dashboard title: today's date over a time-of-day greeting.
+  renderGreeting() {
+    const now = new Date();
+    const hour = now.getHours();
+    const part = hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening';
+    const first = String(api.user?.name || '').trim().split(/\s+/)[0];
+    const greeting = document.getElementById('dash-greeting');
+    const date = document.getElementById('dash-date');
+    if (greeting) greeting.textContent = `Good ${part}${first ? `, ${first}` : ''}`;
+    if (date) date.textContent = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   },
 
   // Re-fetch programmes and scenarios, then redraw whichever list is showing.
@@ -188,6 +201,7 @@ const components = {
     }
     this.renderDashboard();
     if (app.currentView === 'programme') this.renderProgrammeView();
+    if (app.currentView === 'planner') this.renderPlanner();
   },
 
   renderProgrammeCards() {
@@ -384,7 +398,7 @@ const components = {
 
   // Back from a scenario document to wherever it was opened from.
   backFromDetail() {
-    app.navigate(this.detailReturnView === 'programme' ? 'programme' : 'dashboard');
+    app.navigate(['programme', 'planner'].includes(this.detailReturnView) ? this.detailReturnView : 'dashboard');
   },
 
   async deleteProgramme(id) {
@@ -496,7 +510,10 @@ const components = {
     const description = document.getElementById('prog-desc').value;
     
     const checkboxes = document.querySelectorAll('.programme-scenarios-select input[type="checkbox"]:checked');
-    const scenarioIds = Array.from(checkboxes).map(cb => cb.value);
+    const checked = Array.from(checkboxes).map(cb => cb.value);
+    // Keep the programme's existing order (set in the organiser); new ones go last.
+    const existing = id ? (this.allProgrammes.find(p => p.id === id)?.scenarioIds || []) : [];
+    const scenarioIds = [...existing.filter(sid => checked.includes(sid)), ...checked.filter(sid => !existing.includes(sid))];
 
     const progData = { name, description, scenarioIds };
 
@@ -544,13 +561,14 @@ const components = {
       const container = document.getElementById('scenario-detail-content');
       if (!container) return;
 
-      // Return to the programme list the scenario was opened from, if any.
-      this.detailReturnView = app.currentView === 'programme' ? 'programme'
+      // Return to the list or organiser the scenario was opened from, if any.
+      this.detailReturnView = ['programme', 'planner'].includes(app.currentView) ? app.currentView
         : app.currentView === 'scenario-detail' ? this.detailReturnView : 'dashboard';
       const backProg = this.detailReturnView === 'programme' && this.activeProgrammeId
         ? this.allProgrammes.find(p => p.id === this.activeProgrammeId) : null;
       document.getElementById('btn-detail-back-label').innerText = this.detailReturnView === 'programme'
-        ? (backProg ? backProg.name : 'All scenarios') : 'Programmes';
+        ? (backProg ? backProg.name : 'All scenarios')
+        : this.detailReturnView === 'planner' ? 'Organiser' : 'Programmes';
 
       const pdfBtn = document.getElementById('btn-export-pdf');
       if (pdfBtn) pdfBtn.onclick = () => this.exportScenarioToPDF(id);
@@ -584,35 +602,172 @@ const components = {
       const progression = scenario.progression || [];
       const versionHistory = scenario.versionHistory || [];
 
-      // Section header with a mono index; the TOC reads only the h2 text.
-      const sec = (n, title) => `
-          <div class="detail-section-header">
-            <span class="section-num" aria-hidden="true">${String(n).padStart(2, '0')}</span>
-            <h2>${title}</h2>
-          </div>`;
+      const ov = scenario.overview || {};
+      const demo = scenario.patientInfo?.demographics || {};
+      const bg = scenario.patientInfo?.background || {};
+      const setup = scenario.environment?.setup || {};
+
+      // Section groups mirror the editor's seven steps. Each group has a colour
+      // key (the --sec-* tokens) shown on the section rule, the header band and
+      // the table of contents. The colour is never the only cue: the first
+      // section of each group also names the group.
+      const GROUPS = {
+        general:     'General & governance',
+        outcomes:    'Learning outcomes',
+        patient:     'Patient & SBAR',
+        setup:       'Faculty & setup',
+        progression: 'Progression',
+        debrief:     'Prebrief & debrief',
+        governance:  'ASPiH & references'
+      };
+      let lastGroup = null;
+      const section = (n, group, title, body) => {
+        const label = GROUPS[group];
+        const showGroup = group !== lastGroup && !title.toLowerCase().includes(label.toLowerCase());
+        lastGroup = group;
+        return `
+          <section class="doc-section sec-${group}" data-group="${group}">
+            <div class="detail-section-header">
+              <span class="section-meta"><span class="section-num">${String(n).padStart(2, '0')}</span>${showGroup ? `<span class="section-group">${label}</span>` : ''}</span>
+              <h2>${title}</h2>
+            </div>
+            ${body}
+          </section>`;
+      };
       const none = (text) => `<p class="empty-note">${text}</p>`;
       const vitalChip = (cls, label, value) => `
                   <div class="vital-chip ${cls}">
                     <span class="vital-chip-label">${label}</span>
                     <span class="vital-chip-value">${value}</span>
                   </div>`;
+      const vitalsRow = (v = {}) => `
+                <div class="vitals-row" aria-label="Target vital signs">
+                  ${vitalChip('vital-hr', 'HR', v.hr || '—')}
+                  ${vitalChip('vital-rr', 'RR', v.rr || '—')}
+                  ${vitalChip('vital-spo2', 'SpO₂', `${v.spo2 || '—'}%`)}
+                  ${vitalChip('vital-bp', 'BP', v.bp || '—')}
+                  ${vitalChip('vital-temp', 'Temp', `${v.temp || '—'}°C`)}
+                  ${vitalChip('vital-gcs', 'GCS', v.gcs || '—')}
+                </div>`;
+      // Labelled facts in a responsive grid; `wide` spans the full row.
+      const fact = (label, value, wide = false) => `
+            <div class="fact${wide ? ' fact-wide' : ''}"><dt>${label}</dt><dd>${value || '—'}</dd></div>`;
+      const stat = (label, value, unit) => `
+            <div class="doc-stat"><span class="doc-stat-label">${label}</span><span class="doc-stat-value">${value ?? '—'}</span><span class="doc-stat-unit">${unit}</span></div>`;
+      const timings = `
+          <div class="doc-stats">
+            ${stat('Scenario', ov.duration, 'min')}
+            ${stat('Debrief', ov.debriefDuration, 'min')}
+            ${stat('Total, incl. prebrief', ov.totalSessionTime, 'min')}
+          </div>`;
 
-      let html = `
-        <article class="panel detail-doc">
-          <!-- Governance header -->
+      // Allergies are a safety flag: shown in red with an icon and the word
+      // "Allergies", unless none are recorded.
+      const allergies = (bg.allergies || '').trim();
+      const hasAllergy = allergies && !/^(nkda|nka|none|no known)/i.test(allergies);
+      const patientCard = () => `
+          <div class="patient-card">
+            <div class="patient-id">
+              <span class="patient-avatar" aria-hidden="true"><i class="fa-solid fa-user"></i></span>
+              <div>
+                <p class="patient-name">${demo.name || 'Unnamed patient'}</p>
+                <p class="patient-meta">${[demo.age, demo.sex, demo.weight].filter(Boolean).join(' · ') || 'Demographics not entered'}</p>
+                ${demo.identifier ? `<p class="patient-meta mono">${demo.identifier}</p>` : ''}
+              </div>
+            </div>
+            ${hasAllergy
+              ? `<p class="allergy-alert"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span><strong>Allergies:</strong> ${allergies}</span></p>`
+              : `<p class="allergy-none"><i class="fa-solid fa-check" aria-hidden="true"></i> No known allergies</p>`}
+          </div>
+          ${bg.presentingComplaint ? `
+          <div class="presenting">
+            <span class="fact-label">Presenting complaint</span>
+            <p>“${bg.presentingComplaint}”</p>
+          </div>` : ''}`;
+
+      const sbarBlock = (h) => `
+            <div class="sbar-card">
+              <h3 class="block-title"><i class="fa-solid fa-user-doctor" aria-hidden="true"></i> Handover to ${h.role || 'learner'}</h3>
+              <dl class="sbar-list">
+                <div class="sbar-row"><dt><span class="sbar-letter" aria-hidden="true">S</span>Situation</dt><dd>${h.situation || '—'}</dd></div>
+                <div class="sbar-row"><dt><span class="sbar-letter" aria-hidden="true">B</span>Background</dt><dd>${h.background || '—'}</dd></div>
+                <div class="sbar-row"><dt><span class="sbar-letter" aria-hidden="true">A</span>Assessment</dt><dd>${h.assessment || '—'}</dd></div>
+                <div class="sbar-row"><dt><span class="sbar-letter" aria-hidden="true">R</span>Recommendation</dt><dd>${h.recommendation || '—'}</dd></div>
+              </dl>
+            </div>`;
+      const sbarAll = handovers.map(sbarBlock).join('') || none('No handovers entered.');
+
+      const docHeader = (kicker) => `
           <header class="doc-header">
             <div>
               <span class="scenario-code">${scenario.code}</span>
               <h1 class="doc-title">${scenario.title}</h1>
-              <p class="doc-kicker">Scenario master document</p>
+              <p class="doc-kicker">${kicker}</p>
             </div>
             <dl class="doc-governance">
               <dt>Version</dt><dd>${scenario.version || '—'}</dd>
               <dt>Last reviewed</dt><dd>${scenario.lastReviewed || '—'}</dd>
               <dt>Review due</dt><dd>${scenario.nextReviewDue || '—'}</dd>
             </dl>
-          </header>
+          </header>`;
 
+      // --- Brief: the one-page faculty view ---
+      const firstPhase = progression[0];
+      const briefHtml = `
+        <article class="panel detail-doc brief-doc">
+          ${docHeader('Faculty brief')}
+
+          <div class="brief-grid">
+            <section class="brief-block sec-patient" aria-labelledby="brief-patient">
+              <h2 class="brief-title" id="brief-patient">Patient</h2>
+              ${patientCard()}
+              <dl class="fact-grid fact-grid-1">
+                ${fact('Past medical history', bg.pastMedicalHistory)}
+                ${fact('Current medications', bg.currentMedications)}
+              </dl>
+            </section>
+            <section class="brief-block sec-general" aria-labelledby="brief-scenario">
+              <h2 class="brief-title" id="brief-scenario">Scenario</h2>
+              <p class="doc-lead">${ov.summary || 'No summary provided.'}</p>
+              ${timings}
+              <dl class="fact-grid">
+                ${fact('Target learners', ov.targetLearners, true)}
+                ${fact('Modality', ov.modality)}
+                ${fact('Location', ov.location)}
+              </dl>
+            </section>
+          </div>
+
+          ${firstPhase ? `
+          <section class="brief-block sec-progression" aria-labelledby="brief-obs">
+            <h2 class="brief-title" id="brief-obs">Starting observations</h2>
+            <p class="brief-sub">${firstPhase.phaseName || 'Phase 1'}${progression.length > 1 ? ` <span class="muted">(${progression.length} phases in total)</span>` : ''}</p>
+            ${vitalsRow(firstPhase.vitals)}
+          </section>` : ''}
+
+          <section class="brief-block sec-patient" aria-labelledby="brief-sbar">
+            <h2 class="brief-title" id="brief-sbar">SBAR handover</h2>
+            ${sbarAll}
+          </section>
+        </article>
+      `;
+
+      // --- Full document ---
+      let html = `
+        <article class="panel detail-doc">
+          ${docHeader('Scenario master document')}
+
+          ${section(1, 'general', 'Scenario overview', `
+          <p class="doc-lead">${ov.summary || 'Not provided'}</p>
+          ${timings}
+          <dl class="fact-grid">
+            ${fact('Target learners', ov.targetLearners || 'Not specified', true)}
+            ${fact('Pre-requisites', ov.prerequisites || 'None', true)}
+            ${fact('Modality', ov.modality || 'Not specified')}
+            ${fact('Location', ov.location || 'Not specified')}
+          </dl>
+
+          <h3 class="doc-subhead">Authorship &amp; sign-off</h3>
           <table class="meta-table">
             <tbody>
               <tr><th scope="row">Author(s)</th><td>${scenario.authors || 'Not specified'}</td></tr>
@@ -626,23 +781,9 @@ const components = {
                 </td>
               </tr>
             </tbody>
-          </table>
+          </table>`)}
 
-          ${sec(1, 'Scenario overview')}
-          <table class="meta-table">
-            <tbody>
-              <tr><th scope="row">Summary</th><td>${scenario.overview?.summary || 'Not provided'}</td></tr>
-              <tr><th scope="row">Target learners</th><td>${scenario.overview?.targetLearners || 'Not specified'}</td></tr>
-              <tr><th scope="row">Pre-requisites</th><td>${scenario.overview?.prerequisites || 'None'}</td></tr>
-              <tr><th scope="row">Modality</th><td>${scenario.overview?.modality || 'Not specified'}</td></tr>
-              <tr><th scope="row">Location</th><td>${scenario.overview?.location || 'Not specified'}</td></tr>
-              <tr><th scope="row">Scenario duration</th><td>${scenario.overview?.duration ?? '—'} min</td></tr>
-              <tr><th scope="row">Debrief duration</th><td>${scenario.overview?.debriefDuration ?? '—'} min</td></tr>
-              <tr><th scope="row">Total session time</th><td>${scenario.overview?.totalSessionTime ?? '—'} min, including prebrief</td></tr>
-            </tbody>
-          </table>
-
-          ${sec(2, 'Learning outcomes')}
+          ${section(2, 'outcomes', 'Learning outcomes', `
           <div class="outcomes-grid">
             <div class="card-inset">
               <h3>Technical / clinical</h3>
@@ -666,54 +807,22 @@ const components = {
                 `).join('') || none('No non-technical outcomes entered.')}
               </ul>
             </div>
-          </div>
+          </div>`)}
 
-          ${sec(3, 'Patient information')}
-          <h3 class="doc-subhead">Demographics</h3>
-          <div class="table-scroll">
-            <table class="meta-table">
-              <thead>
-                <tr><th>Name</th><th>Age</th><th>Sex</th><th>Weight</th><th>Identifier (MRN/NHS)</th></tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td class="strong-cell">${scenario.patientInfo?.demographics?.name || 'Sam Phillips'}</td>
-                  <td>${scenario.patientInfo?.demographics?.age || ''}</td>
-                  <td>${scenario.patientInfo?.demographics?.sex || ''}</td>
-                  <td>${scenario.patientInfo?.demographics?.weight || ''}</td>
-                  <td class="mono">${scenario.patientInfo?.demographics?.identifier || 'Not provided'}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
+          ${section(3, 'patient', 'Patient information', `
+          ${patientCard()}
           <h3 class="doc-subhead">Clinical background</h3>
-          <table class="meta-table">
-            <tbody>
-              <tr><th scope="row">Presenting complaint</th><td class="strong-cell">“${scenario.patientInfo?.background?.presentingComplaint || ''}”</td></tr>
-              <tr><th scope="row">History of presenting complaint</th><td>${scenario.patientInfo?.background?.history || ''}</td></tr>
-              <tr><th scope="row">Past medical history</th><td>${scenario.patientInfo?.background?.pastMedicalHistory || ''}</td></tr>
-              <tr><th scope="row">Current medications</th><td>${scenario.patientInfo?.background?.currentMedications || ''}</td></tr>
-              <tr><th scope="row">Allergies</th><td><span class="flag-text">${scenario.patientInfo?.background?.allergies || 'No known allergies'}</span></td></tr>
-              <tr><th scope="row">Social / family history</th><td>${scenario.patientInfo?.background?.socialHistory || ''}</td></tr>
-              <tr><th scope="row">Ideas, concerns, expectations</th><td>${scenario.patientInfo?.background?.ice || ''}</td></tr>
-            </tbody>
-          </table>
+          <dl class="fact-grid">
+            ${fact('History of presenting complaint', bg.history, true)}
+            ${fact('Past medical history', bg.pastMedicalHistory)}
+            ${fact('Current medications', bg.currentMedications)}
+            ${fact('Social / family history', bg.socialHistory)}
+            ${fact('Ideas, concerns, expectations', bg.ice)}
+          </dl>`)}
 
-          ${sec(4, 'Learner handover (SBAR)')}
-          ${handovers.map(h => `
-            <div class="card-inset sbar-card">
-              <h3 class="block-title"><i class="fa-solid fa-user-doctor" aria-hidden="true"></i> Handover to ${h.role}</h3>
-              <div class="sbar-container">
-                <div class="sbar-item"><span class="sbar-letter" aria-hidden="true">S</span><div><strong>Situation:</strong> ${h.situation}</div></div>
-                <div class="sbar-item"><span class="sbar-letter" aria-hidden="true">B</span><div><strong>Background:</strong> ${h.background}</div></div>
-                <div class="sbar-item"><span class="sbar-letter" aria-hidden="true">A</span><div><strong>Assessment:</strong> ${h.assessment}</div></div>
-                <div class="sbar-item"><span class="sbar-letter" aria-hidden="true">R</span><div><strong>Recommendation:</strong> ${h.recommendation}</div></div>
-              </div>
-            </div>
-          `).join('') || none('No handovers entered.')}
+          ${section(4, 'patient', 'Learner handover (SBAR)', sbarAll)}
 
-          ${sec(5, 'Faculty & roles')}
+          ${section(5, 'setup', 'Faculty & roles', `
           <h3 class="doc-subhead">Facilitator team</h3>
           <div class="table-scroll">
             <table class="meta-table">
@@ -748,22 +857,20 @@ const components = {
                 `).join('') || '<tr><td colspan="3" class="empty-note">No simulated participant roles entered.</td></tr>'}
               </tbody>
             </table>
-          </div>
+          </div>`)}
 
-          ${sec(6, 'Environment & equipment')}
+          ${section(6, 'setup', 'Environment & equipment', `
           <h3 class="doc-subhead">Setup at scenario start</h3>
-          <table class="meta-table">
-            <tbody>
-              <tr><th scope="row">Location / setting</th><td>${scenario.environment?.setup?.location || ''}</td></tr>
-              <tr><th scope="row">Simulator</th><td>${scenario.environment?.setup?.simulator || ''}</td></tr>
-              <tr><th scope="row">Patient position</th><td>${scenario.environment?.setup?.position || ''}</td></tr>
-              <tr><th scope="row">Monitor setup</th><td>${scenario.environment?.setup?.monitorSetup || ''}</td></tr>
-              <tr><th scope="row">Vascular access</th><td>${scenario.environment?.setup?.vascularAccess || ''}</td></tr>
-              <tr><th scope="row">Oxygen at start</th><td>${scenario.environment?.setup?.oxygenAtStart || ''}</td></tr>
-              <tr><th scope="row">Fluids running</th><td>${scenario.environment?.setup?.fluidsRunning || ''}</td></tr>
-              <tr><th scope="row">Moulage</th><td>${scenario.environment?.setup?.moulage || ''}</td></tr>
-            </tbody>
-          </table>
+          <dl class="fact-grid fact-grid-4">
+            ${fact('Location / setting', setup.location)}
+            ${fact('Simulator', setup.simulator)}
+            ${fact('Patient position', setup.position)}
+            ${fact('Monitor setup', setup.monitorSetup)}
+            ${fact('Vascular access', setup.vascularAccess)}
+            ${fact('Oxygen at start', setup.oxygenAtStart)}
+            ${fact('Fluids running', setup.fluidsRunning)}
+            ${fact('Moulage', setup.moulage)}
+          </dl>
 
           <div class="outcomes-grid">
             <div class="card-inset">
@@ -788,26 +895,27 @@ const components = {
                 `).join('') || none('No medications specified.')}
               </ul>
             </div>
-          </div>
+          </div>`)}
 
-          ${sec(7, 'Scenario progression')}
+          ${section(7, 'progression', 'Scenario progression', `
+          ${progression.length > 1 ? `
+          <ol class="phase-outline" aria-label="Phases">
+            ${progression.map((p, index) => `
+              <li><button type="button" class="phase-jump" data-target="detail-phase-${index}">
+                <span class="phase-index">P${index + 1}</span><span class="phase-jump-name">${p.phaseName}</span><span class="muted nowrap">${p.duration}</span>
+              </button></li>
+            `).join('')}
+          </ol>` : ''}
           <div class="phase-stack">
             ${progression.map((p, index) => `
-              <section class="phase-card">
+              <section class="phase-card" id="detail-phase-${index}">
                 <div class="phase-head">
                   <h3><span class="phase-index">P${index + 1}</span>${p.phaseName}</h3>
                   <span class="badge badge-neutral"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${p.duration}</span>
                 </div>
                 <p class="phase-trigger">Trigger: <strong>${p.trigger}</strong></p>
 
-                <div class="vitals-row" aria-label="Target vital signs">
-                  ${vitalChip('vital-hr', 'HR', p.vitals?.hr || '—')}
-                  ${vitalChip('vital-rr', 'RR', p.vitals?.rr || '—')}
-                  ${vitalChip('vital-spo2', 'SpO₂', `${p.vitals?.spo2 || '—'}%`)}
-                  ${vitalChip('vital-bp', 'BP', p.vitals?.bp || '—')}
-                  ${vitalChip('vital-temp', 'Temp', `${p.vitals?.temp || '—'}°C`)}
-                  ${vitalChip('vital-gcs', 'GCS', p.vitals?.gcs || '—')}
-                </div>
+                ${vitalsRow(p.vitals)}
 
                 <div class="split-2">
                   <div class="card-inset">
@@ -840,9 +948,9 @@ const components = {
                 </div>
               </section>
             `).join('') || none('No progression phases defined.')}
-          </div>
+          </div>`)}
 
-          ${sec(8, 'Prebrief')}
+          ${section(8, 'debrief', 'Prebrief', `
           <table class="meta-table">
             <tbody>
               <tr><th scope="row">Prebrief lead</th><td>${scenario.prebrief?.lead || 'Not specified'}</td></tr>
@@ -859,9 +967,9 @@ const components = {
                 </td>
               </tr>
             </tbody>
-          </table>
+          </table>`)}
 
-          ${sec(9, 'Debrief plan (PEARLS)')}
+          ${section(9, 'debrief', 'Debrief plan (PEARLS)', `
           <div class="debrief-guidance">
             <h4>Promoting Excellence and Reflective Learning in Simulation</h4>
             <p>Blended debriefing framework (Eppich &amp; Cheng, 2015). Focus on clinical reasoning, communication and crisis resource management.</p>
@@ -905,9 +1013,9 @@ const components = {
             <ul class="plain-list">
               ${scenario.debrief?.summary?.points?.map(p => `<li>${p}</li>`).join('') || '<li>None</li>'}
             </ul>
-          </div>
+          </div>`)}
 
-          ${sec(10, 'ASPiH Standards 2023 mapping')}
+          ${section(10, 'governance', 'ASPiH Standards 2023 mapping', `
           <div class="table-scroll">
             <table class="meta-table">
               <thead>
@@ -923,9 +1031,9 @@ const components = {
                 `).join('') || '<tr><td colspan="3" class="empty-note">No ASPiH mapping exists.</td></tr>'}
               </tbody>
             </table>
-          </div>
+          </div>`)}
 
-          ${sec(11, 'Supporting materials & version history')}
+          ${section(11, 'governance', 'Supporting materials & version history', `
           <table class="meta-table">
             <tbody>
               <tr><th scope="row">Clinical guidelines</th><td>${scenario.references?.guidelines || 'None'}</td></tr>
@@ -952,32 +1060,46 @@ const components = {
                 `).join('') || '<tr><td colspan="4" class="empty-note">No version history recorded.</td></tr>'}
               </tbody>
             </table>
-          </div>
+          </div>`)}
         </article>
       `;
 
-      // Wrap the document in a centered layout with a sticky table of
-      // contents built from the section headers.
+      // Three tab panels: the one-page brief, the full document in a centred
+      // layout with a sticky table of contents, and the scenario's files.
       container.innerHTML = `
-        <div class="detail-layout">
-          <nav class="detail-toc" id="detail-toc"></nav>
-          <div class="detail-main">${html}</div>
+        <div class="detail-panel" id="detail-panel-brief" role="tabpanel" aria-labelledby="detail-tab-brief">
+          <div class="brief-wrap">${briefHtml}</div>
+        </div>
+        <div class="detail-panel" id="detail-panel-full" role="tabpanel" aria-labelledby="detail-tab-full" hidden>
+          <div class="detail-layout">
+            <nav class="detail-toc" id="detail-toc"></nav>
+            <div class="detail-main">${html}</div>
+          </div>
+        </div>
+        <div class="detail-panel" id="detail-panel-files" role="tabpanel" aria-labelledby="detail-tab-files" hidden>
+          <div class="files-wrap" id="files-root"></div>
         </div>
       `;
 
-      const headers = container.querySelectorAll('.detail-section-header');
+      // TOC entries carry their group's colour key on the left rule.
+      const sections = container.querySelectorAll('#detail-panel-full .doc-section');
+      const headers = [];
       const toc = document.getElementById('detail-toc');
       toc.setAttribute('aria-label', 'On this page');
-      toc.innerHTML = '<span class="overline" style="padding-left: var(--space-xs);">On this page</span>' + Array.from(headers).map((h, i) => {
+      toc.innerHTML = '<span class="overline" style="padding-left: var(--space-xs);">On this page</span>' + Array.from(sections).map((s, i) => {
+        const h = s.querySelector('.detail-section-header');
         h.id = `detail-sec-${i}`;
+        headers.push(h);
         const label = h.querySelector('h2')?.textContent || `Section ${i + 1}`;
-        return `<a href="#detail-sec-${i}" data-target="detail-sec-${i}">${esc(label)}</a>`;
+        return `<a href="#detail-sec-${i}" data-target="detail-sec-${i}" class="sec-${s.dataset.group}" title="${esc(GROUPS[s.dataset.group])}"><span>${esc(label)}</span></a>`;
       }).join('');
 
+      const jumpTo = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       toc.querySelectorAll('a').forEach(a => a.addEventListener('click', (e) => {
         e.preventDefault();
-        document.getElementById(a.dataset.target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        jumpTo(a.dataset.target);
       }));
+      container.querySelectorAll('.phase-jump').forEach(b => b.addEventListener('click', () => jumpTo(b.dataset.target)));
 
       // Scroll-spy: highlight the TOC entry of the section in view
       if (this._detailObserver) this._detailObserver.disconnect();
@@ -990,6 +1112,15 @@ const components = {
       }, { rootMargin: '-90px 0px -65% 0px' });
       headers.forEach(h => this._detailObserver.observe(h));
 
+      this.bindDetailViewSwitch();
+      // A newly opened scenario starts on the remembered document view; the
+      // Files tab is only kept when re-rendering the same scenario.
+      const sameScenario = this.files?.scenarioId === id;
+      this.setDetailView(this.detailView === 'files' && !sameScenario
+        ? this.savedDetailView()
+        : (this.detailView || this.savedDetailView()));
+      this.loadScenarioFiles(id, canEdit);
+
       app.navigate('scenario-detail');
 
       // Auto-toggle admin only controls on details sheet
@@ -997,6 +1128,63 @@ const components = {
     } catch (err) {
       app.showToast('Failed to load scenario details: ' + err.message, 'error');
     }
+  },
+
+  // Brief / Full document / Files switch on the scenario page. The last
+  // document view is a per-browser convenience (Files is never the default),
+  // so storage failures fall back to the brief.
+  DETAIL_VIEWS: ['brief', 'full', 'files'],
+
+  savedDetailView() {
+    try { return localStorage.getItem('simhub.detailView') === 'full' ? 'full' : 'brief'; } catch { return 'brief'; }
+  },
+
+  setDetailView(view, focusTab = false) {
+    this.detailView = this.DETAIL_VIEWS.includes(view) ? view : 'brief';
+    this.DETAIL_VIEWS.forEach(v => {
+      const on = v === this.detailView;
+      const tab = document.getElementById(`detail-tab-${v}`);
+      if (tab) {
+        tab.setAttribute('aria-selected', String(on));
+        tab.tabIndex = on ? 0 : -1;
+        if (on && focusTab) tab.focus();
+      }
+      const panel = document.getElementById(`detail-panel-${v}`);
+      if (panel) panel.hidden = !on;
+    });
+    if (this.detailView !== 'files') {
+      try { localStorage.setItem('simhub.detailView', this.detailView); } catch { /* per-browser only */ }
+    }
+    // Export PDF exports the open document view; there is nothing to export from Files.
+    const pdfBtn = document.getElementById('btn-export-pdf');
+    if (pdfBtn) {
+      pdfBtn.disabled = this.detailView === 'files';
+      pdfBtn.title = this.detailView === 'files' ? 'Open Brief or Full document to export a PDF' : '';
+    }
+  },
+
+  bindDetailViewSwitch() {
+    const bar = document.getElementById('detail-view-switch');
+    if (!bar || bar.dataset.bound) return;
+    bar.dataset.bound = '1';
+    bar.querySelectorAll('[role="tab"]').forEach(tab => {
+      tab.addEventListener('click', () => {
+        if (tab.dataset.view === this.detailView) return;
+        this.setDetailView(tab.dataset.view);
+        window.scrollTo({ top: 0 });
+      });
+    });
+    // Arrow keys move between the tabs (WAI-ARIA tabs pattern).
+    bar.addEventListener('keydown', (e) => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+      e.preventDefault();
+      const views = this.DETAIL_VIEWS;
+      const i = views.indexOf(this.detailView);
+      const next = e.key === 'Home' ? views[0] : e.key === 'End' ? views[views.length - 1]
+        : views[(i + (e.key === 'ArrowRight' ? 1 : views.length - 1)) % views.length];
+      this.setDetailView(next, true);
+      window.scrollTo({ top: 0 });
+    });
   },
 
   async deleteScenario(id) {
@@ -3001,6 +3189,1186 @@ const components = {
     }
   },
 
+  // --- 1b. PROGRAMME ORGANISER ---
+  // Board (a column per programme, plus scenarios in none) and Matrix
+  // (scenarios × programmes). Admins change membership by drag and drop, card
+  // menus, the Add picker or matrix checkboxes: each change shows at once,
+  // saves through one endpoint and offers Undo. Everyone else sees the same
+  // views read-only.
+
+  NO_PROGRAMME: '__none',
+
+  plannerState() {
+    if (!this.planner) {
+      let layout = 'board';
+      try { if (localStorage.getItem('simhub.plannerLayout') === 'matrix') layout = 'matrix'; } catch { /* per-browser only */ }
+      this.planner = { layout, selected: new Set(), selectedCol: null, drag: null };
+    }
+    return this.planner;
+  },
+
+  plannerProgrammes() {
+    return [...this.allProgrammes].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  },
+
+  plannerColumns() {
+    const progs = this.plannerProgrammes();
+    const assigned = new Set(progs.flatMap(p => p.scenarioIds || []));
+    const byId = new Map(this.allScenarios.map(s => [s.id, s]));
+    const none = {
+      id: this.NO_PROGRAMME,
+      name: 'Not in a programme',
+      scenarios: this.allScenarios.filter(s => !assigned.has(s.id))
+        .sort((a, b) => String(a.title).localeCompare(String(b.title)))
+    };
+    return [none, ...progs.map(p => ({
+      id: p.id,
+      name: p.name,
+      scenarios: (p.scenarioIds || []).map(id => byId.get(id)).filter(Boolean)
+    }))];
+  },
+
+  membershipCount(scenarioId) {
+    return this.allProgrammes.filter(p => (p.scenarioIds || []).includes(scenarioId)).length;
+  },
+
+  // Navigating here draws from the cache at once, then refreshes from the server.
+  async openPlanner() {
+    this.renderPlanner();
+    try {
+      [this.allProgrammes, this.allScenarios] = await Promise.all([api.getProgrammes(), api.getScenarios()]);
+    } catch (err) {
+      app.showToast('Failed to load programmes: ' + err.message, 'error');
+      return;
+    }
+    if (app.currentView === 'planner') this.renderPlanner();
+  },
+
+  renderPlanner() {
+    const root = document.getElementById('planner-root');
+    if (!root) return;
+    const st = this.plannerState();
+    const canEdit = api.isAdmin();
+    const q = (document.getElementById('planner-search')?.value || '').trim().toLowerCase();
+
+    const desc = document.getElementById('planner-desc');
+    if (desc) {
+      const copyKey = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌥ Option' : 'Alt';
+      desc.textContent = canEdit
+        ? `See which scenarios are in each programme. Drag a card to move it; hold ${copyKey} as you drop to copy it.`
+        : 'See which scenarios are in each programme.';
+    }
+    ['board', 'matrix'].forEach(layout => {
+      const tab = document.getElementById(`planner-tab-${layout}`);
+      if (tab) {
+        tab.setAttribute('aria-selected', String(st.layout === layout));
+        tab.tabIndex = st.layout === layout ? 0 : -1;
+      }
+    });
+
+    // Re-rendering replaces the controls; put keyboard focus back where it was.
+    const active = document.activeElement;
+    let refocus = null;
+    if (active && root.contains(active)) {
+      const keys = { matrixSid: 'matrix-sid', matrixProg: 'matrix-prog', select: 'select', open: 'open', cardMenu: 'card-menu', colAdd: 'col-add', colMenu: 'col-menu' };
+      const attrs = Object.entries(keys).filter(([k]) => active.dataset[k])
+        .map(([k, attr]) => `[data-${attr}="${CSS.escape(active.dataset[k])}"]`).join('');
+      const col = active.closest('.planner-col')?.dataset.col;
+      if (attrs) refocus = `${col ? `.planner-col[data-col="${CSS.escape(col)}"] ` : ''}${attrs}`;
+    }
+
+    root.innerHTML = st.layout === 'matrix'
+      ? this.plannerMatrixHtml(q, canEdit)
+      : this.plannerBoardHtml(q, canEdit);
+    this.renderPlannerBulk();
+    this.bindPlanner();
+    if (refocus) root.querySelector(refocus)?.focus();
+  },
+
+  plannerBoardHtml(q, canEdit) {
+    const st = this.plannerState();
+    const match = s => !q || this.scenarioMatches(s, q);
+    const columns = this.plannerColumns().map(col => {
+      const isNone = col.id === this.NO_PROGRAMME;
+      const shown = col.scenarios.filter(match);
+      const hidden = col.scenarios.length - shown.length;
+      const n = col.scenarios.length;
+      const meta = `${n} scenario${n === 1 ? '' : 's'}${isNone ? '' : ` · ${this.minutesOf(col.scenarios)} min`}${hidden ? ` · ${hidden} filtered out` : ''}`;
+      const empty = q ? 'No matches.'
+        : isNone ? 'Every scenario is in a programme.'
+        : canEdit ? 'Drag scenarios here, or use + to add them.' : 'No scenarios yet.';
+      return `
+        <section class="planner-col ${isNone ? 'planner-col-none' : ''}" data-col="${esc(col.id)}" aria-label="${esc(col.name)}">
+          <header class="planner-col-head">
+            <div class="planner-col-heading">
+              <h2 class="planner-col-title">${esc(col.name)}</h2>
+              <p class="planner-col-meta">${meta}</p>
+            </div>
+            ${canEdit && !isNone ? `
+            <div class="planner-col-tools">
+              <button type="button" class="icon-btn" data-col-add="${esc(col.id)}" aria-label="Add scenarios to ${esc(col.name)}" title="Add scenarios">
+                <i class="fa-solid fa-plus" aria-hidden="true"></i>
+              </button>
+              <button type="button" class="icon-btn" data-col-menu="${esc(col.id)}" aria-label="More actions for ${esc(col.name)}" aria-haspopup="menu" aria-expanded="false">
+                <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+              </button>
+            </div>` : ''}
+          </header>
+          <ol class="planner-list" data-col="${esc(col.id)}">
+            ${shown.map(s => this.plannerCardHtml(s, col.id, canEdit, st)).join('') || `<li class="planner-empty">${empty}</li>`}
+          </ol>
+        </section>`;
+    }).join('');
+    return `<div class="planner-board">${columns}</div>`;
+  },
+
+  plannerCardHtml(s, colId, canEdit, st) {
+    const memberOf = this.allProgrammes.filter(p => (p.scenarioIds || []).includes(s.id));
+    const others = memberOf.filter(p => p.id !== colId).map(p => p.name);
+    const selected = st.selectedCol === colId && st.selected.has(s.id);
+    return `
+      <li class="planner-card ${selected ? 'is-selected' : ''}" data-sid="${esc(s.id)}" ${canEdit ? 'draggable="true"' : ''}>
+        ${canEdit ? `<input type="checkbox" class="planner-check" data-select="${esc(s.id)}" ${selected ? 'checked' : ''} aria-label="Select ${esc(s.title)}">` : ''}
+        <button type="button" class="planner-card-main" data-open="${esc(s.id)}">
+          <span class="planner-card-top">
+            <span class="scenario-code">${esc(s.code)}</span>
+            <span class="planner-card-mins">${esc(s.duration)} min</span>
+          </span>
+          <span class="planner-card-title">${esc(s.title)}</span>
+          ${others.length ? `<span class="planner-card-shared" title="${esc(`Also in ${others.join(', ')}`)}"><i class="fa-solid fa-link" aria-hidden="true"></i> In ${memberOf.length} programmes<span class="sr-only">: also in ${esc(others.join(', '))}</span></span>` : ''}
+        </button>
+        ${canEdit ? `
+        <button type="button" class="icon-btn planner-card-menu" data-card-menu="${esc(s.id)}" aria-label="Actions for ${esc(s.title)}" aria-haspopup="menu" aria-expanded="false">
+          <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+        </button>` : ''}
+      </li>`;
+  },
+
+  plannerMatrixHtml(q, canEdit) {
+    const progs = this.plannerProgrammes();
+    if (!progs.length) {
+      return `
+        <div class="empty-state">
+          <div class="empty-icon" aria-hidden="true"><i class="fa-solid fa-graduation-cap"></i></div>
+          <h3>No programmes yet</h3>
+          <p>Create a programme to start assigning scenarios.</p>
+        </div>`;
+    }
+    const scenarios = this.allScenarios
+      .filter(s => !q || this.scenarioMatches(s, q))
+      .sort((a, b) => String(a.title).localeCompare(String(b.title)));
+
+    const head = progs.map(p => `
+      <th scope="col" class="pm-head">
+        <button type="button" class="pm-head-btn" data-open-prog="${esc(p.id)}">${esc(p.name)}</button>
+        <span class="pm-head-count">${(p.scenarioIds || []).length}</span>
+      </th>`).join('');
+
+    const rows = scenarios.map(s => {
+      const count = this.membershipCount(s.id);
+      const cells = progs.map(p => {
+        const inProg = (p.scenarioIds || []).includes(s.id);
+        const label = `${s.title} in ${p.name}`;
+        return `<td class="pm-cell ${inProg ? 'is-in' : ''}">${canEdit
+          ? `<input type="checkbox" data-matrix-sid="${esc(s.id)}" data-matrix-prog="${esc(p.id)}" ${inProg ? 'checked' : ''} aria-label="${esc(label)}">`
+          : (inProg ? '<i class="fa-solid fa-check" aria-hidden="true"></i><span class="sr-only">In programme</span>' : '<span class="sr-only">Not in programme</span>')}</td>`;
+      }).join('');
+      return `
+        <tr class="${count === 0 ? 'pm-orphan' : ''}">
+          <th scope="row" class="pm-row-head">
+            <button type="button" class="pm-open" data-open="${esc(s.id)}">
+              <span class="scenario-code">${esc(s.code)}</span>
+              <span class="pm-title">${esc(s.title)}</span>
+            </button>
+          </th>
+          ${cells}
+          <td class="pm-total">${count === 0 ? '<span class="badge badge-warning">None</span>' : count}</td>
+        </tr>`;
+    }).join('') || `<tr><td class="table-empty" colspan="${progs.length + 2}">No scenarios match the filter.</td></tr>`;
+
+    return `
+      <div class="panel planner-matrix-panel">
+        <div class="planner-matrix-wrap">
+          <table class="planner-matrix">
+            <thead>
+              <tr>
+                <th scope="col" class="pm-corner">Scenario</th>
+                ${head}
+                <th scope="col" class="pm-head pm-total-head">Programmes</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      </div>`;
+  },
+
+  renderPlannerBulk() {
+    const bar = document.getElementById('planner-bulk');
+    if (!bar) return;
+    const st = this.plannerState();
+    const n = st.selected.size;
+    bar.hidden = n === 0 || st.layout !== 'board' || !api.isAdmin();
+    if (bar.hidden) { bar.innerHTML = ''; return; }
+    const fromNone = st.selectedCol === this.NO_PROGRAMME;
+    const colName = fromNone ? 'Not in a programme' : (this.allProgrammes.find(p => p.id === st.selectedCol)?.name || '');
+    bar.innerHTML = `
+      <span class="planner-bulk-count">${n} selected</span>
+      <span class="planner-bulk-from"></span>
+      <div class="planner-bulk-actions">
+        ${fromNone ? '' : '<button type="button" class="btn btn-secondary btn-sm" data-bulk="move"><i class="fa-solid fa-arrow-right-arrow-left" aria-hidden="true"></i> Move to…</button>'}
+        <button type="button" class="btn btn-secondary btn-sm" data-bulk="copy"><i class="fa-regular fa-copy" aria-hidden="true"></i> ${fromNone ? 'Add to…' : 'Copy to…'}</button>
+        ${fromNone ? '' : '<button type="button" class="btn btn-danger btn-sm" data-bulk="remove"><i class="fa-solid fa-circle-minus" aria-hidden="true"></i> Remove</button>'}
+        <button type="button" class="btn btn-ghost btn-sm" data-bulk="clear">Clear</button>
+      </div>`;
+    bar.querySelector('.planner-bulk-from').textContent = `in ${colName}`;
+    bar.querySelectorAll('[data-bulk]').forEach(b => b.addEventListener('click', () => {
+      const sids = [...st.selected];
+      const from = st.selectedCol;
+      if (b.dataset.bulk === 'clear') { this.clearPlannerSelection(); this.renderPlanner(); }
+      else if (b.dataset.bulk === 'remove') this.plannerChange({ action: 'remove', scenarioIds: sids, from });
+      else this.openPlannerTransferModal(sids, from, b.dataset.bulk);
+    }));
+  },
+
+  clearPlannerSelection() {
+    const st = this.plannerState();
+    st.selected.clear();
+    st.selectedCol = null;
+  },
+
+  // Event delegation on the organiser root and toolbar, bound once.
+  bindPlanner() {
+    const st = this.plannerState();
+    const root = document.getElementById('planner-root');
+    if (!root || root.dataset.bound) return;
+    root.dataset.bound = '1';
+
+    document.getElementById('planner-view-switch')?.querySelectorAll('[data-layout]').forEach(tab => {
+      tab.addEventListener('click', () => {
+        st.layout = tab.dataset.layout;
+        try { localStorage.setItem('simhub.plannerLayout', st.layout); } catch { /* per-browser only */ }
+        this.clearPlannerSelection();
+        this.renderPlanner();
+      });
+      tab.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        st.layout = st.layout === 'board' ? 'matrix' : 'board';
+        this.clearPlannerSelection();
+        this.renderPlanner();
+        document.getElementById(`planner-tab-${st.layout}`)?.focus();
+      });
+    });
+
+    root.addEventListener('click', (e) => {
+      const t = e.target.closest('[data-open], [data-open-prog], [data-col-add], [data-col-menu], [data-card-menu]');
+      if (!t) return;
+      if (t.dataset.open) this.viewScenarioDetail(t.dataset.open);
+      else if (t.dataset.openProg) this.openProgramme(t.dataset.openProg);
+      else if (t.dataset.colAdd) this.openPlannerAddModal(t.dataset.colAdd);
+      else if (t.dataset.colMenu) this.openColumnMenu(t, t.dataset.colMenu);
+      else if (t.dataset.cardMenu) this.openCardMenu(t, t.dataset.cardMenu, t.closest('.planner-col').dataset.col);
+    });
+
+    root.addEventListener('change', (e) => {
+      const t = e.target;
+      if (t.dataset.select) {
+        const col = t.closest('.planner-col').dataset.col;
+        if (st.selectedCol !== col) { st.selected.clear(); st.selectedCol = col; }
+        if (t.checked) st.selected.add(t.dataset.select);
+        else st.selected.delete(t.dataset.select);
+        if (!st.selected.size) st.selectedCol = null;
+        t.closest('.planner-card').classList.toggle('is-selected', t.checked);
+        this.renderPlannerBulk();
+      } else if (t.dataset.matrixSid) {
+        this.plannerChange(t.checked
+          ? { action: 'add', scenarioIds: [t.dataset.matrixSid], to: t.dataset.matrixProg }
+          : { action: 'remove', scenarioIds: [t.dataset.matrixSid], from: t.dataset.matrixProg });
+      }
+    });
+
+    // Drag and drop (board only; menus cover keyboard and touch).
+    root.addEventListener('dragstart', (e) => this.plannerDragStart(e));
+    root.addEventListener('dragover', (e) => this.plannerDragOver(e));
+    root.addEventListener('dragleave', (e) => {
+      if (!st.drag || root.contains(e.relatedTarget)) return;
+      this.plannerDropCleanup();
+    });
+    root.addEventListener('drop', (e) => this.plannerDrop(e));
+    root.addEventListener('dragend', () => { st.drag = null; this.plannerDropCleanup(true); });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && app.currentView === 'planner' && st.selected.size
+          && document.getElementById('modal-container').style.display !== 'flex') {
+        this.clearPlannerSelection();
+        this.renderPlanner();
+      }
+    });
+  },
+
+  // What a drop does, from the source and target columns (and Alt/Option).
+  plannerDropOperation(from, to, copyKey) {
+    const NONE = this.NO_PROGRAMME;
+    if (to === NONE) return from === NONE ? null : { action: 'remove', effect: 'move', label: 'Drop to remove from its programme' };
+    if (from === NONE) return { action: 'add', effect: 'copy', label: 'Add here' };
+    if (from === to) return { action: 'move', effect: 'move', label: 'Move here' };
+    return copyKey
+      ? { action: 'copy', effect: 'copy', label: 'Copy here' }
+      : { action: 'move', effect: 'move', label: 'Move here' };
+  },
+
+  plannerDragStart(e) {
+    const card = e.target.closest?.('.planner-card');
+    if (!card || !api.isAdmin()) return;
+    const st = this.plannerState();
+    const col = card.closest('.planner-col').dataset.col;
+    const sid = card.dataset.sid;
+    const sids = st.selectedCol === col && st.selected.has(sid) ? [...st.selected] : [sid];
+    st.drag = { sids, from: col };
+    e.dataTransfer.effectAllowed = 'copyMove';
+    e.dataTransfer.setData('text/plain', sids.join(','));
+    requestAnimationFrame(() => {
+      card.closest('.planner-list').querySelectorAll('.planner-card').forEach(c => {
+        if (sids.includes(c.dataset.sid)) c.classList.add('is-dragging');
+      });
+    });
+  },
+
+  plannerDragOver(e) {
+    const st = this.plannerState();
+    const list = e.target.closest?.('.planner-list');
+    if (!st.drag || !list) return;
+    const to = list.dataset.col;
+    const op = this.plannerDropOperation(st.drag.from, to, e.altKey);
+    if (!op) { this.plannerDropCleanup(); return; }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = op.effect;
+
+    document.querySelectorAll('.planner-col.is-drop-target').forEach(c => {
+      if (c.dataset.col !== to) c.classList.remove('is-drop-target');
+    });
+    list.closest('.planner-col').classList.add('is-drop-target');
+
+    let marker = document.getElementById('planner-drop');
+    if (!marker) {
+      marker = document.createElement('li');
+      marker.id = 'planner-drop';
+      marker.className = 'planner-drop';
+      marker.setAttribute('aria-hidden', 'true');
+    }
+    marker.textContent = op.label;
+    if (op.action === 'remove') {
+      if (marker.parentElement !== list || list.firstElementChild !== marker) list.prepend(marker);
+      return;
+    }
+    const before = this.plannerCardBefore(list, e.clientY);
+    if (before) { if (marker.nextElementSibling !== before) list.insertBefore(marker, before); }
+    else if (list.lastElementChild !== marker) list.appendChild(marker);
+  },
+
+  // The first visible, non-dragged card whose middle is below the pointer.
+  plannerCardBefore(list, y) {
+    return [...list.querySelectorAll('.planner-card:not(.is-dragging)')]
+      .find(c => { const r = c.getBoundingClientRect(); return y < r.top + r.height / 2; }) || null;
+  },
+
+  plannerDropCleanup(all = false) {
+    document.getElementById('planner-drop')?.remove();
+    document.querySelectorAll('.planner-col.is-drop-target').forEach(c => c.classList.remove('is-drop-target'));
+    if (all) document.querySelectorAll('.planner-card.is-dragging').forEach(c => c.classList.remove('is-dragging'));
+  },
+
+  plannerDrop(e) {
+    const st = this.plannerState();
+    const list = e.target.closest?.('.planner-list');
+    if (!st.drag || !list) return;
+    e.preventDefault();
+    const { sids, from } = st.drag;
+    const to = list.dataset.col;
+    const op = this.plannerDropOperation(from, to, e.altKey);
+    const before = this.plannerCardBefore(list, e.clientY);
+    st.drag = null;
+    this.plannerDropCleanup(true);
+    if (!op) return;
+    if (op.action === 'remove') {
+      this.plannerChange({ action: 'remove', scenarioIds: sids, from });
+      return;
+    }
+    // Position in the full programme list (the filter may hide some cards).
+    const prog = this.allProgrammes.find(p => p.id === to);
+    const ids = (prog?.scenarioIds || []).filter(id => !sids.includes(id));
+    const visible = [...list.querySelectorAll('.planner-card')].map(c => c.dataset.sid).filter(id => !sids.includes(id));
+    const index = before ? ids.indexOf(before.dataset.sid)
+      : visible.length ? ids.indexOf(visible[visible.length - 1]) + 1 : ids.length;
+    this.plannerChange({ action: op.action, scenarioIds: sids, from: from === this.NO_PROGRAMME ? null : from, to, index });
+  },
+
+  // Mirror of the server's membership rules, for the optimistic update.
+  applyMembershipLocal({ action, scenarioIds, from, to, index }) {
+    const source = from ? this.allProgrammes.find(p => p.id === from) : null;
+    const target = to ? this.allProgrammes.find(p => p.id === to) : null;
+    if (source && (action === 'remove' || action === 'move')) {
+      source.scenarioIds = (source.scenarioIds || []).filter(id => !scenarioIds.includes(id));
+    }
+    if (target && action !== 'remove') {
+      const reorder = action === 'move' && target === source;
+      const current = target.scenarioIds || [];
+      const incoming = scenarioIds.filter(id => reorder || !current.includes(id));
+      const list = current.filter(id => !incoming.includes(id));
+      const at = Number.isInteger(index) ? Math.max(0, Math.min(index, list.length)) : list.length;
+      list.splice(at, 0, ...incoming);
+      target.scenarioIds = list;
+    }
+  },
+
+  // Apply at once, save, and offer Undo (which restores the exact previous lists).
+  async plannerChange(change, { toast = true } = {}) {
+    const affected = [...new Set([change.from, change.to].filter(Boolean))];
+    const snapshot = affected
+      .map(id => this.allProgrammes.find(p => p.id === id))
+      .filter(Boolean)
+      .map(p => ({ ...p, scenarioIds: [...(p.scenarioIds || [])] }));
+    const restore = (progs) => progs.forEach(s => {
+      const i = this.allProgrammes.findIndex(p => p.id === s.id);
+      if (i !== -1) this.allProgrammes[i] = { ...s, scenarioIds: [...s.scenarioIds] };
+    });
+
+    this.applyMembershipLocal(change);
+    this.clearPlannerSelection();
+    this.renderPlanner();
+
+    try {
+      const result = await api.changeMembership(change);
+      restore(result.programmes || []);
+      this.renderPlanner();
+    } catch (err) {
+      restore(snapshot);
+      this.renderPlanner();
+      app.showToast('Couldn’t update the programme: ' + err.message, 'error');
+      return;
+    }
+
+    const message = toast && this.membershipMessage(change);
+    if (!message) return;
+    app.showToast(message, 'success', 6000, {
+      label: 'Undo',
+      onClick: async () => {
+        restore(snapshot);
+        this.renderPlanner();
+        try {
+          for (const p of snapshot) await api.updateProgramme(p.id, p);
+        } catch (err) {
+          app.showToast('Couldn’t undo: ' + err.message, 'error');
+          this.refreshDashboard();
+        }
+      }
+    });
+  },
+
+  membershipMessage({ action, scenarioIds, from, to }) {
+    const first = this.allScenarios.find(s => s.id === scenarioIds[0]);
+    const what = scenarioIds.length === 1 ? `“${first ? first.title : 'Scenario'}”` : `${scenarioIds.length} scenarios`;
+    const name = (id) => this.allProgrammes.find(p => p.id === id)?.name || 'the programme';
+    if (action === 'move') return from === to ? null : `Moved ${what} to ${name(to)}.`;
+    if (action === 'copy') return `Copied ${what} to ${name(to)}.`;
+    if (action === 'add') return `Added ${what} to ${name(to)}.`;
+    return `Removed ${what} from ${name(from)}.`;
+  },
+
+  openCardMenu(anchor, sid, colId) {
+    const inProg = colId !== this.NO_PROGRAMME;
+    const prog = inProg ? this.allProgrammes.find(p => p.id === colId) : null;
+    const pos = prog ? prog.scenarioIds.indexOf(sid) : -1;
+    const items = [
+      { label: 'Open scenario', icon: 'fa-arrow-up-right-from-square', onClick: () => this.viewScenarioDetail(sid) },
+      'sep'
+    ];
+    if (inProg) {
+      if (pos > 0) items.push({ label: 'Move up', icon: 'fa-arrow-up', onClick: () => this.plannerChange({ action: 'move', scenarioIds: [sid], from: colId, to: colId, index: pos - 1 }) });
+      if (pos !== -1 && pos < prog.scenarioIds.length - 1) items.push({ label: 'Move down', icon: 'fa-arrow-down', onClick: () => this.plannerChange({ action: 'move', scenarioIds: [sid], from: colId, to: colId, index: pos + 1 }) });
+      items.push({ label: 'Move to…', icon: 'fa-arrow-right-arrow-left', onClick: () => this.openPlannerTransferModal([sid], colId, 'move') });
+      items.push({ label: 'Copy to…', icon: 'fa-copy', onClick: () => this.openPlannerTransferModal([sid], colId, 'copy') });
+    } else {
+      items.push({ label: 'Add to programme…', icon: 'fa-folder-plus', onClick: () => this.openPlannerTransferModal([sid], colId, 'copy') });
+    }
+    items.push({ label: 'Duplicate', icon: 'fa-clone', onClick: () => this.plannerDuplicate([sid], inProg ? colId : null) });
+    if (inProg) {
+      items.push('sep');
+      items.push({ label: 'Remove from programme', icon: 'fa-circle-minus', danger: true, onClick: () => this.plannerChange({ action: 'remove', scenarioIds: [sid], from: colId }) });
+    }
+    this.openMenu(anchor, items);
+  },
+
+  openColumnMenu(anchor, progId) {
+    this.openMenu(anchor, [
+      { label: 'Open programme', icon: 'fa-arrow-up-right-from-square', onClick: () => this.openProgramme(progId) },
+      { label: 'Edit details', icon: 'fa-pen', onClick: () => this.openProgrammeModal(progId) },
+      'sep',
+      { label: 'Delete programme', icon: 'fa-trash', danger: true, onClick: () => this.deleteProgramme(progId) }
+    ]);
+  },
+
+  // A small action menu anchored to a button. Arrow keys move, Escape closes
+  // and returns focus; clicking outside, scrolling or resizing closes it.
+  openMenu(anchor, items) {
+    this.closeMenu();
+    const menu = document.createElement('div');
+    menu.className = 'popover-menu';
+    menu.setAttribute('role', 'menu');
+    items.forEach(item => {
+      if (item === 'sep') {
+        const sep = document.createElement('div');
+        sep.className = 'popover-sep';
+        sep.setAttribute('role', 'separator');
+        menu.appendChild(sep);
+        return;
+      }
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `popover-item${item.danger ? ' danger' : ''}`;
+      btn.setAttribute('role', 'menuitem');
+      btn.innerHTML = `<i class="fa-solid ${item.icon}" aria-hidden="true"></i>`;
+      btn.append(document.createTextNode(item.label));
+      btn.addEventListener('click', () => { this.closeMenu(); item.onClick(); });
+      menu.appendChild(btn);
+    });
+    document.body.appendChild(menu);
+
+    const r = anchor.getBoundingClientRect();
+    const w = menu.offsetWidth;
+    const h = menu.offsetHeight;
+    const top = r.bottom + 6 + h > window.innerHeight - 8 ? Math.max(8, r.top - 6 - h) : r.bottom + 6;
+    menu.style.top = `${top}px`;
+    menu.style.left = `${Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8)}px`;
+    anchor.setAttribute('aria-expanded', 'true');
+
+    const entries = [...menu.querySelectorAll('.popover-item')];
+    entries[0]?.focus();
+    const onKey = (e) => {
+      const i = entries.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); entries[(i + 1) % entries.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); entries[(i - 1 + entries.length) % entries.length].focus(); }
+      else if (e.key === 'Home') { e.preventDefault(); entries[0].focus(); }
+      else if (e.key === 'End') { e.preventDefault(); entries[entries.length - 1].focus(); }
+      else if (e.key === 'Escape') { e.preventDefault(); this.closeMenu(true); }
+      else if (e.key === 'Tab') this.closeMenu();
+    };
+    const onOutside = (e) => { if (!menu.contains(e.target) && e.target !== anchor && !anchor.contains(e.target)) this.closeMenu(); };
+    const onMove = () => this.closeMenu();
+    menu.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onOutside, true);
+    window.addEventListener('resize', onMove);
+    window.addEventListener('scroll', onMove, true);
+    this._menu = {
+      anchor,
+      remove: () => {
+        menu.remove();
+        anchor.setAttribute('aria-expanded', 'false');
+        document.removeEventListener('pointerdown', onOutside, true);
+        window.removeEventListener('resize', onMove);
+        window.removeEventListener('scroll', onMove, true);
+      }
+    };
+  },
+
+  closeMenu(returnFocus = false) {
+    if (!this._menu) return;
+    const { anchor, remove } = this._menu;
+    this._menu = null;
+    remove();
+    if (returnFocus) anchor.focus();
+  },
+
+  // Pick scenarios to add to a programme: searchable, multi-select, showing
+  // where each scenario already sits.
+  openPlannerAddModal(progId) {
+    const prog = this.allProgrammes.find(p => p.id === progId);
+    const card = document.getElementById('modal-card');
+    if (!prog || !card) return;
+    const candidates = this.allScenarios
+      .filter(s => !(prog.scenarioIds || []).includes(s.id))
+      .sort((a, b) => String(a.title).localeCompare(String(b.title)));
+    const whereIs = (sid) => {
+      const names = this.allProgrammes.filter(p => (p.scenarioIds || []).includes(sid)).map(p => p.name);
+      return names.length ? `In ${names.join(', ')}` : 'Not in a programme';
+    };
+
+    card.innerHTML = `
+      ${this.modalHeader('Add scenarios')}
+      <p class="modal-intro"></p>
+      ${candidates.length ? `
+      <form id="planner-add-form">
+        <div class="search-box planner-add-search">
+          <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
+          <label for="planner-add-search" class="sr-only">Filter scenarios</label>
+          <input type="search" id="planner-add-search" placeholder="Filter by title or code">
+        </div>
+        <fieldset class="form-group" style="border: 0;">
+          <legend class="sr-only">Scenarios to add</legend>
+          <div class="programme-scenarios-select planner-add-list">
+            ${candidates.map(s => `
+              <label class="programme-scenario-option" data-search="${esc(`${s.title} ${s.code}`.toLowerCase())}">
+                <input type="checkbox" value="${esc(s.id)}">
+                <span class="scenario-code">${esc(s.code)}</span>
+                <span class="planner-add-text"><span>${esc(s.title)}</span><span class="text-xs muted">${esc(whereIs(s.id))}</span></span>
+              </label>`).join('')}
+          </div>
+        </fieldset>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="planner-add-submit" disabled>Add scenarios</button>
+        </div>
+      </form>` : `
+      <p class="empty-note">Every scenario is already in this programme.</p>
+      <div class="modal-actions"><button type="button" class="btn btn-secondary" onclick="components.closeModal()">Close</button></div>`}`;
+    card.querySelector('.modal-intro').textContent = `Choose scenarios to add to ${prog.name}.`;
+
+    const form = document.getElementById('planner-add-form');
+    if (form) {
+      const submit = document.getElementById('planner-add-submit');
+      const update = () => {
+        const n = form.querySelectorAll('input[type="checkbox"]:checked').length;
+        submit.disabled = n === 0;
+        submit.textContent = n ? `Add ${n} scenario${n === 1 ? '' : 's'}` : 'Add scenarios';
+      };
+      form.addEventListener('change', update);
+      document.getElementById('planner-add-search').addEventListener('input', (e) => {
+        const q = e.target.value.trim().toLowerCase();
+        form.querySelectorAll('.programme-scenario-option').forEach(o => { o.hidden = q && !o.dataset.search.includes(q); });
+      });
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const ids = [...form.querySelectorAll('input[type="checkbox"]:checked')].map(i => i.value);
+        if (!ids.length) return;
+        this.closeModal();
+        this.plannerChange({ action: 'add', scenarioIds: ids, to: progId });
+      });
+    }
+    this.showModal(form ? 'planner-add-search' : null);
+  },
+
+  // Move or copy scenarios to another programme. Copy offers a shared copy
+  // (the same scenario in both programmes) or independent duplicates.
+  openPlannerTransferModal(sids, fromCol, mode) {
+    const card = document.getElementById('modal-card');
+    if (!card) return;
+    const fromNone = fromCol === this.NO_PROGRAMME;
+    const title = mode === 'move' ? 'Move to programme' : fromNone ? 'Add to programme' : 'Copy to programme';
+    const targets = this.plannerProgrammes().filter(p => p.id !== fromCol);
+    const first = this.allScenarios.find(s => s.id === sids[0]);
+    const what = sids.length === 1 ? `“${first ? first.title : 'this scenario'}”` : `${sids.length} scenarios`;
+    const allIn = (p) => sids.every(id => (p.scenarioIds || []).includes(id));
+    const firstOpen = targets.find(p => !allIn(p));
+
+    card.innerHTML = `
+      ${this.modalHeader(title)}
+      <p class="modal-intro"></p>
+      ${targets.length ? `
+      <form id="planner-transfer-form">
+        <fieldset class="form-group" style="border: 0;">
+          <legend class="field-label">Programme</legend>
+          <div class="programme-scenarios-select">
+            ${targets.map(p => `
+              <label class="programme-scenario-option">
+                <input type="radio" name="planner-target" value="${esc(p.id)}" ${p === firstOpen ? 'checked' : ''}>
+                <span class="planner-add-text"><span>${esc(p.name)}</span><span class="text-xs muted">${(p.scenarioIds || []).length} scenarios${allIn(p) ? ' · already includes this' : ''}</span></span>
+              </label>`).join('')}
+          </div>
+        </fieldset>
+        ${mode === 'copy' ? `
+        <label class="check-row option-card">
+          <input type="checkbox" id="planner-duplicate">
+          <span>Make independent copies
+            <span class="form-help" style="display:block; font-weight:400;">Creates new scenarios, with their files, that can be edited separately. Otherwise the same scenario appears in both programmes and edits show in both.</span>
+          </span>
+        </label>` : ''}
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">${mode === 'move' ? 'Move' : fromNone ? 'Add' : 'Copy'}</button>
+        </div>
+      </form>` : `
+      <p class="empty-note">There are no other programmes yet.</p>
+      <div class="modal-actions"><button type="button" class="btn btn-secondary" onclick="components.closeModal()">Close</button></div>`}`;
+    card.querySelector('.modal-intro').textContent = mode === 'move'
+      ? `Choose where to move ${what}. ${sids.length === 1 ? 'It' : 'They'} will leave this programme.`
+      : `Choose where to ${fromNone ? 'add' : 'copy'} ${what}.`;
+
+    document.getElementById('planner-transfer-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const to = card.querySelector('input[name="planner-target"]:checked')?.value;
+      if (!to) return;
+      const duplicate = document.getElementById('planner-duplicate')?.checked;
+      this.closeModal();
+      if (duplicate) this.plannerDuplicate(sids, to);
+      else this.plannerChange({ action: mode === 'move' ? 'move' : fromNone ? 'add' : 'copy', scenarioIds: sids, from: fromNone ? null : fromCol, to });
+    });
+    this.showModal();
+  },
+
+  // Independent copies (new scenarios, files included), optionally into a programme.
+  async plannerDuplicate(sids, progId) {
+    const made = [];
+    for (const sid of sids) {
+      try {
+        made.push(await api.duplicateScenario(sid, progId));
+      } catch (err) {
+        app.showToast('Couldn’t duplicate the scenario: ' + err.message, 'error');
+      }
+    }
+    if (!made.length) return;
+    await this.refreshDashboard();
+    const dest = progId ? this.allProgrammes.find(p => p.id === progId)?.name : null;
+    const message = made.length === 1
+      ? `Created “${made[0].title}”${dest ? ` in ${dest}` : ''}.`
+      : `Created ${made.length} copies${dest ? ` in ${dest}` : ''}.`;
+    app.showToast(message, 'success', 6000, made.length === 1
+      ? { label: 'Open', onClick: () => this.viewScenarioDetail(made[0].id) }
+      : null);
+  },
+
+  // --- 11b. SCENARIO FILES ---
+  // State lives in this.files: { scenarioId, canEdit, list, selectedId,
+  // urls (fileId -> blob URL), uploading, loading }. Blob URLs are cached per
+  // scenario and released when another scenario is opened.
+
+  FILE_TYPES: ['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp'],
+  FILE_EXTENSIONS: /\.(pdf|png|jpe?g|gif|webp)$/i,
+  FILE_MAX_BYTES: 25 * 1024 * 1024,
+
+  formatBytes(n) {
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+  },
+
+  formatFileDate(iso) {
+    const d = new Date(iso);
+    return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  },
+
+  fileKind(file) {
+    return file.type === 'application/pdf' ? 'pdf' : 'image';
+  },
+
+  async loadScenarioFiles(scenarioId, canEdit) {
+    const same = this.files?.scenarioId === scenarioId;
+    if (!same) this.releaseFileUrls();
+    this.files = {
+      scenarioId,
+      canEdit,
+      list: same ? this.files.list : [],
+      selectedId: same ? this.files.selectedId : null,
+      urls: same ? this.files.urls : new Map(),
+      uploading: 0,
+      loading: true
+    };
+    this.renderFiles();
+    try {
+      const list = await api.getFiles(scenarioId);
+      if (this.files.scenarioId !== scenarioId) return; // another scenario opened meanwhile
+      this.files.list = list;
+      if (!list.some(f => f.id === this.files.selectedId)) this.files.selectedId = list[0]?.id || null;
+    } catch (err) {
+      app.showToast('Failed to load files: ' + err.message, 'error');
+    }
+    this.files.loading = false;
+    this.renderFiles();
+  },
+
+  releaseFileUrls() {
+    this.files?.urls?.forEach(url => URL.revokeObjectURL(url));
+  },
+
+  async fileUrl(file) {
+    const { urls, scenarioId } = this.files;
+    if (urls.has(file.id)) return urls.get(file.id);
+    const blob = await api.getFileBlob(scenarioId, file.id);
+    const url = URL.createObjectURL(blob.type ? blob : new Blob([blob], { type: file.type }));
+    urls.set(file.id, url);
+    return url;
+  },
+
+  renderFiles(focusSelected = false) {
+    const root = document.getElementById('files-root');
+    if (!root || !this.files) return;
+    const { list, selectedId, canEdit, loading, uploading } = this.files;
+
+    const count = document.getElementById('detail-files-count');
+    if (count) {
+      count.textContent = list.length;
+      count.hidden = list.length === 0;
+    }
+
+    const selected = list.find(f => f.id === selectedId) || null;
+    const summary = loading && !list.length ? 'Loading…'
+      : `${list.length} file${list.length === 1 ? '' : 's'}${canEdit ? ' · PDFs and images up to 25 MB' : ''}`;
+
+    const head = `
+      <header class="files-head">
+        <div>
+          <h2 class="files-title">Files</h2>
+          <p class="files-sub">${summary}</p>
+        </div>
+        ${canEdit ? `
+        <button type="button" class="btn btn-primary" data-files-choose>
+          <i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i> Upload
+        </button>
+        <input type="file" id="files-input" class="sr-only" tabindex="-1" aria-hidden="true" multiple
+               accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,application/pdf,image/png,image/jpeg,image/gif,image/webp">` : ''}
+      </header>`;
+
+    const uploadingNote = uploading ? `
+      <p class="files-uploading" role="status">
+        <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Uploading ${uploading} file${uploading === 1 ? '' : 's'}…
+      </p>` : '';
+
+    const empty = `
+      <div class="files-empty">
+        <div class="files-empty-icon" aria-hidden="true"><i class="fa-regular fa-folder-open"></i></div>
+        <h3>${loading ? 'Loading files…' : 'No files yet'}</h3>
+        ${loading ? '' : `<p>${canEdit
+          ? 'Drag PDFs or images here, or upload them from your computer.'
+          : 'Files added by this scenario’s editors appear here.'}</p>`}
+        ${canEdit && !loading ? '<button type="button" class="btn btn-secondary" data-files-choose>Choose files</button>' : ''}
+      </div>`;
+
+    const rows = list.map(f => {
+      const kind = this.fileKind(f);
+      return `
+        <li>
+          <button type="button" class="file-row" data-file-id="${esc(f.id)}" ${f.id === selectedId ? 'aria-current="true"' : ''}>
+            <span class="file-thumb file-thumb-${kind}" aria-hidden="true">
+              ${kind === 'image' ? `<i class="fa-regular fa-image"></i><img alt="" data-thumb-id="${esc(f.id)}">` : '<i class="fa-solid fa-file-pdf"></i>'}
+            </span>
+            <span class="file-row-text">
+              <span class="file-name">${esc(f.name)}</span>
+              <span class="file-meta">${kind === 'pdf' ? 'PDF' : 'Image'} · ${this.formatBytes(f.size)} · ${this.formatFileDate(f.uploadedAt)}</span>
+            </span>
+          </button>
+        </li>`;
+    }).join('');
+
+    const viewer = selected ? `
+      <section class="file-viewer" aria-labelledby="file-viewer-name">
+        <div class="file-viewer-bar">
+          <div class="file-viewer-title">
+            <h3 class="file-name" id="file-viewer-name">${esc(selected.name)}</h3>
+            <p class="file-meta">${this.formatBytes(selected.size)} · Uploaded ${this.formatFileDate(selected.uploadedAt)}${selected.uploadedBy ? ` by ${esc(selected.uploadedBy)}` : ''}</p>
+          </div>
+          <div class="file-viewer-tools">
+            <a class="icon-btn" id="file-open" target="_blank" rel="noopener" aria-label="Open in a new tab" title="Open in a new tab" aria-disabled="true">
+              <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
+            </a>
+            <a class="icon-btn" id="file-download" download="${esc(selected.name)}" aria-label="Download" title="Download" aria-disabled="true">
+              <i class="fa-solid fa-download" aria-hidden="true"></i>
+            </a>
+          </div>
+        </div>
+        ${canEdit ? `
+        <div class="file-actions" role="group" aria-label="File actions">
+          <button type="button" class="btn btn-secondary btn-sm" data-file-action="rename"><i class="fa-solid fa-pen" aria-hidden="true"></i> Rename</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-file-action="copy"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy to…</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-file-action="move"><i class="fa-solid fa-arrow-right-arrow-left" aria-hidden="true"></i> Move to…</button>
+          <button type="button" class="btn btn-danger btn-sm" data-file-action="delete"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>
+        </div>` : ''}
+        <div class="file-stage" id="file-stage">
+          <i class="fa-solid fa-spinner fa-spin file-stage-wait" aria-hidden="true"></i>
+        </div>
+      </section>` : '';
+
+    root.innerHTML = `
+      <article class="panel files-panel">
+        ${head}
+        ${uploadingNote}
+        ${list.length ? `
+        <div class="files-layout">
+          <ul class="file-list" aria-label="Files">${rows}</ul>
+          ${viewer}
+        </div>` : empty}
+        ${canEdit ? '<div class="files-drop-hint" aria-hidden="true"><i class="fa-solid fa-arrow-up-from-bracket"></i> Drop to upload</div>' : ''}
+      </article>`;
+
+    this.bindFileEvents(root);
+
+    // Image thumbnails and the preview load from cached blob URLs.
+    list.filter(f => this.fileKind(f) === 'image').forEach(f => {
+      this.fileUrl(f).then(url => {
+        const img = root.querySelector(`img[data-thumb-id="${CSS.escape(f.id)}"]`);
+        if (img) { img.src = url; img.closest('.file-thumb')?.classList.add('has-img'); }
+      }).catch(() => { /* the icon stays */ });
+    });
+    if (selected) this.showFilePreview(selected);
+    if (focusSelected) root.querySelector('.file-row[aria-current="true"]')?.focus();
+  },
+
+  bindFileEvents(root) {
+    const input = root.querySelector('#files-input');
+    root.querySelectorAll('[data-files-choose]').forEach(b => b.addEventListener('click', () => input?.click()));
+    input?.addEventListener('change', () => {
+      this.uploadFiles([...input.files]);
+      input.value = '';
+    });
+
+    const rows = [...root.querySelectorAll('.file-row')];
+    rows.forEach((row, i) => {
+      row.addEventListener('click', () => this.selectFile(row.dataset.fileId));
+      // Up/down move through the list, as in a Finder list.
+      row.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        e.preventDefault();
+        const next = rows[i + (e.key === 'ArrowDown' ? 1 : -1)];
+        if (next) this.selectFile(next.dataset.fileId, true);
+      });
+    });
+
+    root.querySelectorAll('[data-file-action]').forEach(b => b.addEventListener('click', () => {
+      const file = this.files.list.find(f => f.id === this.files.selectedId);
+      if (!file) return;
+      const action = b.dataset.fileAction;
+      if (action === 'rename') this.openRenameFileModal(file);
+      else if (action === 'copy' || action === 'move') this.openTransferFileModal(file, action);
+      else if (action === 'delete') this.deleteFile(file);
+    }));
+
+    // Drag and drop onto the panel. Bound once per panel: the root survives re-renders.
+    if (!this.files.canEdit || root.dataset.dnd) return;
+    root.dataset.dnd = '1';
+    let depth = 0;
+    const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
+    root.addEventListener('dragenter', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth++;
+      root.classList.add('is-dragging');
+    });
+    root.addEventListener('dragover', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    });
+    root.addEventListener('dragleave', (e) => {
+      if (!hasFiles(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) root.classList.remove('is-dragging');
+    });
+    root.addEventListener('drop', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      root.classList.remove('is-dragging');
+      this.uploadFiles([...e.dataTransfer.files]);
+    });
+  },
+
+  selectFile(fileId, focus = false) {
+    if (!this.files || this.files.selectedId === fileId) return;
+    this.files.selectedId = fileId;
+    this.renderFiles(focus);
+  },
+
+  async showFilePreview(file) {
+    const stage = document.getElementById('file-stage');
+    if (!stage) return;
+    try {
+      const url = await this.fileUrl(file);
+      if (this.files.selectedId !== file.id) return; // selection moved on
+      const live = document.getElementById('file-stage');
+      if (!live) return;
+      if (this.fileKind(file) === 'image') {
+        live.innerHTML = '<img class="file-stage-img" alt="">';
+        const img = live.querySelector('img');
+        img.alt = file.name;
+        img.src = url;
+      } else {
+        live.innerHTML = '<iframe class="file-stage-pdf"></iframe>';
+        const frame = live.querySelector('iframe');
+        frame.title = `PDF preview: ${file.name}`;
+        frame.src = url;
+      }
+      ['file-open', 'file-download'].forEach(id => {
+        const a = document.getElementById(id);
+        if (a) { a.href = url; a.removeAttribute('aria-disabled'); }
+      });
+    } catch (err) {
+      const live = document.getElementById('file-stage');
+      if (live) {
+        live.innerHTML = '<p class="empty-note"></p>';
+        live.firstElementChild.textContent = `Couldn’t load this file: ${err.message}`;
+      }
+    }
+  },
+
+  // Upload in sequence. Silent on success (the list shows the new files);
+  // each refusal gets its own toast.
+  async uploadFiles(files) {
+    if (!this.files?.canEdit || !files.length) return;
+    const scenarioId = this.files.scenarioId;
+    const valid = [];
+    files.forEach(f => {
+      if (!this.FILE_TYPES.includes(f.type) && !this.FILE_EXTENSIONS.test(f.name)) {
+        app.showToast(`${f.name} isn’t a PDF or image, so it wasn’t uploaded.`, 'error', 5000);
+      } else if (f.size > this.FILE_MAX_BYTES) {
+        app.showToast(`${f.name} is larger than 25 MB, so it wasn’t uploaded.`, 'error', 5000);
+      } else {
+        valid.push(f);
+      }
+    });
+    if (!valid.length) return;
+
+    this.files.uploading += valid.length;
+    this.renderFiles();
+    let last = null;
+    for (const f of valid) {
+      try {
+        const saved = await api.uploadFile(scenarioId, f);
+        if (this.files.scenarioId === scenarioId) this.files.list.push(saved);
+        last = saved;
+      } catch (err) {
+        app.showToast(`Couldn’t upload ${f.name}: ${err.message}`, 'error', 5000);
+      }
+      if (this.files.scenarioId !== scenarioId) continue; // user moved on; uploads still finish
+      this.files.uploading--;
+      this.renderFiles();
+    }
+    if (last && this.files.scenarioId === scenarioId) {
+      this.files.selectedId = last.id;
+      this.renderFiles();
+    }
+  },
+
+  openRenameFileModal(file) {
+    const card = document.getElementById('modal-card');
+    if (!card) return;
+    const ext = file.name.includes('.') ? file.name.slice(file.name.lastIndexOf('.')) : '';
+    card.innerHTML = `
+      ${this.modalHeader('Rename file')}
+      <form id="file-rename-form">
+        <div class="form-group">
+          <label for="file-rename-input">Name</label>
+          <input type="text" id="file-rename-input" required maxlength="120" value="${esc(file.name)}">
+          ${ext ? `<p class="form-help">The ${esc(ext)} extension is kept so the file opens correctly.</p>` : ''}
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save name</button>
+        </div>
+      </form>`;
+
+    document.getElementById('file-rename-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = document.getElementById('file-rename-input').value;
+      try {
+        const updated = await api.renameFile(this.files.scenarioId, file.id, name);
+        const entry = this.files.list.find(f => f.id === file.id);
+        if (entry) entry.name = updated.name;
+        this.closeModal();
+        this.renderFiles();
+      } catch (err) {
+        app.showToast('Couldn’t rename the file: ' + err.message, 'error');
+      }
+    });
+
+    this.showModal('file-rename-input');
+    // Select the name without its extension, ready to type over.
+    setTimeout(() => {
+      const input = document.getElementById('file-rename-input');
+      input?.setSelectionRange(0, ext ? file.name.length - ext.length : file.name.length);
+    }, 10);
+  },
+
+  openTransferFileModal(file, mode) {
+    const card = document.getElementById('modal-card');
+    if (!card) return;
+    const here = this.files.scenarioId;
+    const verb = mode === 'copy' ? 'Copy' : 'Move';
+    const targets = this.allScenarios
+      .filter(s => this.canEditScenario(s.id) && (mode === 'copy' || s.id !== here))
+      .sort((a, b) => (b.id === here) - (a.id === here) || String(a.title).localeCompare(String(b.title)));
+    const firstOther = targets.find(s => s.id !== here) || targets[0];
+
+    const options = targets.map(s => `
+      <label class="programme-scenario-option">
+        <input type="radio" name="file-target" value="${esc(s.id)}" ${s === firstOther ? 'checked' : ''}>
+        <span class="scenario-code">${esc(s.code)}</span>
+        <span>${esc(s.title)}${s.id === here ? ' <span class="muted">(this scenario)</span>' : ''}</span>
+      </label>`).join('');
+
+    card.innerHTML = `
+      ${this.modalHeader(`${verb} file`)}
+      <p class="modal-intro"></p>
+      ${targets.length ? `
+      <form id="file-transfer-form">
+        <fieldset class="form-group" style="border: 0;">
+          <legend class="field-label">Destination scenario</legend>
+          <div class="programme-scenarios-select">${options}</div>
+        </fieldset>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">${verb} file</button>
+        </div>
+      </form>` : `
+      <p class="empty-note">There are no other scenarios you can edit.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Close</button>
+      </div>`}`;
+    card.querySelector('.modal-intro').textContent =
+      `Choose where to ${mode} “${file.name}”.${mode === 'move' ? ' It will be removed from this scenario.' : ''}`;
+
+    document.getElementById('file-transfer-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const targetId = card.querySelector('input[name="file-target"]:checked')?.value;
+      if (!targetId) return;
+      try {
+        const result = await api.transferFile(here, file.id, targetId, mode);
+        if (mode === 'move') this.removeFileFromList(file.id);
+        else if (targetId === here) {
+          this.files.list.push(result.file);
+          this.files.selectedId = result.file.id;
+        }
+        this.closeModal();
+        this.renderFiles();
+        // The destination isn't on screen, so confirm where the file went.
+        if (targetId !== here) {
+          const dest = this.allScenarios.find(s => s.id === targetId);
+          app.showToast(`${mode === 'copy' ? 'Copied' : 'Moved'} to “${dest ? dest.title : 'the scenario'}”.`, 'success');
+        }
+      } catch (err) {
+        app.showToast(`Couldn’t ${mode} the file: ${err.message}`, 'error');
+      }
+    });
+
+    this.showModal();
+  },
+
+  async deleteFile(file) {
+    const ok = await app.confirm({
+      title: 'Delete this file?',
+      message: `“${file.name}” will be permanently deleted. This can’t be undone.`,
+      confirmText: 'Delete file',
+      danger: true
+    });
+    if (!ok) return;
+    try {
+      await api.deleteFile(this.files.scenarioId, file.id);
+      this.removeFileFromList(file.id);
+      this.renderFiles();
+    } catch (err) {
+      app.showToast('Couldn’t delete the file: ' + err.message, 'error');
+    }
+  },
+
+  // Drop a file from the list and select its neighbour.
+  removeFileFromList(fileId) {
+    const list = this.files.list;
+    const i = list.findIndex(f => f.id === fileId);
+    if (i === -1) return;
+    list.splice(i, 1);
+    const url = this.files.urls.get(fileId);
+    if (url) { URL.revokeObjectURL(url); this.files.urls.delete(fileId); }
+    if (this.files.selectedId === fileId) this.files.selectedId = (list[i] || list[i - 1])?.id || null;
+  },
+
   // --- 12. SCENARIO PDF EXPORT ---
 
   async exportScenarioToPDF(scenarioId) {
@@ -3022,7 +4390,8 @@ const components = {
     // Configure pdf options
     const opt = {
       margin:       [12, 15, 12, 15],
-      filename:     `SimHub_Scenario_${scenarioId}.pdf`,
+      // Hidden tab panels don't render, so this exports whichever view is open.
+      filename:     `SimHub_Scenario_${scenarioId}${this.detailView === 'brief' ? '_brief' : ''}.pdf`,
       image:        { type: 'jpeg', quality: 0.98 },
       html2canvas:  { scale: 2, logging: false, useCORS: true, letterRendering: true },
       jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }

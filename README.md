@@ -61,6 +61,23 @@ multi-phase clinical progression with target vitals.
 scenarios, or browse the full library. Search across programmes and scenarios
 instantly, and track review-due dates so nothing quietly goes out of date.
 
+**Brief** — Every scenario opens on a one-page faculty brief: the patient
+(demographics, allergies, presenting complaint), the scenario summary and
+timings, starting observations and the SBAR handover. Switch to the full,
+colour-coded document for everything else.
+
+**Organise** — The Organiser shows every programme (course) side by side, with the
+scenarios in each and a column for scenarios not yet in any. Admins drag
+scenarios to move them, hold Option/Alt to copy, drop them on "Not in a
+programme" to remove them, or reorder them within a programme. Every change can
+be undone. A matrix view lays scenarios against programmes with one checkbox
+per cell, so overlaps are obvious at a glance. Copying can share one scenario
+between programmes or make an independent duplicate (attached files included).
+
+**Files** — Attach PDFs and images (handouts, ECGs, X-rays, photos of the set-up)
+to each scenario and view them in place. Editors can upload by drag and drop,
+rename, copy or move files to another scenario, and delete them.
+
 **Debrief** — Each scenario carries a debrief plan based on the
 [PEARLS](https://debrief2learn.org/pearls-debriefing-tool/) framework:
 reactions, description, analysis points with matched strategies, and take-home
@@ -176,7 +193,7 @@ can never quietly linger.
 | :--- | :--- |
 | **Admin** | Everything: scenarios, programmes, users, backups, recycle bin. |
 | **Editor** | Create and edit scenarios, but **only within programmes an Admin has allocated to them**. Read-only everywhere else. Ideal for course leads who own their own content. |
-| **Read-Only** | Browse programmes and scenarios, view scenario detail sheets and export them to PDF. Cannot change anything. |
+| **Read-Only** | Browse programmes and scenarios, view scenario detail sheets and attached files, and export scenarios to PDF. Cannot change anything. |
 
 ## Configuration
 
@@ -219,6 +236,7 @@ simhub/
 │   ├── scenarios/             # One file per scenario
 │   ├── programmes/            # Programme tracks
 │   ├── recycle_bin/           # Soft-deleted scenarios
+│   ├── files/                 # Attached PDFs and images, one folder per scenario
 │   ├── users.json             # Faculty accounts (hashed credentials)
 │   └── sessions.json          # Persisted sign-in sessions
 ├── public/                    # Frontend static files
@@ -237,12 +255,14 @@ simhub/
 ```
 
 Everything is plain JSON in `data/` — one file per scenario, one per programme.
-You can read them, diff them, and back them up like any other files.
+You can read them, diff them, and back them up like any other files. Attached
+files sit beside them in `data/files/<scenario id>/`: a `manifest.json` with
+names and details, plus the files themselves.
 
 ### Tests
 
 ```bash
-npm run test          # API integration suite (auth, roles, CRUD, backups)
+npm run test          # API integration suite (auth, roles, CRUD, organiser, files, backups)
 npm run test:ui       # Puppeteer end-to-end: full scenario wizard save flow
 npm run screenshots   # regenerate the README screenshots
 ```
@@ -259,13 +279,14 @@ last-admin lockout guards.
 
 ## Backing up
 
-All scenarios, programmes, users and sessions are stored in the `simhub-data`
+All scenarios, programmes, attached files, users and sessions are stored in the `simhub-data`
 named volume — **the container itself is disposable**. You can delete and
 recreate it, or update the image, without losing anything.
 
 - **From the app**: Admins get one-click **Export** (downloads the whole
   scenario library as a single JSON file) and **Import** from the dashboard
-  sidebar.
+  sidebar. The export holds scenario text only, not attached files; back up
+  the volume (below) to keep those.
 - **At the infrastructure level**:
 
   ```bash
@@ -273,8 +294,8 @@ recreate it, or update the image, without losing anything.
     tar czf /backup/simhub-data-backup.tar.gz -C /data .
   ```
 
-Deleted scenarios go to a recycle bin, where an Admin can restore them or erase
-them permanently. Any scenario can also be exported as a print-styled PDF.
+Deleted scenarios go to a recycle bin, where an Admin can restore them (with
+their files) or erase them permanently (which also deletes their files). Any scenario can also be exported as a print-styled PDF.
 
 ## Contributing
 

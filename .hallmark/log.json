@@ -2,13 +2,25 @@
   {
     "date": "2026-10-08",
     "scope": "app",
-    "macrostructure": "Workbench (app) · Document (detail) · Wizard (editor)",
+    "macrostructure": "Workbench (app) \u00b7 Document (detail) \u00b7 Wizard (editor) \u00b7 Split Studio (sign-in)",
+    "theme": "custom",
+    "theme_axes": "light / grotesk-sans / chromatic-other (teal)",
+    "vibe": "Apple-calm clinical precision, teal signal on cool grey",
+    "enrichment": "sign-in only: Tier-B hand-built SVG rhythm strip (ECG)",
+    "nav": "N1b (frosted, pill tabs)",
+    "footer": "none (app)",
+    "brief": "SimHub \u00b7 whole-app polish pass: shadow depth, large titles, pill controls, greeting dashboard, split sign-in"
+  },
+  {
+    "date": "2026-10-08",
+    "scope": "app",
+    "macrostructure": "Workbench (app) \u00b7 Document (detail) \u00b7 Wizard (editor)",
     "theme": "custom",
     "theme_axes": "light / grotesk-sans / chromatic-other (teal)",
     "vibe": "calm clinical instrument, teal on cool paper",
     "enrichment": "none",
     "nav": "N1b",
     "footer": "none (app)",
-    "brief": "SimHub · clinical simulation scenario library and run HUD — redesign, dark mode removed"
+    "brief": "SimHub \u00b7 clinical simulation scenario library and run HUD \u2014 redesign, dark mode removed"
   }
 ]

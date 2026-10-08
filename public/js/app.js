@@ -14,7 +14,7 @@ const app = {
     // 3. "/" focuses the search on the programme dashboard or a programme's list
     document.addEventListener('keydown', (e) => {
       if (e.key !== '/' || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
-      const searchId = { dashboard: 'programme-search', programme: 'scenario-search' }[this.currentView];
+      const searchId = { dashboard: 'programme-search', programme: 'scenario-search', planner: 'planner-search' }[this.currentView];
       const search = searchId && document.getElementById(searchId);
       if (search) {
         e.preventDefault();
@@ -105,8 +105,8 @@ const app = {
 
     try {
       const user = await api.login(email, password);
+      // Silent success: the dashboard greets the user by name.
       this.onLoginSuccess(user);
-      this.showToast(`Welcome back, ${user.name}!`, 'success');
     } catch (err) {
       this.showToast(err.message, 'error');
     }
@@ -216,7 +216,8 @@ const app = {
       // existing scenario stays under Programmes, where it was opened.
       : viewId.startsWith('scenario-form')
         ? (document.getElementById('form-scenario-id')?.value ? 'nav-btn-home' : 'nav-btn-new-scenario')
-      : viewId === 'admin-users' ? 'nav-btn-admin-users' : null;
+      : viewId === 'admin-users' ? 'nav-btn-admin-users'
+      : viewId === 'planner' ? 'nav-btn-planner' : null;
     document.querySelectorAll('header nav button').forEach(btn => {
       const on = btn.id === activeNavId;
       btn.classList.toggle('active', on);
@@ -243,6 +244,8 @@ const app = {
       components.renderDashboard();
     } else if (viewId === 'programme') {
       components.renderProgrammeView();
+    } else if (viewId === 'planner') {
+      components.openPlanner();
     } else if (viewId === 'admin-users') {
       components.renderAdminUsersView();
     } else if (viewId === 'recycle-bin') {
@@ -255,9 +258,10 @@ const app = {
   // Stacked, animated toasts with an auto-dismiss progress bar. Each call
   // creates its own element so rapid successive messages never clobber
   // each other. Message is injected via textContent: it can contain
-  // user-controlled data (e.g. the account name in "Welcome back, ...")
+  // user-controlled data (e.g. an account name or email in a message)
   // and must never be parsed as markup.
-  showToast(message, type = 'success', duration = 3500) {
+  // `action` ({ label, onClick }) adds a button, e.g. Undo; using it closes the toast.
+  showToast(message, type = 'success', duration = 3500, action = null) {
     const container = document.getElementById('toast-container');
     if (!container) return;
 
@@ -270,16 +274,29 @@ const app = {
     const text = document.createElement('span');
     text.textContent = message;
     toast.append(icon, text);
+
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      toast.classList.add('toast-leaving');
+      toast.addEventListener('animationend', () => toast.remove(), { once: true });
+      setTimeout(() => toast.remove(), 300); // fallback (reduced motion)
+    };
+    if (action) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toast-action';
+      btn.textContent = action.label;
+      btn.addEventListener('click', () => { close(); action.onClick(); });
+      toast.appendChild(btn);
+    }
     container.appendChild(toast);
 
     // Keep the stack tidy if messages arrive in bursts.
     while (container.children.length > 4) container.firstElementChild.remove();
 
-    setTimeout(() => {
-      toast.classList.add('toast-leaving');
-      toast.addEventListener('animationend', () => toast.remove(), { once: true });
-      setTimeout(() => toast.remove(), 300); // fallback (reduced motion)
-    }, duration);
+    setTimeout(close, duration);
   },
 
   // --- CONFIRMATION DIALOG ---

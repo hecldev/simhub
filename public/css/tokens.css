@@ -1,27 +1,27 @@
 /* Hallmark · genre: modern-minimal · design-system: design.md · designed-as-app
- * SimHub tokens — the single source for colour, type, space, radius and motion.
- * Contrast (WCAG 2.1, verified): ink 15.6:1 · ink-2 8.0:1 · ink-3 5.2:1 on paper;
- * on-accent / accent 6.3:1; input border 3.1:1; all status inks ≥ 5.1:1 on tints.
+ * SimHub tokens — the single source for colour, type, space, radius, depth and motion.
+ * Theme: custom (vibe: "Apple-calm clinical precision, teal signal on cool grey").
+ * Contrast (WCAG 2.1, verified by script): see design.md § Colour.
  */
 :root {
-  /* Neutrals — cool, faintly teal-tinted (anchor hue ~200) */
-  --color-paper:        oklch(98.2% 0.004 200);  /* page */
-  --color-surface:      oklch(99.7% 0.002 200);  /* cards, header, inputs */
-  --color-paper-2:      oklch(96.2% 0.006 200);  /* subtle fill: table heads, hover */
-  --color-paper-3:      oklch(93.5% 0.008 200);  /* pressed / stronger fill */
-  --color-rule:         oklch(90.5% 0.007 210);  /* hairlines between regions */
-  --color-rule-strong:  oklch(66% 0.012 220);    /* input + control boundaries (3:1) */
-  --color-ink:          oklch(24% 0.014 220);    /* primary text */
-  --color-ink-2:        oklch(42% 0.014 220);    /* secondary text */
-  --color-ink-3:        oklch(52% 0.012 220);    /* muted text, placeholders */
+  /* Neutrals — calm cool greys with a trace of chroma (anchor hue ~250) */
+  --color-paper:        oklch(97.4% 0.003 250);  /* page canvas */
+  --color-surface:      oklch(99.9% 0.001 250);  /* cards, sheets, inputs */
+  --color-paper-2:      oklch(96.1% 0.004 250);  /* fills inside cards, hover */
+  --color-paper-3:      oklch(93.4% 0.005 250);  /* pressed, segmented-control track */
+  --color-rule:         oklch(91.6% 0.004 250);  /* separators */
+  --color-rule-strong:  oklch(66% 0.008 255);    /* input + control boundaries (3:1) */
+  --color-ink:          oklch(21.5% 0.006 265);  /* primary text */
+  --color-ink-2:        oklch(44% 0.009 265);    /* secondary text */
+  --color-ink-3:        oklch(51% 0.009 265);    /* muted text, placeholders */
 
-  /* Accent — deep teal. Primary action, focus, active state only. */
-  --color-accent:       oklch(47% 0.085 195);
-  --color-accent-hover: oklch(41% 0.08 195);
-  --color-accent-tint:  oklch(95.5% 0.022 195);
-  --color-accent-line:  oklch(84% 0.05 195);
-  --color-on-accent:    oklch(99% 0.004 195);
-  --color-focus:        oklch(47% 0.085 195);
+  /* Accent — refined SimHub teal. Primary action, focus, "you are here" only. */
+  --color-accent:       oklch(49% 0.095 196);
+  --color-accent-hover: oklch(43% 0.09 196);
+  --color-accent-tint:  oklch(95.6% 0.024 196);
+  --color-accent-line:  oklch(84% 0.055 196);
+  --color-on-accent:    oklch(99.5% 0.003 196);
+  --color-focus:        oklch(55% 0.11 196);
 
   /* Status — semantic only, never decorative */
   --color-success:      oklch(48% 0.11 155);
@@ -41,24 +41,49 @@
   --vital-temp: oklch(74% 0.15 0);
   --vital-gcs:  oklch(74% 0.14 300);
 
-  /* Overlays */
-  --color-scrim:        oklch(24% 0.014 220 / 0.45);
-  --shadow-hairline:    0 1px 2px oklch(24% 0.014 220 / 0.08);
-  --shadow-pop:         0 1px 2px oklch(24% 0.014 220 / 0.06), 0 8px 24px oklch(24% 0.014 220 / 0.10);
-  --shadow-modal:       0 2px 4px oklch(24% 0.014 220 / 0.06), 0 20px 48px oklch(24% 0.014 220 / 0.18);
+  /* Section key — scenario document wayfinding, one system-style hue per
+     editor step. The base colour fills small markers (dots, the SBAR letter
+     ring); the tint fills header bands. Never text and never behind text
+     (several fail contrast); always shown beside the section or group name. */
+  --sec-general:          oklch(55% 0.17 278);   /* indigo */
+  --sec-general-tint:     oklch(96.4% 0.018 278);
+  --sec-outcomes:         oklch(60% 0.15 250);   /* blue */
+  --sec-outcomes-tint:    oklch(96.4% 0.02 250);
+  --sec-patient:          oklch(62% 0.19 5);     /* pink */
+  --sec-patient-tint:     oklch(96.6% 0.02 5);
+  --sec-setup:            oklch(72% 0.16 62);    /* orange */
+  --sec-setup-tint:       oklch(96.8% 0.028 70);
+  --sec-progression:      oklch(65% 0.17 148);   /* green */
+  --sec-progression-tint: oklch(96.6% 0.025 148);
+  --sec-debrief:          oklch(57% 0.18 305);   /* purple */
+  --sec-debrief-tint:     oklch(96.6% 0.02 305);
+  --sec-governance:       oklch(62% 0.015 260);  /* grey */
+  --sec-governance-tint:  oklch(96.2% 0.005 260);
 
-  /* Type — Geist for UI, Geist Mono for codes, timers and vitals */
+  /* Depth — one shadow per elevation, ink-tinted. Cards rest; menus float;
+     sheets lift. Never stacked, never coloured. */
+  --color-scrim:        oklch(21.5% 0.01 265 / 0.32);
+  --shadow-card:        0 2px 10px -2px oklch(21.5% 0.012 265 / 0.09);
+  --shadow-card-hover:  0 14px 34px -10px oklch(21.5% 0.012 265 / 0.20);
+  --shadow-hairline:    0 1px 2px oklch(21.5% 0.012 265 / 0.08);
+  --shadow-pop:         0 18px 48px -12px oklch(21.5% 0.012 265 / 0.26);
+  --shadow-modal:       0 40px 100px -24px oklch(21.5% 0.012 265 / 0.42);
+  --blur-chrome:        saturate(180%) blur(20px);
+
+  /* Type — Geist throughout, Geist Mono for codes, timers and vitals */
   --font-body: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 
   --text-2xs: 0.6875rem;  /* 11 */
   --text-xs:  0.75rem;    /* 12 */
-  --text-sm:  0.8125rem;  /* 13 */
-  --text-base: 0.9375rem; /* 15 */
-  --text-md:  1.0625rem;  /* 17 */
-  --text-lg:  1.25rem;    /* 20 */
-  --text-xl:  1.5rem;     /* 24 */
-  --text-2xl: 1.875rem;   /* 30 */
+  --text-sm:  0.875rem;   /* 14 */
+  --text-base: 1rem;      /* 16 */
+  --text-md:  1.125rem;   /* 18 */
+  --text-lg:  1.375rem;   /* 22 */
+  --text-xl:  1.75rem;    /* 28 */
+  --text-2xl: 2.25rem;    /* 36 */
+  --text-3xl: clamp(2.25rem, 1.6vw + 1.6rem, 2.75rem);   /* 36–44: large titles */
+  --text-display: clamp(2.5rem, 2.6vw + 1.5rem, 3.75rem); /* 40–60: sign-in only */
 
   /* Space — 4pt scale */
   --space-3xs: 0.25rem;  /* 4  */
@@ -68,20 +93,31 @@
   --space-md:  1.5rem;   /* 24 */
   --space-lg:  2rem;     /* 32 */
   --space-xl:  3rem;     /* 48 */
+  --space-2xl: 4rem;     /* 64 */
+  --space-3xl: 6rem;     /* 96 */
 
-  /* Radius — tight and technical */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
-  --radius-pill: 999px;
+  /* Radius — soft, continuous */
+  --radius-sm: 6px;      /* badges, codes */
+  --radius-md: 10px;     /* inputs, inset blocks, small controls */
+  --radius-lg: 18px;     /* cards, panels */
+  --radius-xl: 24px;     /* sheets, sign-in card */
+  --radius-pill: 999px;  /* buttons, segmented controls, search */
 
   /* Motion */
   --ease-out:    cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in:     cubic-bezier(0.7, 0, 0.84, 0);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-fast:  120ms;
-  --dur-base:  180ms;
-  --dur-slow:  240ms;
+  --dur-base:  200ms;
+  --dur-slow:  300ms;
+  --dur-long:  440ms;
 
-  --header-h: 60px;
+  /* Layers */
+  --z-raised:   10;
+  --z-sticky:   200;
+  --z-dropdown: 300;
+  --z-modal:    400;
+  --z-toast:    500;
+
+  --header-h: 64px;
 }
