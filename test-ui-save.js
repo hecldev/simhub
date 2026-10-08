@@ -1,5 +1,5 @@
 const puppeteer = require('puppeteer-core');
-const { getChromePath, ensureRotatedLogin } = require('./dev-helpers');
+const { getChromePath, ensureRotatedLogin, skipTour } = require('./dev-helpers');
 
 const PORT = process.env.PORT || 3000;
 const URL = `http://localhost:${PORT}`;
@@ -14,7 +14,8 @@ async function run() {
   // Fresh installs seed the admin account with a provisional password that
   // forces a rotation modal on first login; complete the rotation over the
   // API first so the UI flow below goes straight to the dashboard.
-  await ensureRotatedLogin(URL, 'admin@simhub.local', 'admin123');
+  const adminLogin = await ensureRotatedLogin(URL, 'admin@simhub.local', 'admin123');
+  await skipTour(URL, adminLogin.body.token);
 
   const browser = await puppeteer.launch({
     executablePath: chromePath,

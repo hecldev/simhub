@@ -80,6 +80,12 @@ be undone. A matrix view lays scenarios against programmes with one checkbox
 per cell, so overlaps are obvious at a glance. Copying can share one scenario
 between programmes or make an independent duplicate (attached files included).
 
+**Get started** — New faculty are offered a one-minute welcome tour the first
+time they sign in. It spotlights where things live (programmes, search,
+categories, a scenario's brief and full document, the organiser), with extra
+stops for what Editors and Admins can do. Anyone can replay it from the menu
+under their name.
+
 **Draft with AI** — Admins can issue API keys so scripts and AI assistants can
 work with the library. The bundled MCP server ([`mcp/`](mcp/README.md)) lets
 Claude Desktop, Claude Code or any MCP-capable assistant draft a scenario from a

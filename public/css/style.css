@@ -2915,6 +2915,153 @@ input[type="radio"] {
 }
 
 /* ==========================================================================
+   Welcome tour — a scrim with a spotlight cut-out, and a coach card
+   ========================================================================== */
+.tour-layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-tour);
+  animation: fade-in var(--dur-slow) var(--ease-out);
+}
+.tour-layer.tour-leaving { animation: tour-out var(--dur-base) var(--ease-in) forwards; }
+@keyframes tour-out {
+  to { opacity: 0; }
+}
+
+/* The cut-out: a huge spread shadow is the scrim, the box itself stays clear.
+   It glides between stops (position and size), the tour's one layout animation. */
+.tour-spotlight {
+  position: fixed;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 0 0 200vmax var(--color-scrim);
+  outline: 2px solid var(--color-accent);
+  pointer-events: none;
+  transition: left var(--dur-slow) var(--ease-out), top var(--dur-slow) var(--ease-out),
+              width var(--dur-slow) var(--ease-out), height var(--dur-slow) var(--ease-out);
+}
+.tour-spotlight.is-empty { outline-color: transparent; }
+
+.tour-card {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: min(380px, calc(100vw - 2 * var(--space-sm)));
+  padding: var(--space-sm) var(--space-md) var(--space-md);
+  background: var(--color-surface);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-modal);
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.tour-card:focus { outline: none; }
+.tour-card.is-waiting { opacity: 0; }
+.tour-card.tour-card-in { animation: tour-card-in var(--dur-slow) var(--ease-out); }
+@keyframes tour-card-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to   { opacity: 1; transform: none; }
+}
+
+.tour-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-right: calc(-1 * var(--space-2xs));
+  margin-bottom: var(--space-3xs);
+}
+.tour-count {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.tour-title {
+  font-size: var(--text-lg);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.tour-context {
+  margin-top: var(--space-3xs);
+  font-size: var(--text-sm);
+  color: var(--color-ink-3);
+}
+.tour-context .scenario-code { margin-right: 2px; }
+.tour-body {
+  margin-top: var(--space-2xs);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  color: var(--color-ink-2);
+}
+.tour-body p + p { margin-top: var(--space-2xs); }
+.tour-body strong { font-weight: 600; color: var(--color-ink); }
+.tour-body kbd {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--color-ink);
+  background: var(--color-paper-2);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+.tour-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+}
+.tour-actions { display: flex; gap: var(--space-2xs); margin-left: auto; }
+.tour-meta { font-size: var(--text-xs); color: var(--color-ink-3); }
+.tour-meta i { margin-right: 4px; }
+
+/* Progress: a dot per stop; the current one stretches into a teal pill. */
+.tour-progress { display: flex; align-items: center; gap: 5px; }
+.tour-progress span {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-rule);
+}
+.tour-progress span.is-done { background: var(--color-accent-line); }
+.tour-progress span.is-current { width: 18px; background: var(--color-accent); }
+
+/* The welcome card: centred, roomier, with the brand mark and the user's role. */
+.tour-card.is-intro {
+  width: min(460px, calc(100vw - 2 * var(--space-sm)));
+  padding: var(--space-lg);
+}
+.tour-mark { width: 48px; height: 48px; border-radius: 14px; font-size: 1.2rem; }
+.tour-card.is-intro .tour-title {
+  margin-top: var(--space-md);
+  font-size: var(--text-xl);
+  letter-spacing: -0.025em;
+}
+.tour-card.is-intro .tour-body { font-size: var(--text-base); }
+.tour-card.is-intro .tour-foot { margin-top: var(--space-lg); flex-wrap: wrap; }
+.tour-body .tour-role {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  margin-top: var(--space-md);
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--color-paper-2);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+}
+.tour-role .badge { flex-shrink: 0; }
+
+@media (max-width: 720px) {
+  .tour-card { width: calc(100vw - 2 * var(--space-xs)); padding: var(--space-xs) var(--space-sm) var(--space-sm); border-radius: var(--radius-lg); }
+  .tour-card.is-intro { padding: var(--space-md); }
+  .tour-card.is-intro .tour-actions { width: 100%; }
+  .tour-card.is-intro .tour-actions .btn { flex: 1; }
+}
+@media (max-width: 420px) {
+  .tour-progress { display: none; }
+}
+
+/* ==========================================================================
    Sign-in — split stage: statement + rhythm strip left, the form right
    ========================================================================== */
 .login-overlay {

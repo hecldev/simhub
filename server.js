@@ -668,7 +668,8 @@ app.post('/api/login', async (req, res) => {
         role: user.role,
         name: user.name,
         programmeIds: editorProgrammeIds(user),
-        mustChangePassword: !!user.mustChangePassword
+        mustChangePassword: !!user.mustChangePassword,
+        tourCompletedAt: user.tourCompletedAt || null
       }
     });
   } catch (err) {
@@ -684,7 +685,24 @@ app.post('/api/logout', authenticate, (req, res) => {
 });
 
 app.get('/api/me', authenticate, (req, res) => {
-  res.json({ user: req.user });
+  // The session holds a snapshot; whether the welcome tour has been seen is
+  // read live so finishing it on one device stops it showing on another.
+  const live = getLiveUser(req);
+  res.json({ user: { ...req.user, tourCompletedAt: live?.tourCompletedAt || null } });
+});
+
+// Record that the signed-in user has finished or dismissed the welcome tour
+// (seen: true), or clear it so the tour is offered again (seen: false).
+app.put('/api/me/tour', authenticate, (req, res) => {
+  if (typeof req.body?.seen !== 'boolean') {
+    return res.status(400).json({ error: 'Send { "seen": true } or { "seen": false }.' });
+  }
+  const user = getLiveUser(req);
+  if (!user) return res.status(404).json({ error: 'Account not found.' });
+  if (req.body.seen) user.tourCompletedAt = user.tourCompletedAt || new Date().toISOString();
+  else delete user.tourCompletedAt;
+  saveUsers();
+  res.json({ tourCompletedAt: user.tourCompletedAt || null });
 });
 
 // Minimum length for a self-chosen password. Admin-set passwords are not

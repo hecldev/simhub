@@ -3483,8 +3483,7 @@ const components = {
           api.user.mustChangePassword = false;
           localStorage.setItem('simhub_user', JSON.stringify(api.user));
         }
-        this.init();
-        app.navigate('dashboard');
+        app.boot();
       }
     } catch (err) {
       app.showToast(err.message, 'error');
