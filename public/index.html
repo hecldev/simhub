@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light">
   <title>SimHub — Clinical Simulation Scenarios</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="theme-color" content="#f5f6f8">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=swap">
@@ -159,6 +163,7 @@
                   <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
                   <label for="programme-search" class="sr-only">Search programmes and scenarios</label>
                   <input type="search" id="programme-search" placeholder="Search programmes or scenarios" oninput="components.renderProgrammeCards()">
+                  <button type="button" class="search-clear" aria-label="Clear search" hidden onclick="components.clearSearch('programme-search')"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                   <kbd class="search-kbd" aria-hidden="true">/</kbd>
                 </div>
                 <div class="results-count" id="programme-results-count" aria-live="polite"></div>
@@ -205,6 +210,7 @@
               <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
               <label for="scenario-search" class="sr-only">Search scenarios</label>
               <input type="search" id="scenario-search" placeholder="Search title, code or keyword" oninput="components.filterScenarios()">
+                  <button type="button" class="search-clear" aria-label="Clear search" hidden onclick="components.clearSearch('scenario-search')"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
               <kbd class="search-kbd" aria-hidden="true">/</kbd>
             </div>
             <div class="results-count" id="scenario-results-count" aria-live="polite"></div>
@@ -243,6 +249,7 @@
             <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
             <label for="planner-search" class="sr-only">Filter scenarios</label>
             <input type="search" id="planner-search" placeholder="Filter by title, code or keyword" oninput="components.renderPlanner()">
+                  <button type="button" class="search-clear" aria-label="Clear search" hidden onclick="components.clearSearch('planner-search')"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
             <kbd class="search-kbd" aria-hidden="true">/</kbd>
           </div>
         </div>
@@ -398,9 +405,10 @@
             <button class="btn btn-secondary" id="btn-edit-scenario" style="display: none;">
               <i class="fa-solid fa-pen" aria-hidden="true"></i> Edit
             </button>
-            <button class="btn btn-secondary" id="btn-export-pdf">
-              <i class="fa-solid fa-file-pdf" aria-hidden="true"></i> Export PDF
+            <button class="btn btn-secondary" id="btn-export-pdf" aria-describedby="pdf-export-hint">
+              <i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i> <span class="btn-pdf-label">Download PDF</span>
             </button>
+            <span class="sr-only" id="pdf-export-hint">Downloads the open view, Brief or Full document, as a PDF file.</span>
           </div>
         </div>
 
@@ -409,51 +417,81 @@
         </div>
       </section>
 
+      <!-- VIEW: NOT FOUND (a stale or inaccessible address) -->
+      <section id="view-not-found" class="view-section">
+        <div class="empty-state not-found">
+          <div class="empty-icon" aria-hidden="true"><i class="fa-solid fa-compass"></i></div>
+          <h1 class="not-found-title">Page not found</h1>
+          <p id="not-found-message">There’s no page at that address.</p>
+          <div class="not-found-actions">
+            <button class="btn btn-primary" onclick="app.navigate('dashboard')"><i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> Go to programmes</button>
+            <button class="btn btn-secondary" onclick="components.openProgramme(null)"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Browse all scenarios</button>
+          </div>
+        </div>
+      </section>
+
       <!-- VIEW: SCENARIO EDITOR -->
       <section id="view-scenario-form" class="view-section">
-        <div class="page-header">
+        <div class="page-header editor-page-header">
           <div>
             <h1 id="editor-title" class="page-title">New scenario</h1>
-            <p class="page-desc">Governance, patient record and progression, mapped to the master template.</p>
+            <p class="page-desc" id="editor-desc">Save a draft at any time. Mark it ready for use from the final review.</p>
           </div>
           <div class="page-actions">
-            <button class="btn btn-secondary" onclick="components.cancelForm()">Cancel</button>
-            <button class="btn btn-primary" id="btn-save-scenario" onclick="components.saveScenario()">
-              <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save scenario
+            <button class="btn btn-secondary" id="btn-editor-cancel" onclick="components.cancelForm()">Cancel</button>
+            <button class="btn btn-primary" id="btn-save-scenario">
+              <i class="fa-solid fa-clipboard-check" aria-hidden="true"></i> <span class="btn-save-label">Review and mark ready</span>
             </button>
           </div>
         </div>
 
         <div class="panel editor-shell">
-          <div class="editor-tabs" id="editor-tabs-container" role="tablist" aria-label="Scenario sections">
-            <button class="editor-tab active" role="tab" onclick="components.switchEditorTab('tab-general')" title="General & governance"><span class="step-num">1</span> <span class="step-label">General & governance</span></button>
-            <button class="editor-tab" role="tab" onclick="components.switchEditorTab('tab-outcomes')" title="Learning outcomes"><span class="step-num">2</span> <span class="step-label">Learning outcomes</span></button>
-            <button class="editor-tab" role="tab" onclick="components.switchEditorTab('tab-patient')" title="Patient & SBAR"><span class="step-num">3</span> <span class="step-label">Patient & SBAR</span></button>
-            <button class="editor-tab" role="tab" onclick="components.switchEditorTab('tab-setup')" title="Faculty & setup"><span class="step-num">4</span> <span class="step-label">Faculty & setup</span></button>
-            <button class="editor-tab" role="tab" onclick="components.switchEditorTab('tab-progression')" title="Progression"><span class="step-num">5</span> <span class="step-label">Progression</span></button>
-            <button class="editor-tab" role="tab" onclick="components.switchEditorTab('tab-debrief')" title="Prebrief & debrief"><span class="step-num">6</span> <span class="step-label">Prebrief & debrief</span></button>
-            <button class="editor-tab" role="tab" onclick="components.switchEditorTab('tab-aspih')" title="ASPiH & references"><span class="step-num">7</span> <span class="step-label">ASPiH & references</span></button>
-          </div>
-
-          <form id="scenario-form" class="editor-body" onsubmit="event.preventDefault();">
-            <input type="hidden" id="form-scenario-id">
-            <div id="form-tabs-content">
-              <!-- Dynamically populated forms -->
+          <!-- Every step by name, with its status in words and icons. Below
+               960px the list folds behind a "Step 3 of 8 · …" button. -->
+          <nav class="editor-nav" id="editor-tabs-container" aria-label="Scenario sections">
+            <button type="button" class="editor-steps-toggle" id="editor-steps-toggle" aria-expanded="false" aria-controls="editor-steps-panel">
+              <span class="editor-steps-current" id="editor-steps-current">Step 1 of 8 · Overview &amp; timing</span>
+              <span class="editor-steps-hint">All sections <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></span>
+            </button>
+            <div class="editor-steps-panel" id="editor-steps-panel">
+              <p class="editor-nav-title">Sections</p>
+              <p class="wizard-progress" id="editor-progress"></p>
+              <ol class="editor-steps" id="editor-steps"></ol>
+              <p class="editor-nav-key">A section is <strong>complete</strong> when its key content is filled in. <strong>Required</strong> sections hold the details needed before a scenario can be marked ready.</p>
             </div>
-          </form>
+          </nav>
 
-          <div class="wizard-footer">
-            <button class="btn btn-secondary" id="btn-prev-tab" onclick="components.prevEditorTab()">
-              <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Previous
-            </button>
-            <button class="btn btn-primary" id="btn-next-tab" onclick="components.nextEditorTab()">
-              Next <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
-            </button>
+          <div class="editor-main">
+            <form id="scenario-form" class="editor-body" onsubmit="event.preventDefault();" novalidate>
+              <input type="hidden" id="form-scenario-id">
+              <div class="editor-errors" id="editor-errors" role="alert" tabindex="-1" hidden></div>
+              <div id="form-tabs-content">
+                <!-- Dynamically populated forms -->
+              </div>
+            </form>
+
+            <div class="wizard-footer">
+              <button type="button" class="btn btn-secondary wizard-nav-btn" id="btn-prev-tab">
+                <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Previous
+              </button>
+              <span class="save-state" id="editor-save-state"></span>
+              <button type="button" class="btn btn-secondary wizard-save-btn" id="btn-save-draft">
+                <i class="fa-regular fa-floppy-disk" aria-hidden="true"></i> <span>Save draft</span>
+              </button>
+              <button type="button" class="btn btn-primary wizard-nav-btn" id="btn-next-tab">
+                Next <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+              </button>
+            </div>
           </div>
+          <p class="sr-only" id="editor-live" role="status" aria-live="polite"></p>
         </div>
       </section>
 
     </main>
+
+    <button type="button" class="back-to-top" id="btn-back-to-top" hidden onclick="window.scrollTo({ top: 0, behavior: 'smooth' })">
+      <i class="fa-solid fa-arrow-up" aria-hidden="true"></i> Back to top
+    </button>
   </div>
 
   <!-- 3. MODAL -->
@@ -470,6 +508,8 @@
           integrity="sha512-GsLlZN/3F2ErC5ifS5QtgpiJtWd43JWSuIgh7mbzZ8zBps+dvLusV+eNQATqgA/HdeKFVgA5v3S/cIrLF7QnIg=="
           crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="js/api.js"></script>
+  <script src="js/rules.js"></script>
+  <script src="js/vitals.js"></script>
   <script src="js/components.js"></script>
   <script src="js/tour.js"></script>
   <script src="js/app.js"></script>

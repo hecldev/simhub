@@ -86,8 +86,9 @@ const components = {
   allProgrammes: [],
   currentFormTab: 'tab-general',
 
-  // Ordered steps of the scenario editor wizard.
-  EDITOR_TABS: ['tab-general', 'tab-outcomes', 'tab-patient', 'tab-setup', 'tab-progression', 'tab-debrief', 'tab-aspih'],
+  // Ordered steps of the scenario editor: the seven editing sections
+  // (simRules.SECTIONS), then Review.
+  EDITOR_TABS: [...simRules.SECTIONS.map(s => s.id), 'tab-review'],
 
   // Initialize and load data
   async init() {
@@ -119,40 +120,87 @@ const components = {
     `).join('');
   },
 
-  // Dashboard stat tiles: scenario/programme counts + review-due warning
+  REVIEW_SOON_DAYS: simRules.REVIEW_SOON_DAYS,
+
+  reviewStatus(nextReviewDue) {
+    return simRules.reviewStatus(nextReviewDue);
+  },
+
+  // Review chip for scenario cards: status colour with an icon and words.
+  // Missing and unreadable dates are said plainly, never shown as current.
+  reviewChip(nextReviewDue) {
+    const { state, days } = simRules.reviewStatus(nextReviewDue);
+    const title = state === 'missing' ? 'No review date set'
+      : `Next review due ${simRules.formatDate(nextReviewDue)}`;
+    const chip = {
+      overdue: ['badge-danger', 'fa-circle-exclamation', 'Review overdue'],
+      soon:    ['badge-warning', 'fa-clock', days === 0 ? 'Review due today' : `Review due in ${days} day${days === 1 ? '' : 's'}`],
+      current: ['badge-success', 'fa-circle-check', 'Review current'],
+      invalid: ['badge-warning', 'fa-triangle-exclamation', 'Review date not valid'],
+      missing: ['badge-neutral', 'fa-calendar-xmark', 'No review date']
+    }[state];
+    return `<span class="badge ${chip[0]}" title="${esc(title)}"><i class="fa-solid ${chip[1]}" aria-hidden="true"></i> ${chip[2]}</span>`;
+  },
+
+  // Draft / incomplete badge for lists (ready scenarios carry no badge).
+  stateBadge(s) {
+    if (s.state === 'draft' || s.status === 'draft') return '<span class="badge badge-warning"><i class="fa-regular fa-file-lines" aria-hidden="true"></i> Draft</span>';
+    if (s.state === 'incomplete') {
+      const n = Array.isArray(s.missing) ? s.missing.length : 0;
+      return `<span class="badge badge-warning" title="${esc(n ? `Missing: ${s.missing.join(', ')}` : 'Governance details missing')}"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Incomplete</span>`;
+    }
+    return '';
+  },
+
+  // Dashboard stat tiles. Counts are of unique scenarios: a scenario shared
+  // by two programmes counts (and its run time adds) once.
   renderDashboardStats() {
     const strip = document.getElementById('dashboard-stats');
     if (!strip) return;
 
-    // Parse DD/MM/YYYY review-due dates; count overdue or due within 90 days.
-    const now = new Date();
-    const soon = new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000);
-    const dueCount = this.allScenarios.filter(s => {
-      const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s.nextReviewDue || '');
-      if (!m) return false;
-      const due = new Date(`${m[3]}-${m[2]}-${m[1]}`);
-      return !isNaN(due) && due <= soon;
-    }).length;
+    const states = this.allScenarios.map(s => simRules.reviewStatus(s.nextReviewDue).state);
+    const count = (st) => states.filter(x => x === st).length;
+    const overdue = count('overdue');
+    const due = overdue + count('soon');
+    const undated = count('missing') + count('invalid');
+    const runMinutes = this.allScenarios.reduce((sum, s) => sum + (parseInt(s.duration) || 0), 0);
+    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-    const totalMinutes = this.allScenarios.reduce((sum, s) => sum + (parseInt(s.duration) || 0), 0);
+    let reviewTile;
+    if (due > 0) {
+      reviewTile = `
+      <div class="stat-tile stat-warn">
+        <span class="stat-label">Review due within ${this.REVIEW_SOON_DAYS} days${overdue ? ` · ${overdue} overdue` : ''}${undated ? ` · ${plural(undated, 'scenario')} without a valid date` : ''}</span>
+        <span class="stat-value">${due}</span>
+      </div>`;
+    } else if (undated > 0) {
+      reviewTile = `
+      <div class="stat-tile stat-attention">
+        <span class="stat-label">${undated === 1 ? 'Scenario has' : 'Scenarios have'} no valid review date</span>
+        <span class="stat-value">${undated}</span>
+      </div>`;
+    } else {
+      reviewTile = `
+      <div class="stat-tile stat-ok">
+        <span class="stat-label">${this.allScenarios.length ? `Nothing due in ${this.REVIEW_SOON_DAYS} days` : 'No scenarios to review yet'}</span>
+        <span class="stat-value"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> All current</span>
+      </div>`;
+    }
 
     strip.innerHTML = `
       <div class="stat-tile">
-        <span class="stat-label">Scenarios</span>
+        <span class="stat-label">Scenarios in the library</span>
         <span class="stat-value">${this.allScenarios.length}</span>
       </div>
       <div class="stat-tile">
         <span class="stat-label">Programmes</span>
         <span class="stat-value">${this.allProgrammes.length}</span>
       </div>
-      <div class="stat-tile">
-        <span class="stat-label">Total run time</span>
-        <span class="stat-value">${totalMinutes}<span class="stat-unit">min</span></span>
+      <div class="stat-tile" title="The scenario run times added up, each scenario counted once. Debrief and prebrief are not included.">
+        <span class="stat-label">Scenario run time, all scenarios</span>
+        <span class="stat-value">${runMinutes}<span class="stat-unit">min</span></span>
       </div>
-      <div class="stat-tile ${dueCount > 0 ? 'stat-warn' : ''}">
-        <span class="stat-label">Review due within 90 days</span>
-        <span class="stat-value">${dueCount}</span>
-      </div>
+      ${reviewTile}
     `;
   },
 
@@ -168,9 +216,9 @@ const components = {
     return scenarios.reduce((sum, s) => sum + (parseInt(s.duration) || 0), 0);
   },
 
+  // Same matching as the dashboard search: every word, any field, ignoring case.
   scenarioMatches(s, q) {
-    return [s.title, s.code, s.summary, s.targetLearners]
-      .some(v => String(v || '').toLowerCase().includes(q));
+    return simRules.matchesAll([s.title, s.code, s.summary, s.targetLearners], q);
   },
 
   renderDashboard() {
@@ -247,29 +295,34 @@ const components = {
     if (app.currentView === 'planner') this.renderPlanner();
   },
 
+  // "15 min run · 60 min session" for one scenario, or summed for a list
+  // (each scenario once).
+  timingText(scenarios) {
+    const list = Array.isArray(scenarios) ? scenarios : [scenarios];
+    const run = this.minutesOf(list);
+    const session = list.reduce((sum, s) => sum + (parseInt(s.sessionTime) || 0), 0);
+    return session ? `${run} min run · ${session} min session${list.length > 1 ? 's' : ''}` : `${run} min run`;
+  },
+
+  // Escaped text with the search terms wrapped in <mark>.
+  highlight(text, q) {
+    return simRules.highlightRuns(text, q).map(r => r.match ? `<mark>${esc(r.text)}</mark>` : esc(r.text)).join('');
+  },
+
   renderProgrammeCards() {
     const grid = document.getElementById('programmes-grid');
     if (!grid) return;
     this.renderCategoryTabs();
     const active = this.activeCategory;
     const categoryOf = (p) => this.programmeCategory(p)?.id || 'none';
+    const activeCat = (this.allCategories || []).find(c => c.id === active);
+    const scopeName = active === 'all' ? null : active === 'none' ? 'Uncategorised' : (activeCat?.name || 'this category');
 
-    const q = (document.getElementById('programme-search')?.value || '').trim().toLowerCase();
-    const programmes = this.allProgrammes.filter(p => (active === 'all' || categoryOf(p) === active) && (!q
-      || String(p.name || '').toLowerCase().includes(q)
-      || String(p.description || '').toLowerCase().includes(q)
-      || this.programmeScenarios(p).some(s => this.scenarioMatches(s, q))))
-      .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const rawQ = (document.getElementById('programme-search')?.value || '').trim();
+    this.syncSearchClear('programme-search');
+    if (app.currentView === 'dashboard') app.syncUrl('dashboard');
 
-    const countEl = document.getElementById('programme-results-count');
-    if (countEl) {
-      const n = active === 'all' ? this.allProgrammes.length : this.allProgrammes.filter(p => categoryOf(p) === active).length;
-      countEl.textContent = q
-        ? `${programmes.length} of ${n} programme${n === 1 ? '' : 's'}`
-        : `${n} programme${n === 1 ? '' : 's'}`;
-    }
-
-    const cardFor = (p) => {
+    const cardFor = (p, q = '') => {
       const scenarios = this.programmeScenarios(p);
       const category = this.programmeCategory(p);
       const shown = scenarios.slice(0, 4);
@@ -287,28 +340,103 @@ const components = {
       return `
         <article class="panel programme-card ${category ? `has-category cat-${esc(category.color)}` : ''}">
           <div class="programme-card-head">
-            <h3><button class="card-link" onclick="components.openProgramme('${esc(p.id)}')">${esc(p.name)}</button></h3>
+            <h3><button class="card-link" onclick="components.openProgramme('${esc(p.id)}')">${q ? this.highlight(p.name, q) : esc(p.name)}</button></h3>
             <span class="badge badge-neutral">${scenarios.length} scenario${scenarios.length === 1 ? '' : 's'}</span>
           </div>
-          <p class="programme-card-desc">${esc(p.description) || 'No description provided.'}</p>
+          <p class="programme-card-desc">${p.description ? (q ? this.highlight(p.description, q) : esc(p.description)) : 'No description provided.'}</p>
 
           <ul class="programme-scenarios">
             ${shown.map(s => `
               <li class="programme-scenario-row">
                 <span class="row-title"><span class="scenario-code">${esc(s.code)}</span> <span>${esc(s.title)}</span></span>
-                <span class="text-xs muted nowrap">${esc(s.duration)} min</span>
+                <span class="text-xs muted nowrap" title="Scenario run time">${esc(s.duration)} min</span>
               </li>
             `).join('') || '<li class="empty-note programme-scenario-row">No scenarios assigned yet.</li>'}
             ${more > 0 ? `<li class="programme-more">+ ${more} more</li>` : ''}
           </ul>
 
           <div class="programme-card-foot">
-            <span class="text-xs text-2"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${this.minutesOf(scenarios)} min total</span>
+            <span class="text-xs text-2" title="Scenario run times, and whole sessions including debrief and prebrief, each scenario counted once"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${scenarios.length ? this.timingText(scenarios) : 'No scenarios yet'}</span>
             ${adminButtons}
           </div>
         </article>
       `;
     };
+
+    const countEl = document.getElementById('programme-results-count');
+
+    // --- Searching: one library-wide list of scenarios (each once, with the
+    // programmes it's in), then programmes whose own name or description
+    // match. The category tab only narrows the programmes, and says so.
+    if (rawQ) {
+      const { scenarios: hits, programmes: progHits } = simRules.searchLibrary(rawQ, this.allScenarios, this.allProgrammes);
+      const progInScope = progHits.filter(p => active === 'all' || categoryOf(p) === active);
+      const hidden = progHits.length - progInScope.length;
+      if (countEl) countEl.textContent = `${hits.length} scenario${hits.length === 1 ? '' : 's'} · ${progInScope.length} programme${progInScope.length === 1 ? '' : 's'}`;
+
+      const hitRow = ({ scenario: s, programmes }) => `
+        <li>
+          <button type="button" class="search-hit" data-open-scenario="${esc(s.id)}">
+            <span class="scenario-code">${this.highlight(s.code, rawQ)}</span>
+            <span class="search-hit-main">
+              <span class="search-hit-title">${this.highlight(s.title, rawQ)}</span>
+              <span class="search-hit-meta">
+                ${programmes.length
+                  ? `<i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> ${programmes.map(p => esc(p.name)).join(' · ')}`
+                  : '<i class="fa-solid fa-layer-group" aria-hidden="true"></i> Not in a programme'}
+                <span aria-hidden="true">·</span> ${esc(this.timingText(s))}
+              </span>
+            </span>
+            ${this.stateBadge(s)}
+            <span class="search-hit-go" aria-hidden="true"><i class="fa-solid fa-chevron-right"></i></span>
+          </button>
+        </li>`;
+
+      const searched = 'Searched scenario codes, titles, summaries and target learners across the whole library, and programme names and descriptions.';
+      grid.innerHTML = `
+        <section class="search-results" aria-labelledby="search-scenarios-head">
+          <h3 class="search-results-head" id="search-scenarios-head">
+            Scenarios <span class="programme-group-count">${hits.length}</span>
+            <span class="search-scope">Whole library, including scenarios not in a programme</span>
+          </h3>
+          ${hits.length ? `
+          <ul class="search-hit-list">${hits.slice(0, 50).map(hitRow).join('')}</ul>
+          <button type="button" class="link-btn search-all-link" id="btn-search-in-all">See ${hits.length === 1 ? 'it' : `all ${hits.length}`} as cards in All scenarios <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>`
+          : `<p class="search-none">No scenarios match “${esc(rawQ)}”.</p>`}
+        </section>
+        <section class="search-results" aria-labelledby="search-programmes-head">
+          <h3 class="search-results-head" id="search-programmes-head">
+            Programmes <span class="programme-group-count">${progInScope.length}</span>
+            <span class="search-scope">${scopeName ? `In ${esc(scopeName)} only` : 'All categories'}</span>
+            ${scopeName ? '<button type="button" class="link-btn" id="btn-search-all-categories">Search all categories</button>' : ''}
+          </h3>
+          ${progInScope.length ? '' : `<p class="search-none">No programme names or descriptions match${hidden ? ` in ${esc(scopeName)} (${hidden} in other categories)` : ''}.</p>`}
+        </section>
+        ${progInScope.map(p => cardFor(p, rawQ)).join('')}
+        ${!hits.length && !progHits.length ? `
+        <div class="empty-state">
+          <div class="empty-icon" aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></div>
+          <h3>Nothing matches “${esc(rawQ)}”</h3>
+          <p>${searched}</p>
+          <button type="button" class="btn btn-secondary" onclick="components.clearSearch('programme-search')"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Clear search</button>
+        </div>` : `<p class="search-note">${searched}</p>`}`;
+
+      grid.querySelectorAll('[data-open-scenario]').forEach(b => b.addEventListener('click', () => this.viewScenarioDetail(b.dataset.openScenario)));
+      document.getElementById('btn-search-in-all')?.addEventListener('click', () => this.openProgramme(null, { q: rawQ }));
+      document.getElementById('btn-search-all-categories')?.addEventListener('click', () => {
+        this.activeCategory = 'all';
+        this.renderProgrammeCards();
+      });
+      return;
+    }
+
+    // --- Browsing
+    const programmes = this.allProgrammes.filter(p => active === 'all' || categoryOf(p) === active)
+      .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    if (countEl) {
+      const n = programmes.length;
+      countEl.textContent = `${n} programme${n === 1 ? '' : 's'}`;
+    }
 
     // "All" groups programmes under their categories (in category order);
     // a category tab shows just its programmes.
@@ -323,9 +451,9 @@ const components = {
           ${g.color ? '<span class="cat-dot" aria-hidden="true"></span>' : ''}${esc(g.name)}
           <span class="programme-group-count">${items.length}</span>
         </h3>
-        ${items.map(cardFor).join('')}`).join('');
+        ${items.map(p => cardFor(p)).join('')}`).join('');
     } else {
-      cards = programmes.map(cardFor).join('');
+      cards = programmes.map(p => cardFor(p)).join('');
     }
 
     // Scenarios outside every programme stay reachable through this card.
@@ -344,8 +472,7 @@ const components = {
         </article>`;
 
     let lead = '';
-    const activeCat = (this.allCategories || []).find(c => c.id === active);
-    if (active !== 'all' && !q && programmes.length === 0) {
+    if (active !== 'all' && programmes.length === 0) {
       lead = `
         <div class="empty-state">
           <div class="empty-icon" aria-hidden="true"><i class="fa-solid fa-folder-open"></i></div>
@@ -361,16 +488,24 @@ const components = {
           <p>${api.isAdmin() ? 'Group scenarios into a teaching track to see it here.' : 'An administrator can group scenarios into programmes.'}</p>
           ${api.isAdmin() ? '<button class="btn btn-primary" onclick="components.openProgrammeModal()"><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New programme</button>' : ''}
         </div>`;
-    } else if (q && programmes.length === 0) {
-      lead = `
-        <div class="empty-state">
-          <div class="empty-icon" aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></div>
-          <h3>No matching programmes</h3>
-          <p>Try a different name, scenario title or code.</p>
-        </div>`;
     }
 
     grid.innerHTML = lead + cards + (active === 'all' ? allCard : '');
+  },
+
+  // Search boxes get a clear (×) button while they hold text.
+  syncSearchClear(inputId) {
+    const input = document.getElementById(inputId);
+    const btn = input?.parentElement.querySelector('.search-clear');
+    if (btn) btn.hidden = !input.value;
+  },
+
+  clearSearch(inputId) {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.focus();
   },
 
   // --- 1a. PROGRAMME CATEGORIES ---
@@ -574,11 +709,12 @@ const components = {
   },
 
   // Open one programme's scenario list (id null = every scenario).
-  openProgramme(id) {
+  // Open a programme's list (null: all scenarios), optionally pre-filtered.
+  openProgramme(id, { q = '' } = {}) {
     const prog = id ? this.allProgrammes.find(p => p.id === id) : null;
     this.activeProgrammeId = prog ? id : null;
     const search = document.getElementById('scenario-search');
-    if (search) search.value = '';
+    if (search) search.value = q;
     app.navigate('programme');
   },
 
@@ -616,14 +752,17 @@ const components = {
       source = prog ? this.programmeScenarios(prog) : this.allScenarios;
     }
 
-    const searchQuery = (document.getElementById('scenario-search')?.value || '').trim().toLowerCase();
+    const searchQuery = (document.getElementById('scenario-search')?.value || '').trim();
     const filtered = searchQuery ? source.filter(s => this.scenarioMatches(s, searchQuery)) : source;
+    this.syncSearchClear('scenario-search');
+    if (app.currentView === 'programme') app.syncUrl('programme');
 
     const countEl = document.getElementById('scenario-results-count');
     if (countEl) {
       countEl.textContent = searchQuery
         ? `${filtered.length} of ${source.length} scenario${source.length === 1 ? '' : 's'}`
-        : `${source.length} scenario${source.length === 1 ? '' : 's'} · ${this.minutesOf(source)} min`;
+        : `${source.length} scenario${source.length === 1 ? '' : 's'}${source.length ? ` · ${this.timingText(source)}` : ''}`;
+      countEl.title = 'Scenario run times, and whole sessions including debrief and prebrief';
     }
 
     if (filtered.length === 0) {
@@ -633,8 +772,12 @@ const components = {
       container.innerHTML = `
         <div class="empty-state">
           <div class="empty-icon" aria-hidden="true"><i class="fa-solid ${searchQuery ? 'fa-magnifying-glass' : 'fa-file-medical'}"></i></div>
-          <h3>${searchQuery ? 'No matching scenarios' : 'No scenarios here yet'}</h3>
-          <p>${searchQuery ? 'Try a different title, code or keyword.' : (this.activeProgrammeId ? 'Assign scenarios to this programme to see them here.' : 'Scenarios you create will appear here.')}</p>
+          <h3>${searchQuery ? `No scenarios here match “${esc(searchQuery)}”` : 'No scenarios here yet'}</h3>
+          <p>${searchQuery
+            ? `Searched the codes, titles, summaries and target learners of ${this.activeProgrammeId ? 'the scenarios in this programme' : 'every scenario in the library'}.`
+            : (this.activeProgrammeId ? 'Assign scenarios to this programme to see them here.' : 'Scenarios you create will appear here.')}</p>
+          ${searchQuery ? `<button type="button" class="btn btn-secondary" onclick="components.clearSearch('scenario-search')"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Clear search</button>` : ''}
+          ${searchQuery && this.activeProgrammeId ? `<button type="button" class="btn btn-ghost" onclick="components.openProgramme(null, { q: document.getElementById('scenario-search').value })">Search the whole library</button>` : ''}
           ${emptyCta}
         </div>
       `;
@@ -650,20 +793,19 @@ const components = {
               ? '<span class="badge badge-warning"><i class="fa-solid fa-file-circle-exclamation" aria-hidden="true"></i> Draft</span>'
               : `<span class="scenario-modality" title="${esc(s.modality)}">${esc(s.modality)}</span>`}
           </div>
-          <h3><button class="card-link" onclick="components.viewScenarioDetail('${esc(s.id)}')">${esc(s.title)}</button></h3>
-          <p class="scenario-summary-text">${esc(s.summary) || 'No summary provided.'}</p>
+          <h3><button class="card-link" onclick="components.viewScenarioDetail('${esc(s.id)}')">${searchQuery ? this.highlight(s.title, searchQuery) : esc(s.title)}</button></h3>
+          <p class="scenario-summary-text">${s.summary ? (searchQuery ? this.highlight(s.summary, searchQuery) : esc(s.summary)) : 'No summary provided.'}</p>
         </div>
 
         <div class="scenario-meta-row">
           <span class="scenario-meta-item">
             <i class="fa-solid fa-users" aria-hidden="true"></i> ${esc(s.targetLearners) || 'Learners not specified'}
           </span>
-          <span class="scenario-meta-item">
-            <i class="fa-regular fa-clock" aria-hidden="true"></i> ${esc(s.duration)} min
+          <span class="scenario-meta-item" title="Scenario run time, and the whole session including debrief and prebrief">
+            <i class="fa-regular fa-clock" aria-hidden="true"></i> ${esc(this.timingText(s))}
           </span>
-          <span class="scenario-meta-item">
-            <i class="fa-regular fa-calendar" aria-hidden="true"></i> Reviewed ${esc(s.lastReviewed) || '—'}
-          </span>
+          ${s.status === 'draft' ? '' : this.reviewChip(s.nextReviewDue)}
+          ${s.state === 'incomplete' ? this.stateBadge(s) : ''}
         </div>
       </article>
     `).join('');
@@ -836,16 +978,30 @@ const components = {
     if (!api.isEditor()) return false;
     const mine = api.myProgrammeIds();
     if (!mine.length) return false;
-    return this.allProgrammes.some(p =>
-      mine.includes(p.id) && Array.isArray(p.scenarioIds) && p.scenarioIds.includes(scenarioId));
+    if (this.allProgrammes.some(p =>
+      mine.includes(p.id) && Array.isArray(p.scenarioIds) && p.scenarioIds.includes(scenarioId))) return true;
+    // Drafts wait outside their programme; Editors of that programme can edit them.
+    const s = this.allScenarios.find(x => x.id === scenarioId);
+    return s?.status === 'draft' && mine.includes(s.review?.intendedProgrammeId);
   },
 
-  async viewScenarioDetail(id) {
+  async viewScenarioDetail(id, { view = null } = {}) {
     try {
       // Display-only view: escape the entire scenario so any user-authored
       // field is safe to interpolate into markup below. The edit form fetches
       // its own raw copy separately, so this does not affect saving.
-      const scenario = deepEscape(await api.getScenario(id));
+      let raw;
+      try {
+        raw = await api.getScenario(id);
+      } catch (err) {
+        if (err.status === 404 || err.status === 403) {
+          app.showNotFound('That scenario doesn’t exist any more, or you don’t have access to it. It may have been deleted (Admins can restore it from the recycle bin).');
+          return;
+        }
+        throw err;
+      }
+      this.currentScenarioId = id;
+      const scenario = deepEscape(raw);
       const container = document.getElementById('scenario-detail-content');
       if (!container) return;
 
@@ -879,35 +1035,17 @@ const components = {
         if (canEdit) deleteBtn.removeAttribute('disabled');
       }
 
-      // Map dynamic lists
-      const techOutcomes = scenario.learningOutcomes?.technical || [];
-      const nonTechOutcomes = scenario.learningOutcomes?.nonTechnical || [];
-      const handovers = scenario.handover || [];
-      const facilitators = scenario.faculty?.facilitators || [];
-      const SPs = scenario.faculty?.inScenarioRoles || [];
-      const equipment = scenario.environment?.equipment || [];
-      const medications = scenario.environment?.medications || [];
-      const progression = scenario.progression || [];
-      const versionHistory = scenario.versionHistory || [];
+      const kit = this.scenarioDocKit(raw);
+      const { techOutcomes, nonTechOutcomes, facilitators, SPs, equipment, medications, progression, rawPhases, trendNote,
+        versionHistory, ov, bg, setup, none, vitalsRow, fact, timings, patientCard, sbarAll, state, missing, docHeader } = kit;
+      const briefHtml = this.scenarioBriefHtml(raw, { kit });
 
-      const ov = scenario.overview || {};
-      const demo = scenario.patientInfo?.demographics || {};
-      const bg = scenario.patientInfo?.background || {};
-      const setup = scenario.environment?.setup || {};
-
-      // Section groups mirror the editor's seven steps. Each group has a colour
-      // key (the --sec-* tokens) shown on the section rule, the header band and
-      // the table of contents. The colour is never the only cue: the first
-      // section of each group also names the group.
-      const GROUPS = {
-        general:     'General & governance',
-        outcomes:    'Learning outcomes',
-        patient:     'Patient & SBAR',
-        setup:       'Faculty & setup',
-        progression: 'Progression',
-        debrief:     'Prebrief & debrief',
-        governance:  'ASPiH & references'
-      };
+      // Section groups mirror the editor's seven editing steps (same names and
+      // colour keys). Each group has a colour key (the --sec-* tokens) shown on
+      // the section rule, the header band and the table of contents. The colour
+      // is never the only cue: the first section of each group also names the
+      // group.
+      const GROUPS = Object.fromEntries(simRules.SECTIONS.map(sec => [sec.key, sec.label]));
       let lastGroup = null;
       const section = (n, group, title, body) => {
         const label = GROUPS[group];
@@ -922,124 +1060,6 @@ const components = {
             ${body}
           </section>`;
       };
-      const none = (text) => `<p class="empty-note">${text}</p>`;
-      const vitalChip = (cls, label, value) => `
-                  <div class="vital-chip ${cls}">
-                    <span class="vital-chip-label">${label}</span>
-                    <span class="vital-chip-value">${value}</span>
-                  </div>`;
-      const vitalsRow = (v = {}) => `
-                <div class="vitals-row" aria-label="Target vital signs">
-                  ${vitalChip('vital-hr', 'HR', v.hr || '—')}
-                  ${vitalChip('vital-rr', 'RR', v.rr || '—')}
-                  ${vitalChip('vital-spo2', 'SpO₂', `${v.spo2 || '—'}%`)}
-                  ${vitalChip('vital-bp', 'BP', v.bp || '—')}
-                  ${vitalChip('vital-temp', 'Temp', `${v.temp || '—'}°C`)}
-                  ${vitalChip('vital-gcs', 'GCS', v.gcs || '—')}
-                </div>`;
-      // Labelled facts in a responsive grid; `wide` spans the full row.
-      const fact = (label, value, wide = false) => `
-            <div class="fact${wide ? ' fact-wide' : ''}"><dt>${label}</dt><dd>${value || '—'}</dd></div>`;
-      const stat = (label, value, unit) => `
-            <div class="doc-stat"><span class="doc-stat-label">${label}</span><span class="doc-stat-value">${value ?? '—'}</span><span class="doc-stat-unit">${unit}</span></div>`;
-      const timings = `
-          <div class="doc-stats">
-            ${stat('Scenario', ov.duration, 'min')}
-            ${stat('Debrief', ov.debriefDuration, 'min')}
-            ${stat('Total, incl. prebrief', ov.totalSessionTime, 'min')}
-          </div>`;
-
-      // Allergies are a safety flag: shown in red with an icon and the word
-      // "Allergies", unless none are recorded.
-      const allergies = (bg.allergies || '').trim();
-      const hasAllergy = allergies && !/^(nkda|nka|none|no known)/i.test(allergies);
-      const patientCard = () => `
-          <div class="patient-card">
-            <div class="patient-id">
-              <span class="patient-avatar" aria-hidden="true"><i class="fa-solid fa-user"></i></span>
-              <div>
-                <p class="patient-name">${demo.name || 'Unnamed patient'}</p>
-                <p class="patient-meta">${[demo.age, demo.sex, demo.weight].filter(Boolean).join(' · ') || 'Demographics not entered'}</p>
-                ${demo.identifier ? `<p class="patient-meta mono">${demo.identifier}</p>` : ''}
-              </div>
-            </div>
-            ${hasAllergy
-              ? `<p class="allergy-alert"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span><strong>Allergies:</strong> ${allergies}</span></p>`
-              : `<p class="allergy-none"><i class="fa-solid fa-check" aria-hidden="true"></i> No known allergies</p>`}
-          </div>
-          ${bg.presentingComplaint ? `
-          <div class="presenting">
-            <span class="fact-label">Presenting complaint</span>
-            <p>“${bg.presentingComplaint}”</p>
-          </div>` : ''}`;
-
-      const sbarBlock = (h) => `
-            <div class="sbar-card">
-              <h3 class="block-title"><i class="fa-solid fa-user-doctor" aria-hidden="true"></i> Handover to ${h.role || 'learner'}</h3>
-              <dl class="sbar-list">
-                <div class="sbar-row"><dt><span class="sbar-letter" aria-hidden="true">S</span>Situation</dt><dd>${h.situation || '—'}</dd></div>
-                <div class="sbar-row"><dt><span class="sbar-letter" aria-hidden="true">B</span>Background</dt><dd>${h.background || '—'}</dd></div>
-                <div class="sbar-row"><dt><span class="sbar-letter" aria-hidden="true">A</span>Assessment</dt><dd>${h.assessment || '—'}</dd></div>
-                <div class="sbar-row"><dt><span class="sbar-letter" aria-hidden="true">R</span>Recommendation</dt><dd>${h.recommendation || '—'}</dd></div>
-              </dl>
-            </div>`;
-      const sbarAll = handovers.map(sbarBlock).join('') || none('No handovers entered.');
-
-      const docHeader = (kicker) => `
-          <header class="doc-header">
-            <div>
-              <span class="scenario-code">${scenario.code}</span>
-              <h1 class="doc-title">${scenario.title}</h1>
-              <p class="doc-kicker">${kicker}</p>
-            </div>
-            <dl class="doc-governance">
-              <dt>Version</dt><dd>${scenario.version || '—'}</dd>
-              <dt>Last reviewed</dt><dd>${scenario.lastReviewed || '—'}</dd>
-              <dt>Review due</dt><dd>${scenario.nextReviewDue || '—'}</dd>
-            </dl>
-          </header>`;
-
-      // --- Brief: the one-page faculty view ---
-      const firstPhase = progression[0];
-      const briefHtml = `
-        <article class="panel detail-doc brief-doc">
-          ${docHeader('Faculty brief')}
-
-          <div class="brief-grid">
-            <section class="brief-block sec-patient" aria-labelledby="brief-patient">
-              <h2 class="brief-title" id="brief-patient">Patient</h2>
-              ${patientCard()}
-              <dl class="fact-grid fact-grid-1">
-                ${fact('Past medical history', bg.pastMedicalHistory)}
-                ${fact('Current medications', bg.currentMedications)}
-              </dl>
-            </section>
-            <section class="brief-block sec-general" aria-labelledby="brief-scenario">
-              <h2 class="brief-title" id="brief-scenario">Scenario</h2>
-              <p class="doc-lead">${ov.summary || 'No summary provided.'}</p>
-              ${timings}
-              <dl class="fact-grid">
-                ${fact('Target learners', ov.targetLearners, true)}
-                ${fact('Modality', ov.modality)}
-                ${fact('Location', ov.location)}
-              </dl>
-            </section>
-          </div>
-
-          ${firstPhase ? `
-          <section class="brief-block sec-progression" aria-labelledby="brief-obs">
-            <h2 class="brief-title" id="brief-obs">Starting observations</h2>
-            <p class="brief-sub">${firstPhase.phaseName || 'Phase 1'}${progression.length > 1 ? ` <span class="muted">(${progression.length} phases in total)</span>` : ''}</p>
-            ${vitalsRow(firstPhase.vitals)}
-          </section>` : ''}
-
-          <section class="brief-block sec-patient" aria-labelledby="brief-sbar">
-            <h2 class="brief-title" id="brief-sbar">SBAR handover</h2>
-            ${sbarAll}
-          </section>
-        </article>
-      `;
-
       // --- Full document ---
       let html = `
         <article class="panel detail-doc">
@@ -1187,13 +1207,9 @@ const components = {
 
           ${section(7, 'progression', 'Scenario progression', `
           ${progression.length > 1 ? `
-          <ol class="phase-outline" aria-label="Phases">
-            ${progression.map((p, index) => `
-              <li><button type="button" class="phase-jump" data-target="detail-phase-${index}">
-                <span class="phase-index">P${index + 1}</span><span class="phase-jump-name">${p.phaseName}</span><span class="muted nowrap">${p.duration}</span>
-              </button></li>
-            `).join('')}
-          </ol>` : ''}
+          ${vitals.phaseTrack(rawPhases, { jump: true })}
+          ${vitals.trendChart(rawPhases)}
+          ${trendNote}` : ''}
           <div class="phase-stack">
             ${progression.map((p, index) => `
               <section class="phase-card" id="detail-phase-${index}">
@@ -1201,7 +1217,7 @@ const components = {
                   <h3><span class="phase-index">P${index + 1}</span>${p.phaseName}</h3>
                   <span class="badge badge-neutral"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${p.duration}</span>
                 </div>
-                <p class="phase-trigger">Trigger: <strong>${p.trigger}</strong></p>
+                <p class="phase-trigger">Trigger: <strong>${p.trigger || 'Not entered'}</strong></p>
 
                 ${vitalsRow(p.vitals)}
 
@@ -1266,12 +1282,12 @@ const components = {
           <div class="card-inset debrief-phase">
             <h4>1 · Reactions <span class="text-sm muted">≈ ${scenario.debrief?.reactions?.duration || '3'} min</span></h4>
             <p class="phase-purpose">Surface feelings and let the group decompress in a psychologically safe space.</p>
-            <p class="prompt-line">“${scenario.debrief?.reactions?.question || ''}”</p>
+            ${scenario.debrief?.reactions?.question ? `<p class="prompt-line">“${scenario.debrief?.reactions?.question}”</p>` : '<p class="prompt-line muted">Not entered</p>'}
           </div>
           <div class="card-inset debrief-phase">
             <h4>2 · Description <span class="text-sm muted">≈ ${scenario.debrief?.description?.duration || '3'} min</span></h4>
             <p class="phase-purpose">Establish a shared clinical baseline of what happened.</p>
-            <p class="prompt-line">“${scenario.debrief?.description?.question || ''}”</p>
+            ${scenario.debrief?.description?.question ? `<p class="prompt-line">“${scenario.debrief?.description?.question}”</p>` : '<p class="prompt-line muted">Not entered</p>'}
           </div>
           <div class="card-inset debrief-phase">
             <h4>3 · Analysis <span class="text-sm muted">≈ 20 min</span></h4>
@@ -1296,7 +1312,7 @@ const components = {
           <div class="card-inset debrief-phase">
             <h4>4 · Summary <span class="text-sm muted">≈ ${scenario.debrief?.summary?.duration || '4'} min</span></h4>
             <p class="phase-purpose">Consolidate take-aways and lessons learned.</p>
-            <p class="prompt-line">“${scenario.debrief?.summary?.question || ''}”</p>
+            ${scenario.debrief?.summary?.question ? `<p class="prompt-line">“${scenario.debrief?.summary?.question}”</p>` : '<p class="prompt-line muted">Not entered</p>'}
             <span class="subhead" style="margin-top: var(--space-sm);">Faculty take-home points</span>
             <ul class="plain-list">
               ${scenario.debrief?.summary?.points?.map(p => `<li>${p}</li>`).join('') || '<li>None</li>'}
@@ -1310,13 +1326,13 @@ const components = {
                 <tr><th>Standard domain</th><th>How it is covered</th><th style="width:130px;">Status</th></tr>
               </thead>
               <tbody>
-                ${scenario.aspihMapping?.map(m => `
+                ${(Array.isArray(raw.aspihMapping) && raw.aspihMapping.length ? simRules.aspihEntries(raw.aspihMapping) : []).map(m => `
                   <tr>
-                    <td class="strong-cell">${m.domain}</td>
-                    <td class="text-2">${m.coveredBy}</td>
-                    <td>${m.status ? '<span class="badge badge-success"><i class="fa-solid fa-check" aria-hidden="true"></i> Met</span>' : '<span class="badge badge-danger"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Not met</span>'}</td>
+                    <td class="strong-cell">${esc(m.domain)}</td>
+                    <td class="text-2">${esc(m.notes) || '<span class="muted">No evidence or notes entered.</span>'}</td>
+                    <td>${this.aspihBadge(m.assessment)}</td>
                   </tr>
-                `).join('') || '<tr><td colspan="3" class="empty-note">No ASPiH mapping exists.</td></tr>'}
+                `).join('') || '<tr><td colspan="3" class="empty-note">The ASPiH standards haven’t been reviewed for this scenario.</td></tr>'}
               </tbody>
             </table>
           </div>`)}
@@ -1338,10 +1354,10 @@ const components = {
                 <tr><th style="width:90px;">Version</th><th style="width:130px;">Date</th><th style="width:180px;">Author</th><th>Summary of change</th></tr>
               </thead>
               <tbody>
-                ${versionHistory.map(v => `
+                ${versionHistory.map((v, vi) => `
                   <tr>
                     <td class="mono strong-cell">${v.version}</td>
-                    <td>${v.date}</td>
+                    <td class="nowrap">${esc(simRules.formatDate(raw.versionHistory?.[vi]?.date, '—'))}</td>
                     <td>${v.author}</td>
                     <td class="text-2">${v.change}</td>
                   </tr>
@@ -1355,21 +1371,50 @@ const components = {
       // Three tab panels: the one-page brief, the full document in a centred
       // layout with a sticky table of contents, and the scenario's files.
       const review = scenario.review || {};
-      const draftBanner = review.status === 'draft' ? `
+      // Draft and incomplete scenarios say so at the top (and in exports),
+      // with what's still needed and the next step for people who can edit.
+      const intended = this.allProgrammes.find(p => p.id === review.intendedProgrammeId);
+      const missingList = missing.length
+        ? `<span class="draft-banner-missing">Still needed: ${missing.map(m => esc(m.label.toLowerCase())).join(', ')}.</span>` : '';
+      let draftBanner = '';
+      if (state === 'draft') {
+        const origin = review.createdVia === 'api'
+          ? `Created through the API${review.apiKeyName ? ` with the key “${review.apiKeyName}”` : ''}`
+          : 'Saved as a draft';
+        draftBanner = `
         <div class="draft-banner" role="note">
           <i class="fa-solid fa-file-circle-exclamation" aria-hidden="true"></i>
           <div class="draft-banner-text">
-            <strong>Draft — needs clinical review before use.</strong>
-            <span>Created through the API${review.apiKeyName ? ` with the key “${review.apiKeyName}”` : ''}${review.createdBy ? ` by ${review.createdBy}` : ''}${review.createdAt ? ` on ${this.formatFileDate(review.createdAt)}` : ''}${this.allProgrammes.find(p => p.id === review.intendedProgrammeId) ? `, for ${esc(this.allProgrammes.find(p => p.id === review.intendedProgrammeId).name)}` : ''}. Check every dose, observation and result before approving it.</span>
+            <strong>Draft — not ready for use.</strong>
+            <span>${origin}${review.createdBy ? ` by ${review.createdBy}` : ''}${review.createdAt ? ` on ${this.formatFileDate(review.createdAt)}` : ''}${intended ? `, for ${esc(intended.name)}` : ''}. ${review.createdVia === 'api' ? 'Check every dose, observation and result before approving it.' : 'Drafts are hidden from Read-Only users and stay out of programmes until marked ready.'}</span>
+            ${missingList}
           </div>
-          ${canEdit ? '<button type="button" class="btn btn-primary btn-sm" id="btn-approve-draft"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Approve for use</button>' : ''}
-        </div>` : '';
+          ${!canEdit ? '' : missing.length
+            ? '<button type="button" class="btn btn-secondary btn-sm" id="btn-complete-draft"><i class="fa-solid fa-pen" aria-hidden="true"></i> Complete in editor</button>'
+            : `<button type="button" class="btn btn-primary btn-sm" id="btn-approve-draft"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${review.createdVia === 'api' ? 'Approve for use' : 'Mark ready for use'}</button>`}
+        </div>`;
+      } else if (state === 'incomplete') {
+        draftBanner = `
+        <div class="draft-banner is-incomplete" role="note">
+          <i class="fa-solid fa-list-check" aria-hidden="true"></i>
+          <div class="draft-banner-text">
+            <strong>Incomplete — governance details missing.</strong>
+            <span>This scenario is in use, but the template’s governance block or overview isn’t complete.</span>
+            ${missingList}
+          </div>
+          ${canEdit ? '<button type="button" class="btn btn-secondary btn-sm" id="btn-complete-draft"><i class="fa-solid fa-pen" aria-hidden="true"></i> Add the details</button>' : ''}
+        </div>`;
+      }
 
       container.innerHTML = `${draftBanner}
         <div class="detail-panel" id="detail-panel-brief" role="tabpanel" aria-labelledby="detail-tab-brief">
           <div class="brief-wrap">${briefHtml}</div>
         </div>
         <div class="detail-panel" id="detail-panel-full" role="tabpanel" aria-labelledby="detail-tab-full" hidden>
+          <div class="doc-jumpbar">
+            <label for="doc-jump-select"><i class="fa-solid fa-list" aria-hidden="true"></i> Contents</label>
+            <select id="doc-jump-select"></select>
+          </div>
           <div class="detail-layout">
             <nav class="detail-toc" id="detail-toc"></nav>
             <div class="detail-main">${html}</div>
@@ -1394,11 +1439,25 @@ const components = {
       }).join('');
 
       const jumpTo = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+      // Below 1100px the side contents list is hidden; a sticky "Contents"
+      // menu above the document does the same job.
+      const jumpSelect = document.getElementById('doc-jump-select');
+      if (jumpSelect) {
+        jumpSelect.innerHTML = '<option value="">Jump to a section…</option>' + Array.from(sections).map((sec, i) => {
+          const label = sec.querySelector('.detail-section-header h2')?.textContent || `Section ${i + 1}`;
+          return `<option value="detail-sec-${i}">${String(i + 1).padStart(2, '0')} · ${esc(label)}</option>`;
+        }).join('');
+        jumpSelect.addEventListener('change', () => {
+          if (jumpSelect.value) jumpTo(jumpSelect.value);
+        });
+      }
       toc.querySelectorAll('a').forEach(a => a.addEventListener('click', (e) => {
         e.preventDefault();
         jumpTo(a.dataset.target);
       }));
       container.querySelectorAll('.phase-jump').forEach(b => b.addEventListener('click', () => jumpTo(b.dataset.target)));
+      vitals.bindTrends(container);
 
       // Scroll-spy: highlight the TOC entry of the section in view
       if (this._detailObserver) this._detailObserver.disconnect();
@@ -1407,19 +1466,24 @@ const components = {
           if (!entry.isIntersecting) return;
           toc.querySelectorAll('a').forEach(a =>
             a.classList.toggle('active', a.dataset.target === entry.target.id));
+          if (jumpSelect) jumpSelect.value = entry.target.id;
         });
       }, { rootMargin: '-90px 0px -65% 0px' });
       headers.forEach(h => this._detailObserver.observe(h));
 
       document.getElementById('btn-approve-draft')?.addEventListener('click', () => this.approveDraft(id, review.intendedProgrammeId));
+      document.getElementById('btn-complete-draft')?.addEventListener('click', () => this.editScenarioForm(id));
 
       this.bindDetailViewSwitch();
       // A newly opened scenario starts on the remembered document view; the
       // Files tab is only kept when re-rendering the same scenario.
+      // An address with ?view= opens that view (without changing the
+      // remembered preference).
       const sameScenario = this.files?.scenarioId === id;
-      this.setDetailView(this.detailView === 'files' && !sameScenario
-        ? this.savedDetailView()
-        : (this.detailView || this.savedDetailView()));
+      this.setDetailView(this.DETAIL_VIEWS.includes(view) ? view
+        : this.detailView === 'files' && !sameScenario
+          ? this.savedDetailView()
+          : (this.detailView || this.savedDetailView()));
       this.loadScenarioFiles(id, canEdit);
 
       app.navigate('scenario-detail');
@@ -1431,12 +1495,202 @@ const components = {
     }
   },
 
+  // An ASPiH review state as a badge: icon and word, never colour alone.
+  aspihBadge(assessment) {
+    const label = esc(simRules.aspihStateLabel(assessment));
+    switch (assessment) {
+      case 'met': return `<span class="badge badge-success"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${label}</span>`;
+      case 'needs-work': return `<span class="badge badge-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${label}</span>`;
+      case 'not-applicable': return `<span class="badge badge-neutral"><i class="fa-solid fa-circle-minus" aria-hidden="true"></i> ${label}</span>`;
+      default: return `<span class="badge badge-neutral"><i class="fa-regular fa-circle-question" aria-hidden="true"></i> ${label}</span>`;
+    }
+  },
+
+  // The pieces the scenario document and the faculty brief are built from.
+  // Takes RAW scenario data; everything user-authored is escaped here.
+  // `state` overrides the saved status (the editor's preview passes its own).
+  scenarioDocKit(raw, { state: stateOverride } = {}) {
+    const scenario = deepEscape(raw);
+    // Map dynamic lists
+    const techOutcomes = scenario.learningOutcomes?.technical || [];
+    const nonTechOutcomes = scenario.learningOutcomes?.nonTechnical || [];
+    const handovers = scenario.handover || [];
+    const facilitators = scenario.faculty?.facilitators || [];
+    const SPs = scenario.faculty?.inScenarioRoles || [];
+    const equipment = scenario.environment?.equipment || [];
+    const medications = scenario.environment?.medications || [];
+    const progression = scenario.progression || [];
+    // The observation charts escape their own output, so they take the raw phases.
+    const rawPhases = Array.isArray(raw.progression) ? raw.progression : [];
+    const trendNote = `<p class="trend-note">Target observations for each phase. Shaded bands mark the normal range. Hover a phase to compare its observations.</p>`;
+    const versionHistory = scenario.versionHistory || [];
+
+    const ov = scenario.overview || {};
+    const demo = scenario.patientInfo?.demographics || {};
+    const bg = scenario.patientInfo?.background || {};
+    const setup = scenario.environment?.setup || {};
+
+    const none = (text) => `<p class="empty-note">${text}</p>`;
+    const vitalChip = (cls, label, value) => `
+                <div class="vital-chip ${cls}">
+                  <span class="vital-chip-label">${label}</span>
+                  <span class="vital-chip-value">${value}</span>
+                </div>`;
+    const vitalsRow = (v = {}) => `
+              <div class="vitals-row" aria-label="Target vital signs">
+                ${vitalChip('vital-hr', 'HR', v.hr || '—')}
+                ${vitalChip('vital-rr', 'RR', v.rr || '—')}
+                ${vitalChip('vital-spo2', 'SpO₂', v.spo2 ? `${v.spo2}${String(v.spo2).includes('%') ? '' : '%'}` : '—')}
+                ${vitalChip('vital-bp', 'BP', v.bp || '—')}
+                ${vitalChip('vital-temp', 'Temp', v.temp ? `${v.temp}${String(v.temp).includes('°') ? '' : '°C'}` : '—')}
+                ${vitalChip('vital-gcs', 'GCS', v.gcs || '—')}
+              </div>`;
+    // Labelled facts in a responsive grid; `wide` spans the full row.
+    const fact = (label, value, wide = false) => `
+          <div class="fact${wide ? ' fact-wide' : ''}"><dt>${label}</dt><dd>${value || '—'}</dd></div>`;
+    const stat = (label, value, unit) => `
+          <div class="doc-stat"><span class="doc-stat-label">${label}</span><span class="doc-stat-value">${value ?? '—'}</span><span class="doc-stat-unit">${value == null ? '' : unit}</span></div>`;
+    const timings = `
+        <div class="doc-stats">
+          ${stat('Scenario run time', ov.duration, 'min')}
+          ${stat('Debrief', ov.debriefDuration, 'min')}
+          ${stat('Whole session, incl. prebrief', ov.totalSessionTime, 'min')}
+        </div>`;
+
+    // Allergies are a safety flag: shown in red with an icon and the word
+    // "Allergies". "No known allergies" only when that was entered; a blank
+    // field is "not entered", never a confirmed negative.
+    const allergies = (bg.allergies || '').trim();
+    const allergyState = simRules.allergyState(raw.patientInfo?.background?.allergies);
+    const patientCard = () => `
+        <div class="patient-card">
+          <div class="patient-id">
+            <span class="patient-avatar" aria-hidden="true"><i class="fa-solid fa-user"></i></span>
+            <div>
+              <p class="patient-name">${demo.name || 'Unnamed patient'}</p>
+              <p class="patient-meta">${[demo.age, demo.sex, demo.weight].filter(Boolean).join(' · ') || 'Demographics not entered'}</p>
+              ${demo.identifier ? `<p class="patient-meta mono">${demo.identifier}</p>` : ''}
+            </div>
+          </div>
+          ${allergyState === 'present'
+            ? `<p class="allergy-alert"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span><strong>Allergies:</strong> ${allergies}</span></p>`
+            : allergyState === 'none'
+              ? `<p class="allergy-none"><i class="fa-solid fa-check" aria-hidden="true"></i> No known allergies${allergies.toLowerCase() === 'no known allergies' ? '' : ` <span class="allergy-as-entered">(${allergies})</span>`}</p>`
+              : `<p class="allergy-missing"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> <span><strong>Allergies:</strong> not entered</span></p>`}
+        </div>
+        ${bg.presentingComplaint ? `
+        <div class="presenting">
+          <span class="fact-label">Presenting complaint</span>
+          <p>“${bg.presentingComplaint}”</p>
+        </div>` : ''}`;
+
+    const sbarBlock = (h) => `
+          <div class="sbar-card">
+            <h3 class="block-title"><i class="fa-solid fa-user-doctor" aria-hidden="true"></i> Handover to ${h.role || 'learner'}</h3>
+            <dl class="sbar-list">
+              <div class="sbar-row"><dt><span class="sbar-letter" aria-hidden="true">S</span>Situation</dt><dd>${h.situation || '—'}</dd></div>
+              <div class="sbar-row"><dt><span class="sbar-letter" aria-hidden="true">B</span>Background</dt><dd>${h.background || '—'}</dd></div>
+              <div class="sbar-row"><dt><span class="sbar-letter" aria-hidden="true">A</span>Assessment</dt><dd>${h.assessment || '—'}</dd></div>
+              <div class="sbar-row"><dt><span class="sbar-letter" aria-hidden="true">R</span>Recommendation</dt><dd>${h.recommendation || '—'}</dd></div>
+            </dl>
+          </div>`;
+    const sbarAll = handovers.map(sbarBlock).join('') || none('No handovers entered.');
+
+    // Status: draft / incomplete / ready, from the shared rules.
+    const state = stateOverride || simRules.scenarioState(raw);
+    const { missing } = simRules.readiness(raw);
+    const statusBadge = {
+      draft: '<span class="badge badge-warning"><i class="fa-regular fa-file-lines" aria-hidden="true"></i> Draft</span>',
+      incomplete: '<span class="badge badge-warning"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Incomplete</span>',
+      ready: '<span class="badge badge-success"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Ready for use</span>'
+    }[state];
+    const reviewDue = simRules.reviewStatus(raw.nextReviewDue);
+    const reviewNote = reviewDue.state === 'overdue' ? ' <span class="badge badge-danger"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> Overdue</span>'
+      : reviewDue.state === 'soon' ? ' <span class="badge badge-warning"><i class="fa-solid fa-clock" aria-hidden="true"></i> Due soon</span>'
+      : reviewDue.state === 'invalid' ? ' <span class="badge badge-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Not a valid date</span>' : '';
+
+    const docHeader = (kicker) => `
+        <header class="doc-header">
+          <div>
+            <span class="scenario-code">${scenario.code}</span>
+            <h1 class="doc-title">${scenario.title}</h1>
+            <p class="doc-kicker">${kicker}</p>
+          </div>
+          <dl class="doc-governance">
+            <dt>Status</dt><dd>${statusBadge}</dd>
+            <dt>Version</dt><dd>${scenario.version || '—'}</dd>
+            <dt>Last reviewed</dt><dd>${esc(simRules.formatDate(raw.lastReviewed, 'Not entered'))}</dd>
+            <dt>Review due</dt><dd>${esc(simRules.formatDate(raw.nextReviewDue, 'Not entered'))}${reviewNote}</dd>
+          </dl>
+        </header>`;
+
+    return {
+      scenario, techOutcomes, nonTechOutcomes, handovers, facilitators, SPs, equipment, medications, progression, rawPhases,
+      trendNote, versionHistory, ov, demo, bg, setup, none, vitalChip, vitalsRow, fact, stat, timings, allergies, allergyState,
+      patientCard, sbarBlock, sbarAll, state, missing, statusBadge, reviewDue, reviewNote, docHeader
+    };
+  },
+
+  // The one-page faculty brief. `idPrefix` keeps ids unique when the editor
+  // shows a preview while the scenario page is also in the DOM; `preview`
+  // drops its headings two levels so they sit under the editor's own.
+  scenarioBriefHtml(raw, { kit = this.scenarioDocKit(raw), kicker = 'Faculty brief', idPrefix = 'brief', preview = false } = {}) {
+    const { progression, rawPhases, trendNote, ov, bg, vitalsRow, fact, timings, patientCard, sbarAll, docHeader } = kit;
+    const firstPhase = progression[0];
+    const html = `
+      <article class="panel detail-doc brief-doc">
+        ${docHeader(kicker)}
+
+        <div class="brief-grid">
+          <section class="brief-block sec-patient" aria-labelledby="${idPrefix}-patient">
+            <h2 class="brief-title" id="${idPrefix}-patient">Patient</h2>
+            ${patientCard()}
+            <dl class="fact-grid fact-grid-1">
+              ${fact('Past medical history', bg.pastMedicalHistory)}
+              ${fact('Current medications', bg.currentMedications)}
+            </dl>
+          </section>
+          <section class="brief-block sec-general" aria-labelledby="${idPrefix}-scenario">
+            <h2 class="brief-title" id="${idPrefix}-scenario">Scenario</h2>
+            <p class="doc-lead">${ov.summary || 'No summary provided.'}</p>
+            ${timings}
+            <dl class="fact-grid">
+              ${fact('Target learners', ov.targetLearners, true)}
+              ${fact('Modality', ov.modality)}
+              ${fact('Location', ov.location)}
+            </dl>
+          </section>
+        </div>
+
+        ${firstPhase ? `
+        <section class="brief-block sec-progression" aria-labelledby="${idPrefix}-obs">
+          <h2 class="brief-title" id="${idPrefix}-obs">Observations</h2>
+          <p class="brief-sub">Starting values · ${firstPhase.phaseName || 'Phase 1'}</p>
+          ${vitalsRow(firstPhase.vitals)}
+          ${progression.length > 1 ? `
+          <h3 class="brief-subhead">Across ${progression.length} phases</h3>
+          ${vitals.phaseTrack(rawPhases)}
+          ${vitals.trendChart(rawPhases)}
+          ${trendNote}` : ''}
+        </section>` : ''}
+
+        <section class="brief-block sec-patient" aria-labelledby="${idPrefix}-sbar">
+          <h2 class="brief-title" id="${idPrefix}-sbar">SBAR handover</h2>
+          ${sbarAll}
+        </section>
+      </article>
+    `;
+
+    if (!preview) return html;
+    return html.replace(/<(\/?)h3\b/g, '<$1h5').replace(/<(\/?)h2\b/g, '<$1h4').replace(/<(\/?)h1\b/g, '<$1h3');
+  },
+
   async approveDraft(id, intendedProgrammeId) {
     const prog = this.allProgrammes.find(p => p.id === intendedProgrammeId);
     const ok = await app.confirm({
-      title: 'Approve this scenario for use?',
+      title: 'Mark this scenario ready for use?',
       message: `Confirm you’ve checked the clinical content: doses, observations, results and cues.${prog ? ` It will be added to ${prog.name}.` : ''}`,
-      confirmText: 'Approve for use'
+      confirmText: 'Mark ready for use'
     });
     if (!ok) return;
     try {
@@ -1458,7 +1712,7 @@ const components = {
     try { return localStorage.getItem('simhub.detailView') === 'full' ? 'full' : 'brief'; } catch { return 'brief'; }
   },
 
-  setDetailView(view, focusTab = false) {
+  setDetailView(view, focusTab = false, remember = false) {
     this.detailView = this.DETAIL_VIEWS.includes(view) ? view : 'brief';
     this.DETAIL_VIEWS.forEach(v => {
       const on = v === this.detailView;
@@ -1471,14 +1725,17 @@ const components = {
       const panel = document.getElementById(`detail-panel-${v}`);
       if (panel) panel.hidden = !on;
     });
-    if (this.detailView !== 'files') {
+    // Only a choice the reader makes is remembered (Brief stays the default
+    // until they pick Full document themselves).
+    if (remember && this.detailView !== 'files') {
       try { localStorage.setItem('simhub.detailView', this.detailView); } catch { /* per-browser only */ }
     }
+    if (app.currentView === 'scenario-detail') app.syncUrl('scenario-detail');
     // Export PDF exports the open document view; there is nothing to export from Files.
     const pdfBtn = document.getElementById('btn-export-pdf');
     if (pdfBtn) {
       pdfBtn.disabled = this.detailView === 'files';
-      pdfBtn.title = this.detailView === 'files' ? 'Open Brief or Full document to export a PDF' : '';
+      pdfBtn.title = this.detailView === 'files' ? 'Open Brief or Full document to download a PDF' : '';
     }
   },
 
@@ -1489,7 +1746,7 @@ const components = {
     bar.querySelectorAll('[role="tab"]').forEach(tab => {
       tab.addEventListener('click', () => {
         if (tab.dataset.view === this.detailView) return;
-        this.setDetailView(tab.dataset.view);
+        this.setDetailView(tab.dataset.view, false, true);
         window.scrollTo({ top: 0 });
       });
     });
@@ -1501,7 +1758,7 @@ const components = {
       const i = views.indexOf(this.detailView);
       const next = e.key === 'Home' ? views[0] : e.key === 'End' ? views[views.length - 1]
         : views[(i + (e.key === 'ArrowRight' ? 1 : views.length - 1)) % views.length];
-      this.setDetailView(next, true);
+      this.setDetailView(next, true, true);
       window.scrollTo({ top: 0 });
     });
   },
@@ -1526,466 +1783,1365 @@ const components = {
 
 
   // --- 4. SCENARIO EDITOR FORM (DYNAMIC BUILDER & WIZARD) ---
+  //
+  // Seven editing steps (simRules.SECTIONS: the overview and timings first;
+  // governance, sign-off and standards last) and a final Review step. Every
+  // step opens at its heading, which says what "complete" means for it. The
+  // sidebar (a menu on small screens) names every step with its status in
+  // words and icons. Drafts save in place at any time; marking a scenario
+  // ready for use happens from the Review step.
 
+  REVIEW_TAB: 'tab-review',
+  _fieldSeq: 0,
+
+  stepLabel(tabId) {
+    return simRules.SECTIONS.find(s => s.id === tabId)?.label || 'Review scenario';
+  },
+
+  // Cancel (Close once saved) leaves the editor: straight away when nothing
+  // changed, otherwise after confirming. A saved scenario opens its page.
   async cancelForm() {
-    const ok = await app.confirm({
-      title: 'Discard unsaved edits?',
-      message: 'Any changes made in the scenario editor will be lost.',
-      confirmText: 'Discard',
+    if (!(await this.confirmLeaveEditor())) return;
+    this.markEditorClean();
+    const id = document.getElementById('form-scenario-id').value;
+    if (id) this.viewScenarioDetail(id);
+    else app.navigate('dashboard');
+  },
+
+  // --- Dirty tracking ---
+  // The baseline is a snapshot of the collected form taken once it's built
+  // (and again after each save). Changing step, focusing or re-rendering
+  // doesn't change the collected data, so only real edits count.
+  editorSnapshot() {
+    try { return JSON.stringify({ s: this.collectScenarioFromForm(), p: document.getElementById('form-programme')?.value || '' }); }
+    catch { return null; }
+  },
+
+  markEditorClean() {
+    this.editorBaseline = this.editorSnapshot();
+  },
+
+  isEditorDirty() {
+    if (!document.getElementById('form-code')) return false;
+    return this.editorBaseline != null && this.editorSnapshot() !== this.editorBaseline;
+  },
+
+  // Resolves true when it's fine to leave the editor.
+  async confirmLeaveEditor(message = 'Your changes to this scenario haven’t been saved.') {
+    if (!this.isEditorDirty()) return true;
+    return app.confirm({
+      title: 'Discard unsaved changes?',
+      message,
+      confirmText: 'Discard changes',
+      cancelText: 'Keep editing',
       danger: true
     });
-    if (ok) app.navigate('dashboard');
+  },
+
+  // Screen-reader announcement for changes that don't move focus (phase
+  // moves, saves).
+  editorAnnounce(message) {
+    const live = document.getElementById('editor-live');
+    if (!live) return;
+    live.textContent = '';
+    setTimeout(() => { live.textContent = message; }, 40);
+  },
+
+  // --- Steps and navigation ---
+
+  // The step list: number, name, "Required" on the sections readiness needs,
+  // and a status line (filled in by updateEditorProgress).
+  renderEditorNav() {
+    const list = document.getElementById('editor-steps');
+    if (!list) return;
+    list.innerHTML = this.EDITOR_TABS.map((id, i) => {
+      const sec = simRules.SECTIONS.find(s => s.id === id);
+      return `
+        <li>
+          <button type="button" class="editor-tab sec-${sec ? sec.key : 'review'}" data-step="${id}">
+            <span class="step-num" aria-hidden="true">${i + 1}</span>
+            <span class="step-text">
+              <span class="step-label">${esc(this.stepLabel(id))}${sec?.required ? ' <span class="step-req">Required</span>' : ''}</span>
+              <span class="step-status"></span>
+            </span>
+          </button>
+        </li>`;
+    }).join('');
+    list.querySelectorAll('.editor-tab').forEach(b => b.addEventListener('click', () => this.goToStep(b.dataset.step)));
+  },
+
+  // Change step from the step list, Previous / Next or a link: the new step
+  // starts at its heading, which takes keyboard focus.
+  goToStep(tabId, { focusHeading = true } = {}) {
+    this.switchEditorTab(tabId);
+    if (focusHeading) this.focusStepHeading(tabId);
+  },
+
+  focusStepHeading(tabId) {
+    const heading = document.getElementById(`${tabId}-title`);
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    // Below the sticky top bar (scroll-margin-top on .step-head). Skip the
+    // jump when the heading is already near the top of the screen.
+    const head = heading.closest('.step-head') || heading;
+    const top = head.getBoundingClientRect().top;
+    const bar = document.querySelector('.app-header')?.getBoundingClientRect().bottom || 0;
+    if (top < bar || top > bar + window.innerHeight * 0.3) head.scrollIntoView({ block: 'start' });
   },
 
   switchEditorTab(tabId) {
+    if (!this.EDITOR_TABS.includes(tabId)) tabId = this.EDITOR_TABS[0];
     this.currentFormTab = tabId;
-
-    // Stepper states: current step is active, earlier steps show completed
-    const currentIdx = this.EDITOR_TABS.indexOf(tabId);
-    const tabs = document.querySelectorAll('#editor-tabs-container .editor-tab');
-    tabs.forEach((tab, i) => {
-      tab.classList.toggle('active', i === currentIdx);
-      tab.classList.toggle('completed', i < currentIdx);
-      tab.setAttribute('aria-selected', i === currentIdx ? 'true' : 'false');
-      const num = tab.querySelector('.step-num');
-      if (num) num.innerHTML = i < currentIdx ? '<i class="fa-solid fa-check"></i>' : String(i + 1);
+    const idx = this.EDITOR_TABS.indexOf(tabId);
+    document.querySelectorAll('#editor-steps .editor-tab').forEach(tab => {
+      const on = tab.dataset.step === tabId;
+      tab.classList.toggle('active', on);
+      if (on) tab.setAttribute('aria-current', 'step');
+      else tab.removeAttribute('aria-current');
     });
+    const current = document.getElementById('editor-steps-current');
+    if (current) current.textContent = `Step ${idx + 1} of ${this.EDITOR_TABS.length} · ${this.stepLabel(tabId)}`;
+    this.toggleEditorSteps(false);
 
-    // Toggle forms display
-    const groups = document.querySelectorAll('.form-tab-group');
-    groups.forEach(g => {
-      if (g.id === tabId) {
-        g.style.display = 'block';
-      } else {
-        g.style.display = 'none';
-      }
-    });
+    document.querySelectorAll('#form-tabs-content > .form-tab-group').forEach(g => { g.hidden = g.id !== tabId; });
+    document.getElementById(tabId)?.querySelectorAll('textarea.auto-grow').forEach(t => this.autoGrow(t));
+    if (tabId === this.REVIEW_TAB) this.renderReviewStep();
+    this.updateWizardButtons();
+    this.updateEditorProgress();
+  },
 
-    // Update wizard button displays
-    const prevBtn = document.getElementById('btn-prev-tab');
-    const nextBtn = document.getElementById('btn-next-tab');
-
-    if (currentIdx === 0) {
-      prevBtn.style.visibility = 'hidden';
-    } else {
-      prevBtn.style.visibility = 'visible';
-    }
-
-    if (currentIdx === this.EDITOR_TABS.length - 1) {
-      nextBtn.innerHTML = '<i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save scenario';
-      nextBtn.onclick = () => this.saveScenario();
-    } else {
-      nextBtn.innerHTML = 'Next <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>';
-      nextBtn.onclick = () => this.nextEditorTab();
-    }
+  // Below 960px the step list folds behind a "Step 3 of 8 · …" button.
+  toggleEditorSteps(open) {
+    const toggle = document.getElementById('editor-steps-toggle');
+    if (!toggle) return;
+    const next = open === undefined ? toggle.getAttribute('aria-expanded') !== 'true' : open;
+    toggle.setAttribute('aria-expanded', String(next));
+    document.getElementById('editor-tabs-container')?.classList.toggle('is-open', next);
   },
 
   nextEditorTab() {
     const idx = this.EDITOR_TABS.indexOf(this.currentFormTab);
-    if (idx < this.EDITOR_TABS.length - 1) {
-      this.switchEditorTab(this.EDITOR_TABS[idx + 1]);
-    }
+    if (idx < this.EDITOR_TABS.length - 1) this.goToStep(this.EDITOR_TABS[idx + 1]);
   },
 
   prevEditorTab() {
     const idx = this.EDITOR_TABS.indexOf(this.currentFormTab);
-    if (idx > 0) {
-      this.switchEditorTab(this.EDITOR_TABS[idx - 1]);
+    if (idx > 0) this.goToStep(this.EDITOR_TABS[idx - 1]);
+  },
+
+  // Header and footer actions for the editor's mode.
+  //   new / draft: Save draft (stays here) · Review and mark ready
+  //   live (in use): Save changes (stays here) · Save and close
+  applyEditorMode() {
+    const live = this.editorMode === 'live';
+    const primary = document.getElementById('btn-save-scenario');
+    if (primary) {
+      primary.innerHTML = live
+        ? '<i class="fa-solid fa-circle-check" aria-hidden="true"></i> <span class="btn-save-label">Save and close</span>'
+        : '<i class="fa-solid fa-clipboard-check" aria-hidden="true"></i> <span class="btn-save-label">Review and mark ready</span>';
+      primary.onclick = () => (live ? this.saveScenario('live', { stay: false }) : this.goToStep(this.REVIEW_TAB));
+    }
+    const save = document.getElementById('btn-save-draft');
+    if (save) {
+      save.innerHTML = `<i class="fa-regular fa-floppy-disk" aria-hidden="true"></i> <span>${live ? 'Save changes' : 'Save draft'}</span>`;
+      save.onclick = () => this.saveScenario(live ? 'live' : 'draft', { stay: true });
+    }
+    const cancel = document.getElementById('btn-editor-cancel');
+    if (cancel) cancel.textContent = document.getElementById('form-scenario-id')?.value ? 'Close' : 'Cancel';
+    const desc = document.getElementById('editor-desc');
+    if (desc) {
+      desc.textContent = live
+        ? 'This scenario is in use. Your changes apply once you save them.'
+        : 'Save a draft at any time. Mark it ready for use from the final review.';
     }
   },
 
-  // Dynamic Repeaters management
-  addTechOutcomeRow(outcome = '', mapping = '') {
-    const container = document.getElementById('tech-outcomes-repeater');
+  // Previous / Next name where they go ("Next: Patient & SBAR"). On the
+  // Review step, Next becomes the main action.
+  updateWizardButtons() {
+    const idx = this.EDITOR_TABS.indexOf(this.currentFormTab);
+    const prev = this.EDITOR_TABS[idx - 1];
+    const next = this.EDITOR_TABS[idx + 1];
+    const navText = (dir, tabId) => `<span class="wizard-nav-text"><span class="wizard-nav-dir">${dir}<span class="wizard-nav-colon">:</span></span> <span class="wizard-nav-dest">${esc(this.stepLabel(tabId))}</span></span>`;
+
+    const prevBtn = document.getElementById('btn-prev-tab');
+    if (prevBtn) {
+      prevBtn.style.visibility = prev ? 'visible' : 'hidden';
+      if (prev) {
+        prevBtn.innerHTML = `<i class="fa-solid fa-arrow-left" aria-hidden="true"></i>${navText('Previous', prev)}`;
+        prevBtn.onclick = () => this.goToStep(prev);
+      }
+    }
+    const nextBtn = document.getElementById('btn-next-tab');
+    if (!nextBtn) return;
+    nextBtn.classList.remove('is-blocked');
+    nextBtn.removeAttribute('aria-disabled');
+    nextBtn.removeAttribute('aria-describedby');
+    if (next) {
+      nextBtn.innerHTML = `${navText('Next', next)}<i class="fa-solid fa-arrow-right" aria-hidden="true"></i>`;
+      nextBtn.onclick = () => this.goToStep(next);
+    } else if (this.editorMode === 'live') {
+      nextBtn.innerHTML = '<i class="fa-solid fa-circle-check" aria-hidden="true"></i> Save and close';
+      nextBtn.onclick = () => this.saveScenario('live', { stay: false });
+    } else {
+      nextBtn.innerHTML = '<i class="fa-solid fa-circle-check" aria-hidden="true"></i> Mark ready for use';
+      nextBtn.onclick = () => this.markReadyFromReview();
+      const s = this.collectScenarioFromForm();
+      if (!simRules.readiness(s).ready || this.editorClientErrors(s).length) {
+        nextBtn.classList.add('is-blocked');
+        nextBtn.setAttribute('aria-disabled', 'true');
+        nextBtn.setAttribute('aria-describedby', 'review-readiness-title');
+      }
+    }
+  },
+
+  // "Mark ready for use" on the Review step. While details are missing it
+  // points at the list instead of saving.
+  markReadyFromReview() {
+    const s = this.collectScenarioFromForm();
+    const blocked = this.editorClientErrors(s).length || simRules.readiness(s).missing.length;
+    if (blocked) {
+      const box = document.getElementById('review-readiness');
+      if (box) {
+        box.focus({ preventScroll: true });
+        box.scrollIntoView({ block: 'center' });
+      }
+      return;
+    }
+    this.saveScenario('ready');
+  },
+
+  // --- Completion, status and live hints ---
+
+  // Step statuses (in words and icons), each step's "complete when" list, the
+  // section count, the save state and the timing hints. Runs after every
+  // edit (batched to one per frame).
+  updateEditorProgress() {
+    if (!document.getElementById('form-code')) return;
+    this.updateTimingUI();
+    let s;
+    try { s = this.collectScenarioFromForm(); } catch { return; }
+    const sections = simRules.sectionStatus(s);
+    const { missing } = simRules.readiness(s);
+    let complete = 0;
+    for (const sec of sections) {
+      if (sec.state === 'complete') complete++;
+      const problems = document.getElementById(sec.id)?.querySelectorAll('[aria-invalid="true"]').length || 0;
+      const status = problems
+        ? { cls: 'is-error', icon: 'fa-solid fa-triangle-exclamation', text: `${problems} problem${problems === 1 ? '' : 's'} to fix` }
+        : sec.state === 'complete'
+          ? { cls: 'is-complete', icon: 'fa-solid fa-circle-check', text: 'Complete' }
+          : sec.neededForUse.length
+            ? { cls: 'is-needed', icon: 'fa-solid fa-circle-exclamation', text: `${sec.neededForUse.length} needed for use` }
+            : sec.state === 'partial'
+              ? { cls: 'is-partial', icon: 'fa-solid fa-circle-half-stroke', text: `In progress · ${sec.done} of ${sec.total}` }
+              : { cls: 'is-empty', icon: 'fa-regular fa-circle', text: sec.required ? 'Not started' : 'Optional · not started' };
+      this.setStepStatus(sec.id, status, sec);
+      this.renderStepCriteria(sec);
+    }
+    const ready = missing.length === 0;
+    const live = this.editorMode === 'live';
+    this.setStepStatus(this.REVIEW_TAB, ready
+      ? { cls: 'is-complete', icon: 'fa-solid fa-circle-check', text: live ? 'Ready for use' : 'Ready to mark ready' }
+      : { cls: 'is-needed', icon: 'fa-solid fa-list-check', text: `${missing.length} detail${missing.length === 1 ? '' : 's'} needed for use` });
+
+    const progress = document.getElementById('editor-progress');
+    if (progress && progress.dataset.done !== `${complete}`) {
+      progress.dataset.done = `${complete}`;
+      progress.innerHTML = `<span class="wizard-progress-bar" aria-hidden="true"><span style="width:${(complete / sections.length) * 100}%"></span></span>${complete} of ${sections.length} sections complete`;
+    }
+    this.refreshPhaseHeads();
+    this.updateCodeHint(s);
+    this.updateAspihSummary(s);
+    this.updateDebriefHint();
+    this.updateSaveState();
+  },
+
+  setStepStatus(tabId, status, sec = null) {
+    const tab = document.querySelector(`#editor-steps .editor-tab[data-step="${tabId}"]`);
+    if (!tab) return;
+    const idx = this.EDITOR_TABS.indexOf(tabId);
+    const key = `${status.cls}|${status.text}`;
+    if (tab.dataset.status !== key) {
+      tab.dataset.status = key;
+      tab.classList.remove('is-error', 'is-complete', 'is-needed', 'is-partial', 'is-empty');
+      tab.classList.add(status.cls);
+      tab.querySelector('.step-status').innerHTML = `<i class="${status.icon}" aria-hidden="true"></i> ${esc(status.text)}`;
+    }
+    // The accessible name keeps the visible name and adds the position.
+    tab.setAttribute('aria-label', `Step ${idx + 1} of ${this.EDITOR_TABS.length}: ${this.stepLabel(tabId)}${sec?.required ? ', required' : ''}, ${status.text}`);
+  },
+
+  // "Complete when it has: ✓ Title ○ Summary …": each item jumps to its field.
+  renderStepCriteria(sec) {
+    const box = document.getElementById(`${sec.id}-criteria`);
+    if (!box) return;
+    const sig = sec.criteria.map(c => (c.done ? 1 : 0)).join('');
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    box.innerHTML = `
+      <span class="criteria-lead">${sec.state === 'complete' ? '<i class="fa-solid fa-circle-check" aria-hidden="true"></i> Complete. It has:' : 'Complete when it has:'}</span>
+      <ul class="criteria-list">
+        ${sec.criteria.map((c, i) => `
+          <li><button type="button" class="criteria-chip${c.done ? ' is-done' : ''}" data-crit="${i}">
+            <i class="${c.done ? 'fa-solid fa-circle-check' : 'fa-regular fa-circle'}" aria-hidden="true"></i> ${esc(c.label)}<span class="sr-only">${c.done ? ', done' : ', to do'}</span>
+          </button></li>`).join('')}
+      </ul>`;
+    box.querySelectorAll('[data-crit]').forEach(b => b.addEventListener('click', () => this.goToCriterion(sec.criteria[+b.dataset.crit])));
+  },
+
+  goToCriterion(c) {
+    if (c.path && this.editorInputFor(c.path)) this.goToEditorField(c.path);
+    else if (c.target) this.focusEditorTarget(c.target);
+  },
+
+  // Open the step holding a list (outcomes, phases, standards…) and focus its
+  // first field, or its Add button when it's empty.
+  focusEditorTarget(targetId) {
+    const el = document.getElementById(targetId);
+    if (!el) return;
+    const step = el.closest('.form-tab-group')?.id;
+    if (step && step !== this.currentFormTab) this.switchEditorTab(step);
+    const field = [...el.querySelectorAll('input:not([type="hidden"]), textarea, select, .phase-toggle')].find(f => f.offsetParent !== null);
+    const add = document.querySelector(`[data-add-for="${targetId}"]`);
+    const target = field || add || el;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'center' });
+  },
+
+  // Footer: "Unsaved changes", "Draft saved at 14:05", "Not saved yet".
+  updateSaveState() {
+    const el = document.getElementById('editor-save-state');
+    if (!el) return;
+    const dirty = this.isEditorDirty();
+    const time = this.lastSavedAt ? this.lastSavedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    let html, cls = '';
+    if (this.editorSaving) html = '<i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> Saving…';
+    else if (dirty) { html = '<i class="fa-solid fa-circle-dot" aria-hidden="true"></i> Unsaved changes'; cls = 'is-dirty'; }
+    else if (this.lastSavedAt) { html = `<i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${this.lastSaveKind === 'draft' ? 'Draft saved' : 'Saved'} at ${esc(time)}`; cls = 'is-saved'; }
+    else if (document.getElementById('form-scenario-id')?.value) html = 'No unsaved changes';
+    else html = 'Not saved yet';
+    if (el.dataset.html !== html) {
+      el.dataset.html = html;
+      el.innerHTML = html;
+      el.className = `save-state ${cls}`;
+    }
+  },
+
+  // A code another scenario already uses is flagged (not refused: codes are
+  // local references, and SimHub doesn't enforce a pattern).
+  updateCodeHint(s) {
+    const hint = document.getElementById('form-code-dup');
+    if (!hint) return;
+    const code = String(s.code || '').trim().toLowerCase();
+    const other = code && this.allScenarios.find(x => x.id !== s.id && String(x.code || '').trim().toLowerCase() === code);
+    hint.hidden = !other;
+    if (other) hint.innerHTML = `<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${esc(other.title || 'Another scenario')} already uses this code. A unique code is easier to find.`;
+  },
+
+  updateAspihSummary(s) {
+    const el = document.getElementById('aspih-summary');
+    if (!el) return;
+    const { counts, total, reviewed } = simRules.aspihSummary(s.aspihMapping);
+    const text = `${reviewed} of ${total} reviewed · ${counts.met} met · ${counts['needs-work']} needs work · ${counts['not-applicable']} not applicable`;
+    if (el.textContent !== text) el.textContent = text;
+  },
+
+  // --- Session timing ---
+  // Prebrief + scenario + debrief = parts total. The total session is that
+  // sum unless "Allow extra time" is ticked, when the author sets a longer
+  // total and the extra is shown as setup / transition time. A saved total
+  // that doesn't match is kept and explained, never rewritten: shorter than
+  // the parts is flagged with a one-click fix.
+
+  readMinutes(id) {
+    const el = document.getElementById(id);
+    const raw = el?.value.trim();
+    if (!el || raw === '') return null;
+    const n = Number(raw);
+    return Number.isInteger(n) && n >= 0 ? n : null;
+  },
+
+  updateTimingUI() {
+    const custom = document.getElementById('form-total-custom');
+    const total = document.getElementById('form-totalSessionTime');
+    const hint = document.getElementById('session-hint');
+    if (!custom || !total || !hint) return;
+    const pre = this.readMinutes('form-prebrief-duration');
+    const run = this.readMinutes('form-duration');
+    const deb = this.readMinutes('form-debriefDuration');
+    const sum = (pre || 0) + (run || 0) + (deb || 0);
+    const sumEl = document.getElementById('timing-sum');
+    if (sumEl) sumEl.textContent = `${sum} min`;
+
+    if (!custom.checked) {
+      if (total.value !== String(sum)) total.value = String(sum);
+      total.readOnly = true;
+    } else {
+      total.readOnly = false;
+    }
+    const totalVal = this.readMinutes('form-totalSessionTime');
+    const flagged = total.getAttribute('aria-invalid') === 'true';
+    let html = '', warn = false;
+    if (!custom.checked) {
+      html = 'Worked out from prebrief + scenario + debrief.';
+    } else if (total.value.trim() === '') {
+      html = `No total entered.${this.editorTimingNote ? ` ${this.editorTimingNote}` : ''}`;
+      warn = true;
+    } else if (totalVal === null) {
+      html = '';
+    } else if (totalVal === sum) {
+      html = 'The same as prebrief + scenario + debrief.';
+    } else if (totalVal > sum) {
+      html = `Includes ${totalVal - sum} min for setup, transitions or breaks.`;
+    } else if (!flagged) {
+      html = `Shorter than prebrief + scenario + debrief (${sum} min). The total must cover them.`;
+      warn = true;
+    }
+    if (custom.checked && totalVal !== sum) html += ` <button type="button" class="link-btn" id="btn-use-session-total">Use ${sum} min</button>`;
+    hint.classList.toggle('is-warning', warn);
+    if (hint.dataset.html !== html) {
+      hint.dataset.html = html;
+      hint.innerHTML = html;
+      document.getElementById('btn-use-session-total')?.addEventListener('click', () => {
+        total.value = String(sum);
+        total.dispatchEvent(new Event('input', { bubbles: true }));
+        total.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    }
+    const note = (id, label, value, field) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const text = `${label}: ${value === null ? 'not set' : `${value} min`}, set in Overview & timing.`;
+      if (el.dataset.text === text) return;
+      el.dataset.text = text;
+      el.innerHTML = `<i class="fa-regular fa-clock" aria-hidden="true"></i> ${esc(text)} <button type="button" class="link-btn" data-goto="${field}">Change</button>`;
+      el.querySelector('[data-goto]').addEventListener('click', () => this.goToEditorField(field));
+    };
+    note('prebrief-time-note', 'Prebrief time', pre, 'prebrief.duration');
+    note('debrief-time-note', 'Debrief time', deb, 'overview.debriefDuration');
+  },
+
+  // Timing fields are checked as soon as each is changed, with the reason
+  // on the field (the same rules the save applies).
+  TIMING_PATHS: ['prebrief.duration', 'overview.duration', 'overview.debriefDuration', 'overview.totalSessionTime',
+    'debrief.reactions.duration', 'debrief.description.duration', 'debrief.summary.duration'],
+
+  validateTimingFields() {
+    this.updateTimingUI(); // a worked-out total first takes its new value
+    let s;
+    try { s = this.collectScenarioFromForm(); } catch { return; }
+    const problems = this.editorClientErrors(s).filter(p => this.TIMING_PATHS.includes(p.path));
+    for (const path of this.TIMING_PATHS) {
+      const input = this.editorInputFor(path);
+      if (!input) continue;
+      const p = problems.find(x => x.path === path);
+      if (p) this.setFieldError(input, p.message);
+      else this.clearFieldError(input);
+    }
+    this.updateTimingUI();
+  },
+
+  // "Reactions 3 + description 3 + summary 4 = 10 min, leaving 20 min of the
+  // 30 min debrief for analysis."
+  updateDebriefHint() {
+    const el = document.getElementById('debrief-hint');
+    if (!el) return;
+    const r = this.readMinutes('form-debrief-reactions-dur'), d = this.readMinutes('form-debrief-desc-dur'), s = this.readMinutes('form-debrief-sum-dur');
+    const total = this.readMinutes('form-debriefDuration');
+    const used = (r || 0) + (d || 0) + (s || 0);
+    let text = `Reactions ${r ?? 0} + description ${d ?? 0} + summary ${s ?? 0} = ${used} min`;
+    let warn = false;
+    if (total !== null && used > total) { text += `, more than the ${total} min debrief.`; warn = true; }
+    else if (total !== null) text += `, leaving ${total - used} min of the ${total} min debrief for analysis.`;
+    else text += '.';
+    el.classList.toggle('is-warning', warn);
+    if (el.textContent !== text) el.textContent = text;
+  },
+
+  // --- Field errors ---
+
+  clearEditorErrors() {
+    document.querySelectorAll('#scenario-form .field-error').forEach(el => el.remove());
+    document.querySelectorAll('#scenario-form [aria-invalid="true"]').forEach(el => {
+      el.removeAttribute('aria-invalid');
+      const ids = (el.getAttribute('aria-describedby') || '').split(' ').filter(x => x && !x.endsWith('-error'));
+      if (ids.length) el.setAttribute('aria-describedby', ids.join(' '));
+      else el.removeAttribute('aria-describedby');
+    });
+    const box = document.getElementById('editor-errors');
+    if (box) { box.hidden = true; box.innerHTML = ''; }
+  },
+
+  editorInputFor(path) {
+    const id = simRules.FIELDS[path]?.input;
+    return id ? document.getElementById(id) : null;
+  },
+
+  // The reason under the field, linked with aria-describedby.
+  setFieldError(input, message) {
+    document.getElementById(`${input.id}-error`)?.remove();
+    input.setAttribute('aria-invalid', 'true');
+    const msg = document.createElement('p');
+    msg.className = 'field-error';
+    msg.id = `${input.id}-error`;
+    msg.innerHTML = '<i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ';
+    msg.append(message);
+    (input.closest('.form-group') || input.parentElement).appendChild(msg);
+    const ids = (input.getAttribute('aria-describedby') || '').split(' ').filter(x => x && x !== msg.id);
+    input.setAttribute('aria-describedby', [...ids, msg.id].join(' '));
+  },
+
+  // Mark each field, list every problem in a summary at the top of the form,
+  // then open the first problem's step and focus its field.
+  showEditorErrors(errors, { title, offerDraft = false } = {}) {
+    this.clearEditorErrors();
+    const box = document.getElementById('editor-errors');
+    errors.forEach(err => {
+      const input = this.editorInputFor(err.path);
+      if (input) this.setFieldError(input, err.message);
+    });
+    if (box) {
+      const heading = title || (errors.length === 1 ? 'One thing to fix before saving' : `${errors.length} things to fix before saving`);
+      box.innerHTML = `
+        <p class="editor-errors-title"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ${esc(heading)}</p>
+        <ul>${errors.map(e => `<li>${this.editorInputFor(e.path) ? `<button type="button" class="link-btn" data-goto="${esc(e.path)}">${esc(e.message)}</button>` : esc(e.message)}</li>`).join('')}</ul>
+        ${offerDraft ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-errors-save-draft"><i class="fa-regular fa-floppy-disk" aria-hidden="true"></i> Save as a draft instead</button>` : ''}`;
+      box.hidden = false;
+      box.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => this.goToEditorField(b.dataset.goto)));
+      document.getElementById('btn-errors-save-draft')?.addEventListener('click', () => this.saveScenario('draft', { stay: true }));
+    }
+    this.updateEditorProgress();
+    const first = errors.find(e => this.editorInputFor(e.path));
+    if (first) this.goToEditorField(first.path);
+    else box?.focus();
+  },
+
+  goToEditorField(path) {
+    const step = simRules.FIELDS[path]?.step;
+    if (step && step !== this.currentFormTab) this.switchEditorTab(step);
+    const input = this.editorInputFor(path);
+    if (input) {
+      input.focus({ preventScroll: true });
+      input.scrollIntoView({ block: 'center' });
+    }
+  },
+
+  // A field the author edits loses its error straight away.
+  clearFieldError(input) {
+    if (input?.getAttribute?.('aria-invalid') !== 'true') return;
+    document.getElementById(`${input.id}-error`)?.remove();
+    input.removeAttribute('aria-invalid');
+    const ids = (input.getAttribute('aria-describedby') || '').split(' ').filter(x => x && x !== `${input.id}-error`);
+    if (ids.length) input.setAttribute('aria-describedby', ids.join(' '));
+    else input.removeAttribute('aria-describedby');
+    const path = Object.keys(simRules.FIELDS).find(k => simRules.FIELDS[k].input === input.id);
+    const box = document.getElementById('editor-errors');
+    box?.querySelector(`[data-goto="${CSS.escape(path || '')}"]`)?.closest('li')?.remove();
+    if (box && !box.querySelector('li')) { box.hidden = true; box.innerHTML = ''; }
+  },
+
+  // Textareas grow with their content (CSS field-sizing where supported).
+  autoGrow(el) {
+    if (this.fieldSizing === undefined) this.fieldSizing = !!window.CSS?.supports?.('field-sizing', 'content');
+    if (this.fieldSizing || !el || el.offsetParent === null) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + 2}px`;
+  },
+
+  // --- Repeaters ---
+  // Lists of rows (outcomes, handovers, roles…). Every field has a visible
+  // label tied to it. Empty lists show only their "Add …" button.
+
+  // A labelled field with a unique id. `control` is one input, textarea or
+  // select without an id.
+  rowField(label, control, cls = '') {
+    const id = `fld-${++this._fieldSeq}`;
+    return `<div class="form-group${cls ? ` ${cls}` : ''}"><label for="${id}">${label}</label>${control.replace(/^(\s*<(?:input|textarea|select))/, `$1 id="${id}"`)}</div>`;
+  },
+
+  repeaterRow(containerId, layout, noun, inner) {
+    const container = document.getElementById(containerId);
     const row = document.createElement('div');
-    row.className = 'repeater-card form-row-2';
-    row.innerHTML = `
-      <button type="button" class="icon-btn danger repeater-remove" onclick="this.parentElement.remove()" aria-label="Remove this entry" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
-      <div class="form-group">
-        <label>Outcome Description</label>
-        <input type="text" class="tech-outcome-desc" value="${esc(outcome)}" placeholder="e.g. Recognise acute PE">
-      </div>
-      <div class="form-group">
-        <label>Curriculum Mapping</label>
-        <input type="text" class="tech-outcome-map" value="${esc(mapping)}" placeholder="e.g. MBChB Y5 Acute Care">
-      </div>
-    `;
+    row.className = `repeater-card ${layout}`;
+    row.innerHTML = `<button type="button" class="icon-btn danger repeater-remove" aria-label="Remove this ${noun}" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>${inner}`;
     container.appendChild(row);
+    return row;
+  },
+
+  ROW_ADDERS: {
+    tech: 'addTechOutcomeRow', nontech: 'addNonTechOutcomeRow', sbar: 'addSbarRow', facilitator: 'addFacilitatorRow',
+    actor: 'addActorRow', equipment: 'addEquipmentRow', medication: 'addMedicationRow', analysis: 'addDebriefAnalysisRow', version: 'addVersionRow'
+  },
+
+  addRowFromButton(kind) {
+    const row = this[this.ROW_ADDERS[kind]]?.();
+    row?.querySelector('input, textarea, select')?.focus();
+  },
+
+  // Remove a row and put focus somewhere sensible: the next row, else the
+  // previous one, else the list's Add button.
+  removeRepeaterRow(btn) {
+    const row = btn.closest('.repeater-card');
+    const list = row.parentElement;
+    const next = row.nextElementSibling || row.previousElementSibling;
+    row.remove();
+    const target = next?.querySelector('input, textarea, select') || document.querySelector(`[data-add-for="${list.id}"]`);
+    target?.focus();
+    this.editorAnnounce('Removed.');
+  },
+
+  addTechOutcomeRow(outcome = '', mapping = '') {
+    return this.repeaterRow('tech-outcomes-repeater', 'row-wide-narrow', 'outcome', `
+      ${this.rowField('Outcome', `<textarea class="tech-outcome-desc auto-grow" rows="1" placeholder="Something the learner will do, e.g. Recognise and treat acute PE">${esc(outcome)}</textarea>`)}
+      ${this.rowField('Curriculum mapping', `<input type="text" class="tech-outcome-map" value="${esc(mapping)}" placeholder="e.g. MBChB Y5 Acute Care">`)}`);
   },
 
   addNonTechOutcomeRow(outcome = '', mapping = '') {
-    const container = document.getElementById('nontech-outcomes-repeater');
-    const row = document.createElement('div');
-    row.className = 'repeater-card form-row-2';
-    row.innerHTML = `
-      <button type="button" class="icon-btn danger repeater-remove" onclick="this.parentElement.remove()" aria-label="Remove this entry" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
-      <div class="form-group">
-        <label>Outcome Description</label>
-        <input type="text" class="nontech-outcome-desc" value="${esc(outcome)}" placeholder="e.g. Deliver SBAR handover">
-      </div>
-      <div class="form-group">
-        <label>Framework / Domain</label>
-        <input type="text" class="nontech-outcome-map" value="${esc(mapping)}" placeholder="e.g. ANTS - Communication">
-      </div>
-    `;
-    container.appendChild(row);
+    return this.repeaterRow('nontech-outcomes-repeater', 'row-wide-narrow', 'outcome', `
+      ${this.rowField('Outcome', `<textarea class="nontech-outcome-desc auto-grow" rows="1" placeholder="e.g. Deliver a structured SBAR handover">${esc(outcome)}</textarea>`)}
+      ${this.rowField('Framework / domain', `<input type="text" class="nontech-outcome-map" value="${esc(mapping)}" placeholder="e.g. ANTS – Communication">`)}`);
   },
 
   addSbarRow(role = '', situation = '', background = '', assessment = '', recommendation = '') {
-    const container = document.getElementById('sbar-repeater');
-    const row = document.createElement('div');
-    row.className = 'repeater-card';
-    row.innerHTML = `
-      <button type="button" class="icon-btn danger repeater-remove" onclick="this.parentElement.remove()" aria-label="Remove this entry" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
-      <div class="form-group">
-        <label>Role Receiving Handover</label>
-        <input type="text" class="sbar-role" value="${esc(role)}" placeholder="e.g. FY1 Doctor">
-      </div>
+    return this.repeaterRow('sbar-repeater', '', 'handover', `
+      ${this.rowField('Role receiving the handover', `<input type="text" class="sbar-role" value="${esc(role)}" placeholder="e.g. FY1 doctor">`, 'w-lg')}
       <div class="form-row-2">
-        <div class="form-group">
-          <label>S - Situation</label>
-          <textarea class="sbar-s" rows="2" placeholder="Who/what/where...">${esc(situation)}</textarea>
-        </div>
-        <div class="form-group">
-          <label>B - Background</label>
-          <textarea class="sbar-b" rows="2" placeholder="History/context...">${esc(background)}</textarea>
-        </div>
-      </div>
-      <div class="form-row-2">
-        <div class="form-group">
-          <label>A - Assessment</label>
-          <textarea class="sbar-a" rows="2" placeholder="Active concerns...">${esc(assessment)}</textarea>
-        </div>
-        <div class="form-group">
-          <label>R - Recommendation</label>
-          <textarea class="sbar-r" rows="2" placeholder="What is needed...">${esc(recommendation)}</textarea>
-        </div>
-      </div>
-    `;
-    container.appendChild(row);
+        ${this.rowField('S — Situation', `<textarea class="sbar-s auto-grow" rows="2" placeholder="Who, what and where">${esc(situation)}</textarea>`)}
+        ${this.rowField('B — Background', `<textarea class="sbar-b auto-grow" rows="2" placeholder="History and context">${esc(background)}</textarea>`)}
+        ${this.rowField('A — Assessment', `<textarea class="sbar-a auto-grow" rows="2" placeholder="Current concerns and observations">${esc(assessment)}</textarea>`)}
+        ${this.rowField('R — Recommendation', `<textarea class="sbar-r auto-grow" rows="2" placeholder="What is being asked of the learner">${esc(recommendation)}</textarea>`)}
+      </div>`);
   },
 
   addFacilitatorRow(role = '', responsibilities = '', required = 'Essential') {
-    const container = document.getElementById('facilitators-repeater');
-    const row = document.createElement('div');
-    row.className = 'repeater-card form-row-3';
-    row.innerHTML = `
-      <button type="button" class="icon-btn danger repeater-remove" onclick="this.parentElement.remove()" aria-label="Remove this entry" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
-      <div class="form-group">
-        <label>Faculty Role</label>
-        <input type="text" class="fac-role" value="${esc(role)}" placeholder="e.g. Control room tech">
-      </div>
-      <div class="form-group">
-        <label>Responsibilities</label>
-        <input type="text" class="fac-resp" value="${esc(responsibilities)}" placeholder="What they do before/during...">
-      </div>
-      <div class="form-group">
-        <label>Required?</label>
-        <select class="fac-req">
+    return this.repeaterRow('facilitators-repeater', 'row-role', 'facilitator', `
+      ${this.rowField('Faculty role', `<input type="text" class="fac-role" value="${esc(role)}" placeholder="e.g. Control room technician">`)}
+      ${this.rowField('Responsibilities', `<textarea class="fac-resp auto-grow" rows="1" placeholder="What they do before and during the scenario">${esc(responsibilities)}</textarea>`)}
+      ${this.rowField('Required?', `<select class="fac-req">
           <option value="Essential" ${required === 'Essential' ? 'selected' : ''}>Essential</option>
           <option value="Desirable" ${required === 'Desirable' ? 'selected' : ''}>Desirable</option>
-        </select>
-      </div>
-    `;
-    container.appendChild(row);
+          ${required === '' ? '<option value="" selected>Not set</option>' : ''}
+        </select>`)}`);
   },
 
   addActorRow(role = '', purpose = '', script = '') {
-    const container = document.getElementById('actors-repeater');
-    const row = document.createElement('div');
-    row.className = 'repeater-card form-row-2';
-    row.innerHTML = `
-      <button type="button" class="icon-btn danger repeater-remove" onclick="this.parentElement.remove()" aria-label="Remove this entry" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
-      <div class="form-group">
-        <label>Confederate Role Name</label>
-        <input type="text" class="actor-role" value="${esc(role)}" placeholder="e.g. Ward nurse, Relative">
-      </div>
-      <div class="form-group">
-        <label>Purpose in Scenario</label>
-        <input type="text" class="actor-purpose" value="${esc(purpose)}" placeholder="e.g. Provide rescue prompt if PE missed">
-      </div>
-      <div class="form-group span-all">
-        <label>Key Script / Behaviours / Prompt Cues</label>
-        <textarea class="actor-script" rows="2" placeholder="What lines they deliver...">${esc(script)}</textarea>
-      </div>
-    `;
-    container.appendChild(row);
+    return this.repeaterRow('actors-repeater', 'form-row-2', 'role', `
+      ${this.rowField('Role', `<input type="text" class="actor-role" value="${esc(role)}" placeholder="e.g. Ward nurse, relative">`)}
+      ${this.rowField('Purpose in the scenario', `<textarea class="actor-purpose auto-grow" rows="1" placeholder="e.g. Gives a rescue prompt if PE is missed">${esc(purpose)}</textarea>`)}
+      ${this.rowField('Key script, behaviours and prompt cues', `<textarea class="actor-script auto-grow" rows="2" placeholder="Lines they deliver and when">${esc(script)}</textarea>`, 'span-all')}`);
   },
+
+  EQUIPMENT_CATEGORIES: [['Airway / Breathing', 'Airway / Breathing'], ['Circulation', 'Circulation'], ['Diagnostics', 'Diagnostics'], ['Personal Protective Equipment', 'PPE'], ['Other / Misc', 'Other / Misc']],
 
   addEquipmentRow(category = 'Airway / Breathing', item = '', qty = '1') {
-    const container = document.getElementById('equipment-repeater');
-    const row = document.createElement('div');
-    row.className = 'repeater-card form-row-3';
-    row.innerHTML = `
-      <button type="button" class="icon-btn danger repeater-remove" onclick="this.parentElement.remove()" aria-label="Remove this entry" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
-      <div class="form-group">
-        <label>Category</label>
-        <select class="equip-cat">
-          <option value="Airway / Breathing" ${category === 'Airway / Breathing' ? 'selected' : ''}>Airway / Breathing</option>
-          <option value="Circulation" ${category === 'Circulation' ? 'selected' : ''}>Circulation</option>
-          <option value="Diagnostics" ${category === 'Diagnostics' ? 'selected' : ''}>Diagnostics</option>
-          <option value="Personal Protective Equipment" ${category === 'Personal Protective Equipment' ? 'selected' : ''}>PPE</option>
-          <option value="Other / Misc" ${category === 'Other / Misc' ? 'selected' : ''}>Other / Misc</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label>Item Name</label>
-        <input type="text" class="equip-item" value="${esc(item)}" placeholder="e.g. 15L Non-rebreathe mask">
-      </div>
-      <div class="form-group">
-        <label>Qty / Notes</label>
-        <input type="text" class="equip-qty" value="${esc(qty)}" placeholder="e.g. 1, reservoir intact">
-      </div>
-    `;
-    container.appendChild(row);
+    // A saved category outside the list is kept as its own option.
+    const known = this.EQUIPMENT_CATEGORIES.some(([v]) => v === category);
+    return this.repeaterRow('equipment-repeater', 'row-equipment', 'item', `
+      ${this.rowField('Category', `<select class="equip-cat">
+          ${this.EQUIPMENT_CATEGORIES.map(([v, label]) => `<option value="${esc(v)}" ${category === v ? 'selected' : ''}>${esc(label)}</option>`).join('')}
+          ${known ? '' : `<option value="${esc(category)}" selected>${esc(category || 'Not set')}</option>`}
+        </select>`)}
+      ${this.rowField('Item', `<input type="text" class="equip-item" value="${esc(item)}" placeholder="e.g. Non-rebreathe mask">`)}
+      ${this.rowField('Qty / notes', `<input type="text" class="equip-qty" value="${esc(qty)}" placeholder="e.g. 1, reservoir intact">`)}`);
   },
 
-  addMedicationRow(drug = '', route = 'SC', strength = '', notes = '') {
-    const container = document.getElementById('medications-repeater');
-    const row = document.createElement('div');
-    row.className = 'repeater-card form-row-2';
-    row.innerHTML = `
-      <button type="button" class="icon-btn danger repeater-remove" onclick="this.parentElement.remove()" aria-label="Remove this entry" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
-      <div class="form-group">
-        <label>Drug Name</label>
-        <input type="text" class="med-drug" value="${esc(drug)}" placeholder="e.g. Enoxaparin">
-      </div>
-      <div class="form-group">
-        <label>Route</label>
-        <input type="text" class="med-route" value="${esc(route)}" placeholder="e.g. SC, IV bolus, PO">
-      </div>
-      <div class="form-group">
-        <label>Strength Presented</label>
-        <input type="text" class="med-strength" value="${esc(strength)}" placeholder="e.g. 40 mg / 0.4 mL">
-      </div>
-      <div class="form-group">
-        <label>Clinical Notes</label>
-        <input type="text" class="med-notes" value="${esc(notes)}" placeholder="e.g. Check weight and allergies first">
-      </div>
-    `;
-    container.appendChild(row);
+  addMedicationRow(drug = '', route = '', strength = '', notes = '') {
+    return this.repeaterRow('medications-repeater', 'row-medication', 'medication', `
+      ${this.rowField('Drug', `<input type="text" class="med-drug" value="${esc(drug)}" placeholder="e.g. Enoxaparin">`)}
+      ${this.rowField('Route', `<input type="text" class="med-route" value="${esc(route)}" placeholder="e.g. SC, IV, PO">`)}
+      ${this.rowField('Strength presented', `<input type="text" class="med-strength" value="${esc(strength)}" placeholder="e.g. 40 mg / 0.4 mL">`)}
+      ${this.rowField('Notes', `<textarea class="med-notes auto-grow" rows="1" placeholder="e.g. Check weight and allergies first">${esc(notes)}</textarea>`, 'span-all')}`);
   },
 
   addDebriefAnalysisRow(point = '', strategy = 'Advocacy-Inquiry', question = '') {
-    const container = document.getElementById('debrief-analysis-repeater');
-    const row = document.createElement('div');
-    row.className = 'repeater-card';
-    row.innerHTML = `
-      <button type="button" class="icon-btn danger repeater-remove" onclick="this.parentElement.remove()" aria-label="Remove this entry" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
-      <div class="form-row-2">
-        <div class="form-group">
-          <label>Learning Point / Outcome Link</label>
-          <input type="text" class="debrief-analysis-point" value="${esc(point)}" placeholder="e.g. Early recognition of VTE">
-        </div>
-        <div class="form-group">
-          <label>Debrief Strategy</label>
-          <select class="debrief-analysis-strategy">
-            <option value="Advocacy-Inquiry" ${strategy === 'Advocacy-Inquiry' ? 'selected' : ''}>Advocacy-Inquiry (Blended)</option>
-            <option value="Plus-Delta" ${strategy === 'Plus-Delta' ? 'selected' : ''}>Plus-Delta (Action focused)</option>
-            <option value="Directive Feedback" ${strategy === 'Directive Feedback' ? 'selected' : ''}>Directive Feedback (Lecture/Review)</option>
-          </select>
-        </div>
-      </div>
-      <div class="form-group">
-        <label>Suggested Question / Scenario Script Prompt</label>
-        <textarea class="debrief-analysis-question" rows="2" placeholder="I noticed that... I am curious what you were weighing up?">${esc(question)}</textarea>
-      </div>
-    `;
-    container.appendChild(row);
+    const strategies = [['Advocacy-Inquiry', 'Advocacy-Inquiry (blended)'], ['Plus-Delta', 'Plus-Delta (action focused)'], ['Directive Feedback', 'Directive feedback (lecture / review)']];
+    const known = strategies.some(([v]) => v === strategy);
+    return this.repeaterRow('debrief-analysis-repeater', 'form-row-2', 'question', `
+      ${this.rowField('Learning point / outcome link', `<input type="text" class="debrief-analysis-point" value="${esc(point)}" placeholder="e.g. Early recognition of VTE">`)}
+      ${this.rowField('Debrief strategy', `<select class="debrief-analysis-strategy">
+          ${strategies.map(([v, label]) => `<option value="${esc(v)}" ${strategy === v ? 'selected' : ''}>${esc(label)}</option>`).join('')}
+          ${known ? '' : `<option value="${esc(strategy)}" selected>${esc(strategy || 'Not set')}</option>`}
+        </select>`)}
+      ${this.rowField('Suggested question or script', `<textarea class="debrief-analysis-question auto-grow" rows="2" placeholder="I noticed that… I’m curious what you were weighing up?">${esc(question)}</textarea>`, 'span-all')}`);
   },
 
   addVersionRow(version = '', date = '', author = '', change = '') {
-    const container = document.getElementById('history-repeater');
-    const row = document.createElement('div');
-    row.className = 'repeater-card form-row-2';
-    row.innerHTML = `
-      <button type="button" class="icon-btn danger repeater-remove" onclick="this.parentElement.remove()" aria-label="Remove this entry" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
-      <div class="form-group">
-        <label>Version</label>
-        <input type="text" class="hist-ver" value="${esc(version)}" placeholder="e.g. 1.0">
-      </div>
-      <div class="form-group">
-        <label>Date (DD/MM/YYYY)</label>
-        <input type="text" class="hist-date" value="${esc(date)}" placeholder="e.g. 27/05/2026">
-      </div>
-      <div class="form-group">
-        <label>Author</label>
-        <input type="text" class="hist-auth" value="${esc(author)}" placeholder="e.g. Dr. Smith">
-      </div>
-      <div class="form-group">
-        <label>Summary of Changes</label>
-        <input type="text" class="hist-change" value="${esc(change)}" placeholder="e.g. Initial creation">
-      </div>
-    `;
-    container.appendChild(row);
+    return this.repeaterRow('history-repeater', 'row-version', 'version', `
+      ${this.rowField('Version', `<input type="text" class="hist-ver" value="${esc(version)}" placeholder="e.g. 1.1">`)}
+      ${this.rowField('Date', `<input type="text" class="hist-date" value="${esc(date)}" placeholder="YYYY-MM-DD">`)}
+      ${this.rowField('Author', `<input type="text" class="hist-auth" value="${esc(author)}" placeholder="e.g. Dr Smith">`)}
+      ${this.rowField('Summary of changes', `<textarea class="hist-change auto-grow" rows="1" placeholder="e.g. Updated observations in phase 2">${esc(change)}</textarea>`)}`);
   },
 
-  // Progression phases repeater is more nested, lets build a custom card
-  addPhaseRow(phaseData = null) {
-    const container = document.getElementById('phases-repeater');
-    const phaseIndex = container.children.length;
-    const p = phaseData || {
-      phaseName: `Phase ${phaseIndex + 1}`,
-      trigger: '',
-      duration: '3-5 minutes',
-      vitals: { hr: '', rr: '', spo2: '', bp: '', temp: '', gcs: '' },
-      patientPresentation: { appearance: '', mood: '', communication: '', keyLines: '' },
-      expectedActions: [],
-      cues: [],
-      investigations: []
-    };
+  // --- Progression phases ---
+  // An ordered list of cards. Collapsed, a card shows the phase's name,
+  // duration, entry trigger and target observations; expanded, every field
+  // with a visible label. Cards move up and down, duplicate, and delete with
+  // Undo, without losing anything typed (cards move as they are; a duplicate
+  // is built from the card's collected data).
 
-    const card = document.createElement('div');
-    card.className = 'phase-editor';
-    const subRow = (cls1, val1, ph1, cls2, val2, ph2, label) => `
-                <div class="inline-row">
-                  <input type="text" class="${cls1}" value="${esc(val1)}" placeholder="${ph1}" aria-label="${label} — first field">
-                  <input type="text" class="${cls2} grow-2" value="${esc(val2)}" placeholder="${ph2}" aria-label="${label} — detail">
-                  <button type="button" class="icon-btn" onclick="this.parentElement.remove()" aria-label="Remove ${label.toLowerCase()}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
-                </div>`;
-    const vitalField = (cls, key, label, ph) => `
-        <div class="form-group">
-          <label><span class="vital-dot ${cls}" aria-hidden="true"></span>${label}</label>
-          <input type="text" class="phase-vital-${key}" value="${esc(p.vitals?.[key] || '')}" placeholder="${ph}">
+  MAX_PHASES: 20,
+
+  PHASE_SUBS: {
+    inv: {
+      list: '.phase-investigations-repeater', noun: 'investigation',
+      a: { cls: 'inv-name', label: 'Investigation', key: 'name', ph: 'e.g. 12-lead ECG, ABG on air' },
+      b: { cls: 'inv-result', label: 'Result given to learners', key: 'result', ph: 'e.g. Sinus tachycardia, rate 118' }
+    },
+    act: {
+      list: '.phase-actions-repeater', noun: 'expected action',
+      a: { cls: 'act-role', label: 'Who', key: 'role', ph: 'e.g. Lead, Team', narrow: true },
+      b: { cls: 'act-desc', label: 'Expected action', key: 'action', ph: 'e.g. Recognises hypoxia and starts high-flow oxygen' }
+    },
+    cue: {
+      list: '.phase-cues-repeater', noun: 'rescue prompt',
+      a: { cls: 'cue-cond', label: 'When', key: 'condition', ph: 'e.g. If no oxygen by 5 minutes' },
+      b: { cls: 'cue-prompt', label: 'Prompt or cue', key: 'cue', ph: 'e.g. Nurse asks: “Should I put some oxygen on?”' }
+    }
+  },
+
+  phaseCardHtml(p, uid) {
+    const id = (k) => `${uid}-${k}`;
+    const pres = p.patientPresentation || {};
+    const hasPres = ['appearance', 'mood', 'communication', 'keyLines'].some(k => String(pres[k] ?? '').trim());
+    const v = p.vitals || {};
+    const vital = (key, label, unit, ph, dot) => `
+          <div class="form-group vital-field">
+            <label for="${id(`v-${key}`)}"><span class="vital-dot ${dot}" aria-hidden="true"></span>${label}${unit ? ` <span class="unit-hint">${unit}</span>` : ''}</label>
+            <input type="text" id="${id(`v-${key}`)}" class="phase-vital-${key}" value="${esc(v[key] || '')}" placeholder="${ph}">
+          </div>`;
+    const sub = (kind, title, addLabel, extra = '', icon = '') => `
+        <div class="phase-sub is-empty" data-sub="${kind}">
+          <h5 class="block-title ${extra}">${icon ? `<i class="fa-solid ${icon}" aria-hidden="true"></i> ` : ''}${title}</h5>
+          <div class="${this.PHASE_SUBS[kind].list.slice(1)}"></div>
+          <button type="button" class="add-prompt" data-phase-add="${kind}"><i class="fa-solid fa-plus" aria-hidden="true"></i> ${addLabel}</button>
         </div>`;
-    card.innerHTML = `
-      <div class="phase-editor-head">
-        <h4>Phase</h4>
-        <button type="button" class="btn btn-danger btn-sm" onclick="this.closest('.phase-editor').remove()">
-          <i class="fa-solid fa-trash" aria-hidden="true"></i> Delete phase
+    return `
+      <div class="phase-card-head">
+        <button type="button" class="phase-toggle" id="${id('toggle')}" aria-expanded="false" aria-controls="${id('body')}">
+          <span class="phase-index" aria-hidden="true">P1</span>
+          <span class="phase-head-text">
+            <span class="phase-head-name"></span>
+            <span class="phase-head-meta"></span>
+            <span class="phase-head-obs"></span>
+          </span>
+          <i class="fa-solid fa-chevron-down phase-chevron" aria-hidden="true"></i>
         </button>
-      </div>
-
-      <div class="form-row-2">
-        <div class="form-group">
-          <label>Phase name</label>
-          <input type="text" class="phase-name-input" value="${esc(p.phaseName)}" placeholder="e.g. Baseline, Deterioration, Resolution">
-        </div>
-        <div class="form-group">
-          <label>Expected duration</label>
-          <input type="text" class="phase-duration-input" value="${esc(p.duration)}" placeholder="e.g. 3–5 minutes">
+        <div class="phase-tools">
+          <button type="button" class="icon-btn" data-phase-act="up" title="Move up"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+          <button type="button" class="icon-btn" data-phase-act="down" title="Move down"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
+          <button type="button" class="icon-btn" data-phase-act="copy" title="Duplicate"><i class="fa-regular fa-clone" aria-hidden="true"></i></button>
+          <button type="button" class="icon-btn danger" data-phase-act="delete" title="Delete"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
       </div>
-
-      <div class="form-group">
-        <label>Entry trigger</label>
-        <input type="text" class="phase-trigger-input" value="${esc(p.trigger)}" placeholder="What starts this phase? e.g. oxygen applied, scenario starts">
-      </div>
-
-      <span class="subhead" style="margin-top: var(--space-md);">Target vitals for the simulator</span>
-      <div class="form-row-6">
-        ${vitalField('vital-hr', 'hr', 'HR (bpm)', '100')}
-        ${vitalField('vital-rr', 'rr', 'RR (/min)', '24')}
-        ${vitalField('vital-spo2', 'spo2', 'SpO₂ (%)', '91')}
-        ${vitalField('vital-bp', 'bp', 'BP (mmHg)', '120/80')}
-        ${vitalField('vital-temp', 'temp', 'Temp (°C)', '37.2')}
-        ${vitalField('vital-gcs', 'gcs', 'GCS / AVPU', 'A/15')}
-      </div>
-
-      <div class="split-2">
-        <div class="sub-block">
+      <div class="phase-body" id="${id('body')}" hidden>
+        <div class="field-row">
+          <div class="form-group grow">
+            <label for="${id('name')}">Phase name</label>
+            <input type="text" id="${id('name')}" class="phase-name-input" value="${esc(p.phaseName || '')}" placeholder="e.g. Baseline, Deterioration, Resolution">
+          </div>
+          <div class="form-group w-sm">
+            <label for="${id('dur')}">Expected duration</label>
+            <input type="text" id="${id('dur')}" class="phase-duration-input" value="${esc(p.duration || '')}" placeholder="e.g. 3–5 min">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="${id('trigger')}">Entry trigger</label>
+          <textarea id="${id('trigger')}" class="phase-trigger-input auto-grow" rows="1" placeholder="What moves the scenario into this phase, e.g. scenario starts, oxygen applied">${esc(p.trigger || '')}</textarea>
+        </div>
+        <fieldset class="phase-vitals">
+          <legend class="subhead">Target observations for the simulator</legend>
+          <div class="vitals-inputs">
+            ${vital('hr', 'HR', 'bpm', '100', 'vital-hr')}
+            ${vital('rr', 'RR', '/min', '24', 'vital-rr')}
+            ${vital('spo2', 'SpO₂', '%', '91', 'vital-spo2')}
+            ${vital('bp', 'BP', 'mmHg', '120/80', 'vital-bp')}
+            ${vital('temp', 'Temp', '°C', '37.2', 'vital-temp')}
+            ${vital('gcs', 'GCS / AVPU', '', 'A / 15', 'vital-gcs')}
+          </div>
+        </fieldset>
+        <div class="phase-sub${hasPres ? '' : ' is-empty'}" data-sub="pres">
           <h5 class="block-title">Patient presentation</h5>
-          <div class="form-group">
-            <label>Appearance &amp; body language</label>
-            <input type="text" class="phase-pres-appearance" value="${esc(p.patientPresentation?.appearance || '')}" placeholder="e.g. clutching chest, diaphoretic">
-          </div>
-          <div class="form-row-2">
+          <div class="phase-pres-fields"${hasPres ? '' : ' hidden'}>
             <div class="form-group">
-              <label>Mood / affect</label>
-              <input type="text" class="phase-pres-mood" value="${esc(p.patientPresentation?.mood || '')}" placeholder="e.g. anxious, cooperative">
+              <label for="${id('appearance')}">Appearance &amp; body language</label>
+              <textarea id="${id('appearance')}" class="phase-pres-appearance auto-grow" rows="1" placeholder="e.g. Clutching chest, sweaty">${esc(pres.appearance || '')}</textarea>
+            </div>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="${id('mood')}">Mood / affect</label>
+                <input type="text" id="${id('mood')}" class="phase-pres-mood" value="${esc(pres.mood || '')}" placeholder="e.g. Anxious, cooperative">
+              </div>
+              <div class="form-group">
+                <label for="${id('comm')}">Communication</label>
+                <input type="text" id="${id('comm')}" class="phase-pres-comm" value="${esc(pres.communication || '')}" placeholder="e.g. Short sentences">
+              </div>
             </div>
             <div class="form-group">
-              <label>Communication</label>
-              <input type="text" class="phase-pres-comm" value="${esc(p.patientPresentation?.communication || '')}" placeholder="e.g. short sentences">
+              <label for="${id('lines')}">Scripted patient lines</label>
+              <textarea id="${id('lines')}" class="phase-pres-lines auto-grow" rows="2" placeholder="What the patient says, e.g. “It hurts when I breathe in.”">${esc(pres.keyLines || '')}</textarea>
             </div>
           </div>
-          <div class="form-group">
-            <label>Scripted patient lines</label>
-            <textarea class="phase-pres-lines" rows="2" placeholder="What the patient says, e.g. “It hurts when I breathe in.”">${esc(p.patientPresentation?.keyLines || '')}</textarea>
-          </div>
+          <button type="button" class="add-prompt" data-phase-add="pres"${hasPres ? ' hidden' : ''}><i class="fa-solid fa-plus" aria-hidden="true"></i> Add patient presentation</button>
         </div>
-
-        <div class="sub-block">
-          <h5 class="block-title">Investigations available</h5>
-          <div class="phase-investigations-repeater">
-            ${(p.investigations || []).map(inv => subRow('inv-name', inv.name, 'e.g. 12-lead ECG', 'inv-result', inv.result, 'e.g. Sinus tachycardia', 'Investigation')).join('')}
-          </div>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addPhaseInvestigationRow(this)">
-            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add investigation
-          </button>
-        </div>
-      </div>
-
-      <div class="split-2">
-        <div class="sub-block">
-          <h5 class="block-title is-success"><i class="fa-solid fa-check" aria-hidden="true"></i> Expected learner actions</h5>
-          <div class="phase-actions-repeater">
-            ${(p.expectedActions || []).map(act => subRow('act-role', act.role, 'e.g. Lead, Team', 'act-desc', act.action, 'e.g. Start 15 L O₂', 'Action')).join('')}
-          </div>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addPhaseExpectedActionRow(this)">
-            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add expected action
-          </button>
-        </div>
-
-        <div class="sub-block">
-          <h5 class="block-title is-warning"><i class="fa-solid fa-life-ring" aria-hidden="true"></i> Rescue prompts &amp; cues</h5>
-          <div class="phase-cues-repeater">
-            ${(p.cues || []).map(cue => subRow('cue-cond', cue.condition, 'e.g. If no action after 5 min', 'cue-prompt', cue.cue, 'e.g. SP complains of calf pain', 'Prompt')).join('')}
-          </div>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addPhaseCueRow(this)">
-            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add rescue prompt
-          </button>
-        </div>
-      </div>
-    `;
-    container.appendChild(card);
+        ${sub('inv', 'Investigations available', 'Add investigation', '', 'fa-vial')}
+        ${sub('act', 'Expected learner actions', 'Add expected action', 'is-success', 'fa-check')}
+        ${sub('cue', 'Rescue prompts &amp; cues', 'Add rescue prompt', 'is-warning', 'fa-life-ring')}
+      </div>`;
   },
 
-  // One compact two-field row inside a phase sub-block (investigation,
-  // expected action or cue). Class names are what saveScenario() reads.
-  addPhaseSubRow(btn, repeaterClass, cls1, ph1, cls2, ph2, label) {
-    const container = btn.parentElement.querySelector(repeaterClass);
+  addPhaseRow(phaseData = null, { expanded = false, after = null, focus = false } = {}) {
+    const list = document.getElementById('phases-repeater');
+    if (!list) return null;
+    if (list.children.length >= this.MAX_PHASES) {
+      app.showToast(`A scenario can have up to ${this.MAX_PHASES} phases.`, 'error');
+      return null;
+    }
+    const p = phaseData || {
+      phaseName: `Phase ${list.children.length + 1}`, trigger: '', duration: '',
+      vitals: {}, patientPresentation: {}, investigations: [], expectedActions: [], cues: []
+    };
+    const uid = `ph${++this._fieldSeq}`;
+    const card = document.createElement('li');
+    card.className = 'phase-editor';
+    card.dataset.uid = uid;
+    card.innerHTML = this.phaseCardHtml(p, uid);
+    (p.investigations || []).forEach(x => this.addPhaseSubRow(card, 'inv', x));
+    (p.expectedActions || []).forEach(x => this.addPhaseSubRow(card, 'act', x));
+    (p.cues || []).forEach(x => this.addPhaseSubRow(card, 'cue', x));
+    if (after) after.after(card);
+    else list.appendChild(card);
+    this.setPhaseExpanded(card, expanded);
+    this.renumberPhases();
+    if (focus) card.querySelector('.phase-name-input').focus();
+    return card;
+  },
+
+  // One labelled two-field row in a phase (investigation, expected action or
+  // rescue prompt). Class names are what collectPhase() reads.
+  addPhaseSubRow(card, kind, data = {}, focus = false) {
+    const def = this.PHASE_SUBS[kind];
+    const list = card.querySelector(def.list);
+    const n = ++this._fieldSeq;
     const row = document.createElement('div');
-    row.className = 'inline-row';
+    row.className = `sub-row sub-row-${kind}`;
     row.innerHTML = `
-      <input type="text" class="${cls1}" placeholder="${ph1}" aria-label="${label} — first field">
-      <input type="text" class="${cls2} grow-2" placeholder="${ph2}" aria-label="${label} — detail">
-      <button type="button" class="icon-btn" onclick="this.parentElement.remove()" aria-label="Remove ${label.toLowerCase()}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
-    `;
-    container.appendChild(row);
-    row.querySelector('input').focus();
+      <div class="form-group sub-a${def.a.narrow ? ' is-narrow' : ''}">
+        <label for="sr${n}a">${def.a.label}</label>
+        <input type="text" id="sr${n}a" class="${def.a.cls}" value="${esc(data[def.a.key] || '')}" placeholder="${esc(def.a.ph)}">
+      </div>
+      <div class="form-group sub-b">
+        <label for="sr${n}b">${def.b.label}</label>
+        <textarea id="sr${n}b" class="${def.b.cls} auto-grow" rows="1" placeholder="${esc(def.b.ph)}">${esc(data[def.b.key] || '')}</textarea>
+      </div>
+      <button type="button" class="icon-btn sub-row-remove" data-phase-remove aria-label="Remove this ${def.noun}" title="Remove"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
+    list.appendChild(row);
+    list.closest('.phase-sub').classList.remove('is-empty');
+    if (focus) {
+      row.querySelector('input').focus();
+      row.querySelectorAll('textarea.auto-grow').forEach(t => this.autoGrow(t));
+    }
+    return row;
   },
 
-  addPhaseInvestigationRow(btn) {
-    this.addPhaseSubRow(btn, '.phase-investigations-repeater', 'inv-name', 'e.g. ABG, ECG', 'inv-result', 'e.g. Result description', 'Investigation');
+  setPhaseExpanded(card, on) {
+    const toggle = card.querySelector('.phase-toggle');
+    const body = card.querySelector('.phase-body');
+    toggle.setAttribute('aria-expanded', String(on));
+    body.hidden = !on;
+    card.classList.toggle('is-open', on);
+    if (on) body.querySelectorAll('textarea.auto-grow').forEach(t => this.autoGrow(t));
   },
 
-  addPhaseExpectedActionRow(btn) {
-    this.addPhaseSubRow(btn, '.phase-actions-repeater', 'act-role', 'e.g. Lead, Team', 'act-desc', 'e.g. Perform A–E assessment', 'Action');
+  collectPhase(card) {
+    const val = (sel) => card.querySelector(sel)?.value ?? '';
+    const rows = (sel, a, b) => [...card.querySelectorAll(`${sel} > .sub-row`)].map(r => ({
+      [a[0]]: r.querySelector(`.${a[1]}`).value,
+      [b[0]]: r.querySelector(`.${b[1]}`).value
+    }));
+    return {
+      phaseName: val('.phase-name-input'),
+      trigger: val('.phase-trigger-input'),
+      duration: val('.phase-duration-input'),
+      vitals: {
+        hr: val('.phase-vital-hr'), rr: val('.phase-vital-rr'), spo2: val('.phase-vital-spo2'),
+        bp: val('.phase-vital-bp'), temp: val('.phase-vital-temp'), gcs: val('.phase-vital-gcs')
+      },
+      patientPresentation: {
+        appearance: val('.phase-pres-appearance'), mood: val('.phase-pres-mood'),
+        communication: val('.phase-pres-comm'), keyLines: val('.phase-pres-lines')
+      },
+      investigations: rows('.phase-investigations-repeater', ['name', 'inv-name'], ['result', 'inv-result']),
+      expectedActions: rows('.phase-actions-repeater', ['role', 'act-role'], ['action', 'act-desc']),
+      cues: rows('.phase-cues-repeater', ['condition', 'cue-cond'], ['cue', 'cue-prompt'])
+    };
   },
 
-  addPhaseCueRow(btn) {
-    this.addPhaseSubRow(btn, '.phase-cues-repeater', 'cue-cond', 'e.g. If PE missed at 5 min', 'cue-prompt', 'e.g. SP nurse asks: is the leg swollen?', 'Prompt');
+  phaseCards() {
+    return [...document.querySelectorAll('#phases-repeater > .phase-editor')];
   },
 
-  // Build the Wizard markup dynamically
-  buildScenarioWizardForm(existingData = null) {
+  // Numbers, edge buttons, the empty state and every card's summary.
+  renumberPhases() {
+    const cards = this.phaseCards();
+    cards.forEach((card, i) => {
+      card.querySelector('.phase-index').textContent = `P${i + 1}`;
+      card.querySelector('[data-phase-act="up"]').disabled = i === 0;
+      card.querySelector('[data-phase-act="down"]').disabled = i === cards.length - 1;
+    });
+    const empty = document.getElementById('phases-empty');
+    if (empty) empty.hidden = cards.length > 0;
+    const tools = document.getElementById('phase-list-tools');
+    if (tools) tools.hidden = cards.length === 0;
+    const add = document.getElementById('phase-add-btn');
+    if (add) add.hidden = cards.length === 0;
+    this.refreshPhaseHeads();
+  },
+
+  // The collapsed summary: name, duration, entry trigger, observations.
+  refreshPhaseHeads() {
+    const cards = this.phaseCards();
+    cards.forEach((card, i) => {
+      const sum = simRules.phaseSummary(this.collectPhase(card));
+      const name = sum.name || `Phase ${i + 1}`;
+      const counts = [
+        sum.counts.investigations && `${sum.counts.investigations} investigation${sum.counts.investigations === 1 ? '' : 's'}`,
+        sum.counts.expectedActions && `${sum.counts.expectedActions} action${sum.counts.expectedActions === 1 ? '' : 's'}`,
+        sum.counts.cues && `${sum.counts.cues} prompt${sum.counts.cues === 1 ? '' : 's'}`
+      ].filter(Boolean).join(' · ');
+      const meta = `<span class="phase-head-duration"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${esc(sum.duration || 'No duration')}</span>`
+        + `<span class="phase-head-trigger">${sum.trigger ? `Trigger: ${esc(sum.trigger)}` : '<span class="muted">No entry trigger yet</span>'}</span>`;
+      const obs = (sum.observations ? esc(sum.observations) : '<span class="muted">No target observations yet</span>') + (counts ? ` <span class="phase-head-counts">· ${esc(counts)}</span>` : '');
+      const set = (sel, html) => { const el = card.querySelector(sel); if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; } };
+      set('.phase-head-name', esc(name));
+      set('.phase-head-meta', meta);
+      set('.phase-head-obs', obs);
+      const label = (act, text) => card.querySelector(`[data-phase-act="${act}"]`).setAttribute('aria-label', text);
+      label('up', `Move ${name} up`);
+      label('down', `Move ${name} down`);
+      label('copy', `Duplicate ${name}`);
+      label('delete', `Delete ${name}`);
+    });
+  },
+
+  movePhase(card, dir) {
+    const sibling = dir < 0 ? card.previousElementSibling : card.nextElementSibling;
+    if (!sibling) return;
+    if (dir < 0) sibling.before(card);
+    else sibling.after(card);
+    this.renumberPhases();
+    const own = card.querySelector(`[data-phase-act="${dir < 0 ? 'up' : 'down'}"]`);
+    (own.disabled ? card.querySelector(`[data-phase-act="${dir < 0 ? 'down' : 'up'}"]`) : own).focus();
+    const cards = this.phaseCards();
+    this.editorAnnounce(`${card.querySelector('.phase-head-name').textContent} moved to position ${cards.indexOf(card) + 1} of ${cards.length}.`);
+    this.queueEditorProgress?.();
+  },
+
+  duplicatePhase(card) {
+    const copy = this.addPhaseRow(simRules.copyPhase(this.collectPhase(card)), { after: card, expanded: true });
+    if (!copy) return;
+    copy.querySelector('.phase-name-input').focus();
+    this.editorAnnounce(`Duplicated as ${copy.querySelector('.phase-head-name').textContent}.`);
+    this.queueEditorProgress?.();
+  },
+
+  // Deleting a phase is immediate, with Undo in the notification.
+  deletePhase(card) {
+    const list = card.parentElement;
+    const index = this.phaseCards().indexOf(card);
+    const name = card.querySelector('.phase-head-name').textContent;
+    const build = this.editorBuildId;
+    const next = card.nextElementSibling || card.previousElementSibling;
+    card.remove();
+    this.renumberPhases();
+    (next?.querySelector('.phase-toggle') || document.querySelector('[data-phase-new]:not([hidden])') || document.getElementById('tab-progression-title'))?.focus();
+    this.queueEditorProgress?.();
+    app.showToast(`Deleted ${name}.`, 'success', 8000, {
+      label: 'Undo',
+      onClick: () => {
+        if (this.editorBuildId !== build || !list.isConnected) return;
+        list.insertBefore(card, list.children[index] || null);
+        this.renumberPhases();
+        card.querySelector('.phase-toggle').focus();
+        this.editorAnnounce(`Restored ${name}.`);
+        this.queueEditorProgress?.();
+      }
+    });
+  },
+
+  // Clicks inside the progression step: toggle, move, duplicate, delete,
+  // add and remove rows, expand or collapse all, start an outline.
+  handlePhaseClick(e) {
+    const t = e.target;
+    const card = t.closest('.phase-editor');
+    const act = t.closest('[data-phase-act]');
+    if (act && card) {
+      const kind = act.dataset.phaseAct;
+      if (kind === 'up') this.movePhase(card, -1);
+      else if (kind === 'down') this.movePhase(card, 1);
+      else if (kind === 'copy') this.duplicatePhase(card);
+      else if (kind === 'delete') this.deletePhase(card);
+      return true;
+    }
+    if (t.closest('.phase-toggle') && card) {
+      this.setPhaseExpanded(card, card.querySelector('.phase-toggle').getAttribute('aria-expanded') !== 'true');
+      return true;
+    }
+    const add = t.closest('[data-phase-add]');
+    if (add && card) {
+      if (add.dataset.phaseAdd === 'pres') {
+        const sub = add.closest('.phase-sub');
+        sub.classList.remove('is-empty');
+        sub.querySelector('.phase-pres-fields').hidden = false;
+        add.hidden = true;
+        sub.querySelector('textarea, input').focus();
+      } else this.addPhaseSubRow(card, add.dataset.phaseAdd, {}, true);
+      return true;
+    }
+    const remove = t.closest('[data-phase-remove]');
+    if (remove) {
+      const row = remove.closest('.sub-row');
+      const list = row.parentElement;
+      const next = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      if (!list.children.length) list.closest('.phase-sub').classList.add('is-empty');
+      (next?.querySelector('input') || list.closest('.phase-sub').querySelector('[data-phase-add]')).focus();
+      this.editorAnnounce('Removed.');
+      return true;
+    }
+    if (t.closest('[data-phase-new]')) {
+      this.addPhaseRow(null, { expanded: true, focus: true });
+      return true;
+    }
+    if (t.closest('[data-phase-outline]')) {
+      simRules.structureTemplate().progression.forEach(p => this.addPhaseRow(p));
+      this.phaseCards()[0]?.querySelector('.phase-toggle').focus();
+      return true;
+    }
+    const all = t.closest('[data-phases]');
+    if (all) {
+      this.phaseCards().forEach(c => this.setPhaseExpanded(c, all.dataset.phases === 'expand'));
+      return true;
+    }
+    return false;
+  },
+
+  // --- ASPiH standards ---
+  // One row per standard: an explicit state (Not reviewed, Met, Needs work,
+  // Not applicable) and its own evidence or notes. Saved answers are shown
+  // as they were saved; older ones are explained, not changed.
+
+  ASPIH_ICONS: { 'not-reviewed': 'fa-regular fa-circle-question', met: 'fa-solid fa-circle-check', 'needs-work': 'fa-solid fa-triangle-exclamation', 'not-applicable': 'fa-solid fa-circle-minus' },
+
+  aspihItemHtml(e, i) {
+    const name = `aspih-${i}`;
+    const hints = [
+      e.legacy ? `Saved before review states were added, from the earlier “Met” tick box (${e.assessment === 'met' ? 'ticked' : 'not ticked'}). Check it and choose a state.` : '',
+      e.genericEvidence ? 'This is the general text earlier versions filled in for every standard. Replace it with evidence for this standard.' : ''
+    ].filter(Boolean);
+    return `
+      <fieldset class="aspih-item" data-domain="${esc(e.domain)}">
+        <legend class="aspih-domain">${esc(e.domain)}${e.standard ? '' : ' <span class="badge badge-neutral">Added outside the editor</span>'}</legend>
+        <div class="aspih-states">
+          ${simRules.ASPIH_STATES.map(st => `
+            <label class="aspih-state is-${st.value}">
+              <input type="radio" name="${name}" value="${st.value}" ${e.assessment === st.value ? 'checked' : ''}>
+              <span><i class="${this.ASPIH_ICONS[st.value]}" aria-hidden="true"></i> ${st.label}</span>
+            </label>`).join('')}
+        </div>
+        <div class="form-group aspih-notes-group">
+          <label for="${name}-notes">Evidence or notes</label>
+          <textarea id="${name}-notes" class="aspih-notes auto-grow" rows="1" placeholder="${esc(e.prompt || 'How this scenario covers the standard, or what still needs work.')}"${hints.length ? ` aria-describedby="${name}-hint"` : ''}>${esc(e.notes)}</textarea>
+          ${hints.length ? `<p class="form-help is-warning" id="${name}-hint"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> ${esc(hints.join(' '))}</p>` : ''}
+        </div>
+      </fieldset>`;
+  },
+
+  // --- Starting points ---
+
+  // New scenarios start blank, from a setup-only structure, or as a copy.
+  async chooseStartingPoint(kind) {
+    if (kind === this.editorStartKind && kind !== 'copy') return;
+    if (this.isEditorDirty() && !(await app.confirm({
+      title: 'Replace what you’ve entered?',
+      message: 'Starting from somewhere else replaces everything entered so far in this new scenario.',
+      confirmText: 'Replace it',
+      cancelText: 'Keep editing',
+      danger: true
+    }))) return;
+    if (kind === 'copy') { this.openStartFromCopy(); return; }
+    const opts = { today: simRules.todayIso(), author: api.user?.name || '' };
+    this.buildScenarioWizardForm(null, {
+      seed: kind === 'structure' ? simRules.structureTemplate(opts) : simRules.blankScenario(opts),
+      startKind: kind
+    });
+    document.querySelector(`[data-start="${kind}"]`)?.focus();
+  },
+
+  openStartFromCopy() {
+    const card = document.getElementById('modal-card');
+    if (!card) return;
+    const candidates = [...this.allScenarios].sort((a, b) => String(a.title).localeCompare(String(b.title)));
+    const stateLabel = { draft: 'Draft', incomplete: 'Incomplete', ready: 'Ready for use' };
+    card.innerHTML = `
+      ${this.modalHeader('Copy an existing scenario')}
+      <p class="modal-intro">The new scenario starts with that scenario’s content. Its review dates, sign-off and ASPiH reviews start again, and attached files aren’t copied. Nothing is saved until you save.</p>
+      ${candidates.length ? `
+      <form id="copy-pick-form">
+        <div class="search-box planner-add-search">
+          <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
+          <label for="copy-pick-search" class="sr-only">Filter scenarios</label>
+          <input type="search" id="copy-pick-search" placeholder="Filter by title or code">
+        </div>
+        <fieldset class="form-group" style="border: 0;">
+          <legend class="sr-only">Scenario to copy</legend>
+          <div class="programme-scenarios-select planner-add-list">
+            ${candidates.map(s => `
+              <label class="programme-scenario-option" data-search="${esc(`${s.title} ${s.code}`.toLowerCase())}">
+                <input type="radio" name="copy-source" value="${esc(s.id)}">
+                <span class="scenario-code">${esc(s.code)}</span>
+                <span class="planner-add-text"><span>${esc(s.title)}</span><span class="text-xs muted">${esc(stateLabel[s.state] || '')}</span></span>
+              </label>`).join('')}
+          </div>
+        </fieldset>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="copy-pick-submit" disabled>Copy this scenario</button>
+        </div>
+      </form>` : `
+      <p class="empty-note">There are no scenarios to copy yet.</p>
+      <div class="modal-actions"><button type="button" class="btn btn-secondary" onclick="components.closeModal()">Close</button></div>`}`;
+    const form = document.getElementById('copy-pick-form');
+    if (form) {
+      form.addEventListener('change', () => { document.getElementById('copy-pick-submit').disabled = !form.querySelector('input[type="radio"]:checked'); });
+      document.getElementById('copy-pick-search').addEventListener('input', (e) => {
+        const q = e.target.value.trim().toLowerCase();
+        form.querySelectorAll('.programme-scenario-option').forEach(o => { o.hidden = q && !o.dataset.search.includes(q); });
+      });
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const id = form.querySelector('input[type="radio"]:checked')?.value;
+        if (!id) return;
+        this.closeModal();
+        try {
+          const source = await api.getScenario(id);
+          const seed = simRules.copyForNewScenario(source, { today: simRules.todayIso(), author: api.user?.name || '' });
+          this.buildScenarioWizardForm(null, { seed, startKind: 'copy', startSource: source });
+          document.querySelector('[data-start="copy"]')?.focus();
+        } catch (err) {
+          app.showToast(`Couldn’t open that scenario: ${err.message}`, 'error');
+        }
+      });
+    }
+    this.showModal(form ? 'copy-pick-search' : null);
+  },
+
+  startPointHtml(kind, source) {
+    const opt = (k, icon, title, desc) => `
+      <button type="button" class="start-option" data-start="${k}" aria-pressed="${k === kind}">
+        <i class="${icon}" aria-hidden="true"></i>
+        <span><strong>${title}</strong><span>${desc}</span></span>
+      </button>`;
+    const note = kind === 'copy' && source
+      ? `<p class="start-note"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copied from <strong>${esc([source.code, source.title].filter(Boolean).join(' – '))}</strong>. Review dates, sign-off and ASPiH reviews start again; attached files aren’t copied.</p>`
+      : kind === 'structure'
+        ? '<p class="start-note"><i class="fa-solid fa-list-ol" aria-hidden="true"></i> Added: three empty phases, the prebrief safety checklist, the PEARLS opening questions and two faculty roles. No clinical content.</p>'
+        : '';
+    return `
+      <div class="start-point" id="start-point" role="group" aria-labelledby="start-point-title">
+        <p class="start-point-title" id="start-point-title">Start from</p>
+        <div class="start-options">
+          ${opt('blank', 'fa-regular fa-file', 'Blank scenario', 'Typical timings only.')}
+          ${opt('structure', 'fa-solid fa-list-ol', 'Standard structure', 'Empty phases, checklists and debrief questions.')}
+          ${opt('copy', 'fa-regular fa-copy', 'Copy a scenario…', 'Its content, with governance to redo.')}
+        </div>
+        ${note}
+      </div>`;
+  },
+
+  // --- Review step ---
+  // What's still needed before the scenario can be marked ready (with links
+  // to each field), each section's status, timings and standards, and a
+  // preview of the faculty brief built from what's entered now.
+  renderReviewStep() {
+    const root = document.getElementById('review-body');
+    if (!root) return;
+    let s;
+    try { s = this.collectScenarioFromForm(); } catch { return; }
+    const live = this.editorMode === 'live';
+    const sections = simRules.sectionStatus(s);
+    const { missing } = simRules.readiness(s);
+    const blocking = this.editorClientErrors(s);
+    const timing = simRules.sessionTiming(s);
+    const aspih = simRules.aspihSummary(s.aspihMapping);
+    const progId = document.getElementById('form-programme')?.value;
+    const programme = this.allProgrammes.find(p => p.id === (progId || this.editorIntendedProgrammeId));
+    const link = (m) => `<button type="button" class="link-btn" data-goto="${esc(m.path)}">${esc(m.message)}</button>`;
+    const grouped = (items) => sections.map(sec => {
+      const mine = items.filter(m => (simRules.FIELDS[m.path]?.step || 'tab-general') === sec.id);
+      return mine.length ? `<li><span class="review-group-name">${esc(sec.label)}</span><ul>${mine.map(m => `<li>${link(m)}</li>`).join('')}</ul></li>` : '';
+    }).join('');
+
+    let readinessCard;
+    if (blocking.length) {
+      readinessCard = `
+        <div class="review-card is-danger" id="review-readiness" tabindex="-1">
+          <p class="review-card-title" id="review-readiness-title"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ${blocking.length === 1 ? 'One thing to fix before saving' : `${blocking.length} things to fix before saving`}</p>
+          <ul class="review-group">${grouped(blocking)}</ul>
+        </div>`;
+    } else if (missing.length) {
+      readinessCard = `
+        <div class="review-card is-warning" id="review-readiness" tabindex="-1">
+          <p class="review-card-title" id="review-readiness-title"><i class="fa-solid fa-list-check" aria-hidden="true"></i> ${live
+            ? `Incomplete: ${missing.length} governance detail${missing.length === 1 ? '' : 's'} missing`
+            : `${missing.length} detail${missing.length === 1 ? '' : 's'} needed before it can be marked ready`}</p>
+          <p>${live ? 'It stays in use. Add these when you can.' : 'These come from the template’s governance block and overview. You can save a draft now and come back to them.'}</p>
+          <ul class="review-group">${grouped(missing)}</ul>
+        </div>`;
+    } else {
+      readinessCard = `
+        <div class="review-card is-success" id="review-readiness" tabindex="-1">
+          <p class="review-card-title" id="review-readiness-title"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Everything needed for use is filled in</p>
+          <p>${live ? 'This scenario is in use.' : `Marking it ready makes it visible to all faculty${programme ? ` and adds it to ${esc(programme.name)}` : ''}.`}
+            Readiness covers the governance details and overview; check the clinical content (doses, observations, results and cues) yourself.</p>
+        </div>`;
+    }
+
+    const statusOf = (sec) => sec.state === 'complete'
+      ? '<span class="review-status is-complete"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Complete</span>'
+      : sec.neededForUse.length
+        ? `<span class="review-status is-needed"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ${sec.neededForUse.length} needed for use</span>`
+        : sec.state === 'partial'
+          ? `<span class="review-status is-partial"><i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i> ${sec.done} of ${sec.total}</span>`
+          : `<span class="review-status is-empty"><i class="fa-regular fa-circle" aria-hidden="true"></i> Not started</span>`;
+    const sectionRows = sections.map((sec, si) => {
+      const todo = sec.criteria.map((c, ci) => ({ c, ci })).filter(x => !x.c.done);
+      return `
+        <li class="review-sec sec-${sec.key}">
+          <div class="review-sec-head">
+            <span class="sec-marker" aria-hidden="true"></span>
+            <span class="review-sec-label">${esc(sec.label)}${sec.required ? ' <span class="step-req">Required</span>' : ''}</span>
+            ${statusOf(sec)}
+            <button type="button" class="btn btn-ghost btn-sm" data-step="${sec.id}">Edit<span class="sr-only"> ${esc(sec.label)}</span></button>
+          </div>
+          ${todo.length ? `<p class="review-todo"><span>To complete:</span> ${todo.map(x => `<button type="button" class="criteria-chip" data-sec="${si}" data-crit="${x.ci}"><i class="fa-regular fa-circle" aria-hidden="true"></i> ${esc(x.c.label)}</button>`).join(' ')}</p>` : ''}
+        </li>`;
+    }).join('');
+
+    const timingText = timing.total === null
+      ? `Prebrief ${timing.prebrief ?? 0} + scenario ${timing.run ?? 0} + debrief ${timing.debrief ?? 0} = ${timing.sum} min. No total session time.`
+      : `Prebrief ${timing.prebrief ?? 0} + scenario ${timing.run ?? 0} + debrief ${timing.debrief ?? 0} = ${timing.sum} min. Whole session ${timing.total} min${timing.state === 'extra' ? `, including ${timing.extra} min for setup, transitions or breaks` : timing.state === 'short' ? ' — shorter than its parts' : ''}.`;
+    const previewState = live ? (missing.length ? 'incomplete' : 'ready') : 'draft';
+
+    root.innerHTML = `
+      ${readinessCard}
+      <section class="review-section" aria-labelledby="review-sections-title">
+        <h3 class="form-section-title" id="review-sections-title">Sections</h3>
+        <p class="section-help">A section is complete when its key content is filled in. Required sections hold the details needed before a scenario can be marked ready; the others are optional but make a fuller faculty brief.</p>
+        <ul class="review-sections">${sectionRows}</ul>
+      </section>
+      <section class="review-section" aria-labelledby="review-facts-title">
+        <h3 class="form-section-title" id="review-facts-title">Timing and standards</h3>
+        <dl class="review-facts">
+          <div><dt><i class="fa-regular fa-clock" aria-hidden="true"></i> Session timing</dt><dd>${esc(timingText)} <button type="button" class="link-btn" data-goto="overview.totalSessionTime">Change</button></dd></div>
+          <div><dt><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> ASPiH standards</dt><dd>${aspih.reviewed} of ${aspih.total} reviewed: ${aspih.counts.met} met, ${aspih.counts['needs-work']} needs work, ${aspih.counts['not-applicable']} not applicable, ${aspih.counts['not-reviewed']} not reviewed. <button type="button" class="link-btn" data-target="aspih-list">Review standards</button></dd></div>
+        </dl>
+      </section>
+      <section class="review-section" aria-labelledby="review-preview-title">
+        <h3 class="form-section-title" id="review-preview-title">Faculty brief preview</h3>
+        <p class="section-help">Built from what’s entered now, as faculty will see it on the scenario page. Nothing is saved until you save.</p>
+        <div class="brief-wrap review-brief">${this.scenarioBriefHtml(s, { kit: this.scenarioDocKit(s, { state: previewState }), idPrefix: 'review-brief', preview: true })}</div>
+      </section>`;
+
+    root.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => this.goToEditorField(b.dataset.goto)));
+    root.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => this.goToStep(b.dataset.step)));
+    root.querySelectorAll('[data-target]').forEach(b => b.addEventListener('click', () => this.focusEditorTarget(b.dataset.target)));
+    root.querySelectorAll('[data-sec]').forEach(b => b.addEventListener('click', () => this.goToCriterion(sections[+b.dataset.sec].criteria[+b.dataset.crit])));
+    vitals.bindTrends(root);
+  },
+
+  // --- Building the editor ---
+
+  // existingData: a saved scenario to edit. Otherwise a new one from `seed`
+  // (blank, standard structure or a copy; see simRules).
+  buildScenarioWizardForm(existingData = null, { seed = null, startKind = 'blank', startSource = null } = {}) {
     const content = document.getElementById('form-tabs-content');
     if (!content) return;
 
-    // Reset tabs
     this.currentFormTab = 'tab-general';
+    this.editorSaveAttempted = false;
+    this.editorBaseline = null;
+    this.editorBuildId = (this.editorBuildId || 0) + 1;
+    this.lastSavedAt = null;
+    this.lastSaveKind = null;
+    this.editorStartKind = existingData ? null : startKind;
+    // new: never saved · draft: saved as a draft · live: in use (approved or
+    // older). New scenarios and drafts can be saved as a draft or marked ready.
+    this.editorMode = !existingData ? 'new' : existingData.review?.status === 'draft' ? 'draft' : 'live';
+    this.editorIntendedProgrammeId = existingData?.review?.intendedProgrammeId || null;
 
-    // Templates prefilled or blank
-    const s = existingData || {
-      id: '', code: '', title: '', version: '1.0', lastReviewed: '', nextReviewDue: '',
-      authors: '', clinicalReviewer: '', educationalReviewer: '', basedOnRealCase: false, realCaseNotes: '',
-      overview: { summary: '', targetLearners: '', prerequisites: '', modality: '', location: '', duration: 15, debriefDuration: 30, totalSessionTime: 60 },
-      patientInfo: { demographics: { name: '', age: '', sex: '', weight: '', identifier: '' }, background: { presentingComplaint: '', history: '', pastMedicalHistory: '', currentMedications: '', allergies: '', socialHistory: '', ice: '' } },
-      prebrief: { lead: '', duration: 10, notes: '', checklist: [] },
-      debrief: { reactions: { question: '', duration: 3 }, description: { question: '', duration: 3 }, analysis: [], summary: { question: '', points: [], duration: 4 } },
-      references: { guidelines: '', evidenceBase: '', preLearning: '', relatedScenarios: '' }
+    // Keep statuses and hints live while the author types or adds and
+    // removes rows (clicks settle first, hence the deferred update). Editing
+    // a field clears its error; timing fields are checked once changed.
+    const form = document.getElementById('scenario-form');
+    if (form && !form.dataset.progressBound) {
+      form.dataset.progressBound = '1';
+      let queued = false;
+      const queue = () => {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(() => { queued = false; this.updateEditorProgress(); });
+      };
+      this.queueEditorProgress = queue;
+      form.addEventListener('input', (e) => {
+        this.clearFieldError(e.target);
+        if (e.target.matches?.('textarea.auto-grow')) this.autoGrow(e.target);
+        queue();
+      });
+      form.addEventListener('change', (e) => {
+        this.clearFieldError(e.target);
+        if (e.target.matches?.('.timing-input, #form-total-custom')) this.validateTimingFields();
+        queue();
+      });
+      form.addEventListener('click', (e) => {
+        const t = e.target;
+        if (t.closest('#tab-progression') && this.handlePhaseClick(e)) { setTimeout(queue, 0); return; }
+        const add = t.closest('[data-add]');
+        if (add) this.addRowFromButton(add.dataset.add);
+        const remove = t.closest('.repeater-remove');
+        if (remove) this.removeRepeaterRow(remove);
+        const start = t.closest('[data-start]');
+        if (start) this.chooseStartingPoint(start.dataset.start);
+        setTimeout(queue, 0);
+      });
+      document.getElementById('editor-steps-toggle')?.addEventListener('click', () => this.toggleEditorSteps());
+    }
+    this.clearEditorErrors();
+
+    const s = existingData || seed || simRules.blankScenario({ today: simRules.todayIso(), author: api.user?.name || '' });
+    const n = this.EDITOR_TABS.length;
+    const REQ = '<span class="required-mark" aria-hidden="true">*</span><span class="sr-only"> (required)</span>';
+    const USE = '<span class="use-tag">Needed for use</span>';
+    const sec = (id) => simRules.SECTIONS.find(x => x.id === id);
+    const stepHead = (id) => {
+      const x = sec(id);
+      const i = this.EDITOR_TABS.indexOf(id);
+      return `
+        <header class="step-head sec-${x.key}">
+          <p class="step-kicker"><span class="sec-marker" aria-hidden="true"></span>Step ${i + 1} of ${n} · ${x.required ? 'Required to mark ready' : 'Optional'}</p>
+          <h2 class="step-title" id="${id}-title" tabindex="-1"><i class="fa-solid ${x.icon}" aria-hidden="true"></i> ${esc(x.label)}</h2>
+          <p class="step-intro">${esc(x.intro)}</p>
+          <div class="step-criteria" id="${id}-criteria"></div>
+        </header>`;
     };
+    const repeater = (id, title, addLabel, addKey, help = '') => `
+        <section class="repeater-section" aria-labelledby="${id}-heading">
+          <h3 class="form-section-title" id="${id}-heading">${title}</h3>
+          ${help ? `<p class="section-help">${help}</p>` : ''}
+          <div id="${id}" class="repeater-list"></div>
+          <button type="button" class="add-prompt" data-add="${addKey}" data-add-for="${id}"><i class="fa-solid fa-plus" aria-hidden="true"></i> ${addLabel}</button>
+        </section>`;
 
     // Editors must place a NEW scenario into one of their allocated programmes
     // (they can only edit scenarios that live in their programmes). Admins
@@ -1993,747 +3149,707 @@ const components = {
     const showProgrammePicker = api.isEditor() && !existingData;
     const editorProgrammes = showProgrammePicker ? this.myEditableProgrammes() : [];
     const programmePickerHtml = showProgrammePicker ? `
-        <div class="form-group">
-          <label for="form-programme">Programme <span class="required-mark" aria-hidden="true">*</span> <span class="label-hint">— the new scenario is added to this programme</span></label>
-          <select id="form-programme" required>
+        <div class="form-group w-lg">
+          <label for="form-programme">Programme ${REQ}</label>
+          <select id="form-programme" required aria-describedby="form-programme-help">
             ${editorProgrammes.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}
           </select>
+          <p class="form-help" id="form-programme-help">The scenario joins this programme once it’s marked ready.</p>
         </div>` : '';
 
+    // Review dates use the browser's date picker (stored as YYYY-MM-DD). A
+    // stored value that can't be read as a date is kept and flagged, never
+    // silently dropped.
+    const dateField = (id, label, value, help = '') => {
+      const r = simRules.readDate(value);
+      const legacy = r.state === 'invalid'
+        ? `<p class="form-help is-warning" id="${id}-legacy"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> The saved value “${esc(r.raw)}” isn’t a date. Choose the date again.</p>` : '';
+      const describedBy = [help ? `${id}-help` : '', legacy ? `${id}-legacy` : ''].filter(Boolean).join(' ');
+      return `
+          <div class="form-group w-date">
+            <label for="${id}">${label} ${USE}</label>
+            <input type="date" id="${id}" value="${r.state === 'ok' ? r.iso : ''}" min="1900-01-01" max="2200-12-31"
+              ${r.state === 'invalid' ? `data-unreadable="${esc(r.raw)}"` : ''} ${describedBy ? `aria-describedby="${describedBy}"` : ''}>
+            ${help ? `<p class="form-help" id="${id}-help">${help}</p>` : ''}
+            ${legacy}
+          </div>`;
+    };
+    const minutesValue = (v) => (v === undefined || v === null ? '' : esc(v));
+    const minutesField = (id, label, value, { min = 0, tag = '', cls = 'timing-part', help = '' } = {}) => `
+          <div class="form-group ${cls}">
+            <label for="${id}">${label}<span class="sr-only"> (minutes)</span> ${tag}</label>
+            <div class="input-unit">
+              <input type="number" id="${id}" class="timing-input" min="${min}" max="1440" step="1" inputmode="numeric" value="${minutesValue(value)}"${help ? ` aria-describedby="${help}"` : ''}>
+              <span class="unit" aria-hidden="true">min</span>
+            </div>
+          </div>`;
+    const allergyState = simRules.allergyState(s.patientInfo?.background?.allergies);
+
+    // Timing mode: worked out (total = parts) unless a saved total differs.
+    const timing = simRules.sessionTiming(s);
+    const customTotal = timing.state !== 'matches';
+    this.editorTimingNote = existingData && timing.state === 'missing' ? 'This scenario was saved without one.' : '';
+
+    // A saved modality outside the list is kept as its own option.
+    const modalities = ['High-fidelity manikin', 'Simulated participant / Actor', 'Hybrid (Manikin + Actor)', 'Low-fidelity task trainer'];
+    const modality = s.overview?.modality || '';
+    const modalityOptions = `<option value="" ${modality ? '' : 'selected'}>Choose a modality</option>`
+      + modalities.map(m => `<option value="${esc(m)}" ${modality === m ? 'selected' : ''}>${esc(m)}</option>`).join('')
+      + (modality && !modalities.includes(modality) ? `<option value="${esc(modality)}" selected>${esc(modality)}</option>` : '');
+
+    const aspihEntries = simRules.aspihEntries(s.aspihMapping);
+
     content.innerHTML = `
-      <!-- TAB 1: GENERAL & GOVERNANCE -->
+      <!-- STEP 1: OVERVIEW & TIMING -->
       <div id="tab-general" class="form-tab-group">
-        <h3 class="form-section-title">Governance & identification</h3>
+        ${stepHead('tab-general')}
+        ${existingData ? '' : this.startPointHtml(startKind, startSource)}
+        <p class="field-legend"><span><span class="required-mark" aria-hidden="true">*</span> Required to save</span><span>${USE} Needed before it can be marked ready</span><span>Everything else is optional</span></p>
         ${programmePickerHtml}
-        <div class="form-row-3">
-          <div class="form-group">
-            <label for="form-code">Scenario Code</label>
-            <input type="text" id="form-code" value="${esc(s.code)}" placeholder="e.g. UHB-UG-PE-01">
-          </div>
-          <div class="form-group">
-            <label for="form-title">Scenario Title</label>
-            <input type="text" id="form-title" value="${esc(s.title)}" placeholder="e.g. Acute Pulmonary Embolism">
-          </div>
-          <div class="form-group">
-            <label for="form-version">Version</label>
-            <input type="text" id="form-version" value="${esc(s.version)}" placeholder="e.g. 1.0">
-          </div>
-        </div>
-
-        <div class="form-row-2">
-          <div class="form-group">
-            <label for="form-lastReviewed">Last Reviewed Date</label>
-            <input type="text" id="form-lastReviewed" value="${esc(s.lastReviewed)}" placeholder="DD/MM/YYYY">
-          </div>
-          <div class="form-group">
-            <label for="form-nextReviewDue">Next Review Due Date</label>
-            <input type="text" id="form-nextReviewDue" value="${esc(s.nextReviewDue)}" placeholder="DD/MM/YYYY">
-          </div>
-        </div>
-
         <div class="form-group">
-          <label for="form-authors">Author(s)</label>
-          <input type="text" id="form-authors" value="${esc(s.authors)}" placeholder="Names, roles, institutions">
+          <label for="form-title">Scenario title ${REQ}</label>
+          <input type="text" id="form-title" aria-required="true" value="${esc(s.title)}" placeholder="e.g. Acute pulmonary embolism">
         </div>
-
-        <div class="form-row-2">
-          <div class="form-group">
-            <label for="form-clinicalReviewer">Clinical Sign-Off Reviewer</label>
-            <input type="text" id="form-clinicalReviewer" value="${esc(s.clinicalReviewer)}" placeholder="Name, role, date signed off">
-          </div>
-          <div class="form-group">
-            <label for="form-educationalReviewer">Educational Sign-Off Reviewer</label>
-            <input type="text" id="form-educationalReviewer" value="${esc(s.educationalReviewer)}" placeholder="Name, role, date signed off">
-          </div>
+        <div class="form-group w-md">
+          <label for="form-code">Scenario code ${REQ}</label>
+          <input type="text" id="form-code" class="mono-input" aria-required="true" value="${esc(s.code)}" placeholder="e.g. UHB-UG-PE-01" aria-describedby="form-code-help form-code-dup">
+          <p class="form-help" id="form-code-help">Your local reference, shown on cards and file names. SimHub doesn’t generate codes because each organisation has its own pattern, e.g. site – programme – topic – number.</p>
+          <p class="form-help is-warning" id="form-code-dup" hidden></p>
         </div>
-
-        <div class="option-card">
-          <label class="check-row">
-            <input type="checkbox" id="form-basedOnRealCase" ${s.basedOnRealCase ? 'checked' : ''} onchange="document.getElementById('real-case-notes-wrapper').style.display = this.checked ? 'block' : 'none'">
-            <span>Based on a real clinical case?</span>
-          </label>
-          <div id="real-case-notes-wrapper" class="form-group" style="display: ${s.basedOnRealCase ? 'block' : 'none'};">
-            <label for="form-realCaseNotes">Anonymisation / Sourcing Notes</label>
-            <textarea id="form-realCaseNotes" rows="2" placeholder="e.g. Case anonymised from emergency admission at UHB.">${esc(s.realCaseNotes || '')}</textarea>
-          </div>
-        </div>
-
-        <h3 class="form-section-title">Overview</h3>
         <div class="form-group">
-          <label for="form-summary">Scenario Summary (At-A-Glance)</label>
-          <textarea id="form-summary" rows="3" placeholder="2-3 sentences. Summarise what happens and what is being tested.">${esc(s.overview?.summary || '')}</textarea>
+          <label for="form-summary">Summary ${USE}</label>
+          <textarea id="form-summary" class="auto-grow" rows="3" placeholder="Two or three sentences: what happens and what’s being tested.">${esc(s.overview?.summary || '')}</textarea>
         </div>
-
-        <div class="form-row-2">
-          <div class="form-group">
-            <label for="form-targetLearners">Target Learners</label>
-            <input type="text" id="form-targetLearners" value="${esc(s.overview?.targetLearners || '')}" placeholder="e.g. Final Year Medical Students, FY1s">
+        <div class="field-row">
+          <div class="form-group grow">
+            <label for="form-targetLearners">Target learners ${USE}</label>
+            <input type="text" id="form-targetLearners" value="${esc(s.overview?.targetLearners || '')}" placeholder="e.g. Final-year medical students, FY1 doctors; groups of 4">
           </div>
-          <div class="form-group">
-            <label for="form-prerequisites">Pre-requisites</label>
-            <input type="text" id="form-prerequisites" value="${esc(s.overview?.prerequisites || '')}" placeholder="e.g. E-learning Module 4, A-E prebriefing pack">
-          </div>
-        </div>
-
-        <div class="form-row-2">
-          <div class="form-group">
+          <div class="form-group w-lg">
             <label for="form-modality">Modality</label>
-            <select id="form-modality">
-              <option value="High-fidelity manikin" ${s.overview?.modality === 'High-fidelity manikin' ? 'selected' : ''}>High-fidelity manikin</option>
-              <option value="Simulated participant / Actor" ${s.overview?.modality === 'Simulated participant / Actor' ? 'selected' : ''}>Simulated participant / Actor</option>
-              <option value="Hybrid (Manikin + Actor)" ${s.overview?.modality === 'Hybrid (Manikin + Actor)' ? 'selected' : ''}>Hybrid (Manikin + Actor)</option>
-              <option value="Low-fidelity task trainer" ${s.overview?.modality === 'Low-fidelity task trainer' ? 'selected' : ''}>Low-fidelity task trainer</option>
-            </select>
+            <select id="form-modality">${modalityOptions}</select>
           </div>
-          <div class="form-group">
-            <label for="form-location">Physical Location</label>
-            <input type="text" id="form-location" value="${esc(s.overview?.location || '')}" placeholder="e.g. Sim Ward, Bed 2, ED Cubicle">
+        </div>
+        <div class="field-row">
+          <div class="form-group grow">
+            <label for="form-location">Location</label>
+            <input type="text" id="form-location" value="${esc(s.overview?.location || '')}" placeholder="e.g. Simulation ward, bed 2">
+          </div>
+          <div class="form-group grow">
+            <label for="form-prerequisites">Prerequisites</label>
+            <input type="text" id="form-prerequisites" value="${esc(s.overview?.prerequisites || '')}" placeholder="e.g. E-learning module 4">
           </div>
         </div>
 
-        <div class="form-row-3">
-          <div class="form-group">
-            <label for="form-duration">Scenario Run Time (min)</label>
-            <input type="number" id="form-duration" value="${esc(s.overview?.duration || 15)}">
+        <fieldset class="timing-block">
+          <legend class="form-section-title">Session timing</legend>
+          <p class="section-help">Whole minutes. The total session is worked out from prebrief + scenario + debrief, unless you allow extra time for setup, transitions or breaks.</p>
+          <div class="timing-sum-row">
+            ${minutesField('form-prebrief-duration', 'Prebrief', s.prebrief?.duration)}
+            <span class="timing-op" aria-hidden="true">+</span>
+            ${minutesField('form-duration', 'Scenario run', s.overview?.duration, { min: 1, tag: USE })}
+            <span class="timing-op" aria-hidden="true">+</span>
+            ${minutesField('form-debriefDuration', 'Debrief', s.overview?.debriefDuration)}
+            <span class="timing-op" aria-hidden="true">=</span>
+            <div class="timing-result">
+              <span class="timing-result-label" id="timing-sum-label">Parts total</span>
+              <output id="timing-sum" aria-labelledby="timing-sum-label" for="form-prebrief-duration form-duration form-debriefDuration">0 min</output>
+            </div>
           </div>
-          <div class="form-group">
-            <label for="form-debriefDuration">Debrief Run Time (min)</label>
-            <input type="number" id="form-debriefDuration" value="${esc(s.overview?.debriefDuration || 30)}">
+          <div class="timing-total">
+            ${minutesField('form-totalSessionTime', 'Total session time', s.overview?.totalSessionTime, { min: 1, tag: USE, cls: 'timing-part timing-total-field', help: 'session-hint' })}
+            <label class="check-row timing-custom">
+              <input type="checkbox" id="form-total-custom" ${customTotal ? 'checked' : ''}>
+              <span>Allow extra time for setup, transitions or breaks</span>
+            </label>
           </div>
-          <div class="form-group">
-            <label for="form-totalSessionTime">Total Session Time (min)</label>
-            <input type="number" id="form-totalSessionTime" value="${esc(s.overview?.totalSessionTime || 60)}">
-          </div>
-        </div>
+          <p class="form-help" id="session-hint" aria-live="polite"></p>
+          ${existingData || startKind === 'copy' ? '' : '<p class="form-help">Typical timings are filled in. Change them to match your session.</p>'}
+        </fieldset>
       </div>
 
-      <!-- TAB 2: LEARNING OUTCOMES -->
-      <div id="tab-outcomes" class="form-tab-group" style="display:none;">
-        <div class="form-section-head">
-          <h3 class="form-section-title">Technical / clinical outcomes</h3>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addTechOutcomeRow()">
-            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add outcome
-          </button>
-        </div>
-        <div id="tech-outcomes-repeater">
-          <!-- Populated dynamically -->
-        </div>
-
-        <div class="form-section-head">
-          <h3 class="form-section-title">Non-technical / behavioural outcomes</h3>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addNonTechOutcomeRow()">
-            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add outcome
-          </button>
-        </div>
-        <div id="nontech-outcomes-repeater">
-          <!-- Populated dynamically -->
-        </div>
+      <!-- STEP 2: LEARNING OUTCOMES -->
+      <div id="tab-outcomes" class="form-tab-group" hidden>
+        ${stepHead('tab-outcomes')}
+        ${repeater('tech-outcomes-repeater', 'Technical / clinical outcomes', 'Add a technical outcome', 'tech')}
+        ${repeater('nontech-outcomes-repeater', 'Non-technical / behavioural outcomes', 'Add a non-technical outcome', 'nontech')}
       </div>
 
-      <!-- TAB 3: PATIENT INFO & SBAR -->
-      <div id="tab-patient" class="form-tab-group" style="display:none;">
-        <h3 class="form-section-title">Patient demographics</h3>
-        <div class="form-row-3">
-          <div class="form-group">
-            <label for="form-patName">Patient Name</label>
+      <!-- STEP 3: PATIENT & SBAR -->
+      <div id="tab-patient" class="form-tab-group" hidden>
+        ${stepHead('tab-patient')}
+        <h3 class="form-section-title">Patient</h3>
+        <p class="section-help">Use fictional details only.</p>
+        <div class="field-row">
+          <div class="form-group grow">
+            <label for="form-patName">Patient name</label>
             <input type="text" id="form-patName" value="${esc(s.patientInfo?.demographics?.name || '')}" placeholder="e.g. Sam Phillips">
           </div>
-          <div class="form-group">
+          <div class="form-group w-xs">
             <label for="form-patAge">Age</label>
             <input type="text" id="form-patAge" value="${esc(s.patientInfo?.demographics?.age || '')}" placeholder="e.g. 42 yrs">
           </div>
-          <div class="form-group">
+          <div class="form-group w-sm">
             <label for="form-patSex">Sex</label>
-            <input type="text" id="form-patSex" value="${esc(s.patientInfo?.demographics?.sex || '')}" placeholder="e.g. M / F / Unisex">
+            <input type="text" id="form-patSex" value="${esc(s.patientInfo?.demographics?.sex || '')}" placeholder="e.g. Female">
           </div>
-        </div>
-
-        <div class="form-row-2">
-          <div class="form-group">
-            <label for="form-patWeight">Weight (kg)</label>
+          <div class="form-group w-xs">
+            <label for="form-patWeight">Weight</label>
             <input type="text" id="form-patWeight" value="${esc(s.patientInfo?.demographics?.weight || '')}" placeholder="e.g. 87 kg">
           </div>
-          <div class="form-group">
-            <label for="form-patIdentifier">Patient MRN / NHS Number</label>
-            <input type="text" id="form-patIdentifier" value="${esc(s.patientInfo?.demographics?.identifier || '')}" placeholder="Optional identifier">
-          </div>
+        </div>
+        <div class="form-group w-md">
+          <label for="form-patIdentifier">MRN / NHS number</label>
+          <input type="text" id="form-patIdentifier" value="${esc(s.patientInfo?.demographics?.identifier || '')}" placeholder="Fictional identifier">
         </div>
 
         <h3 class="form-section-title">Clinical background</h3>
         <div class="form-group">
-          <label for="form-patPC">Presenting Complaint (Lay Words)</label>
-          <input type="text" id="form-patPC" value="${esc(s.patientInfo?.background?.presentingComplaint || '')}" placeholder="What the patient complains of...">
+          <label for="form-patPC">Presenting complaint (lay words)</label>
+          <input type="text" id="form-patPC" value="${esc(s.patientInfo?.background?.presentingComplaint || '')}" placeholder="What the patient complains of">
         </div>
         <div class="form-group">
-          <label for="form-patHistory">History of Presenting Complaint</label>
-          <textarea id="form-patHistory" rows="3" placeholder="Detailed clinical timeline...">${esc(s.patientInfo?.background?.history || '')}</textarea>
+          <label for="form-patHistory">History of presenting complaint</label>
+          <textarea id="form-patHistory" class="auto-grow" rows="3" placeholder="Clinical timeline">${esc(s.patientInfo?.background?.history || '')}</textarea>
         </div>
-        <div class="form-group">
-          <label for="form-patPMH">Past Medical History</label>
-          <textarea id="form-patPMH" rows="2" placeholder="List any previous conditions/surgeries...">${esc(s.patientInfo?.background?.pastMedicalHistory || '')}</textarea>
-        </div>
-        <div class="form-group">
-          <label for="form-patMeds">Current Medications</label>
-          <textarea id="form-patMeds" rows="2" placeholder="Drugs, doses, frequencies...">${esc(s.patientInfo?.background?.currentMedications || '')}</textarea>
-        </div>
-        <div class="form-group">
-          <label for="form-patAllergies">Allergies & Reactions</label>
-          <input type="text" id="form-patAllergies" value="${esc(s.patientInfo?.background?.allergies || '')}" placeholder="e.g. Penicillin (anaphylaxis)">
-        </div>
-        <div class="form-group">
-          <label for="form-patSocial">Social & Family History</label>
-          <textarea id="form-patSocial" rows="2" placeholder="Smoking, alcohol, support, occupation...">${esc(s.patientInfo?.background?.socialHistory || '')}</textarea>
-        </div>
-        <div class="form-group">
-          <label for="form-patICE">Ideas, Concerns, Expectations (ICE)</label>
-          <textarea id="form-patICE" rows="2" placeholder="Optional. Highly useful for communication briefs...">${esc(s.patientInfo?.background?.ice || '')}</textarea>
-        </div>
-
-        <div class="form-section-head">
-          <h3 class="form-section-title">Learner handovers (SBAR)</h3>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addSbarRow()">
-            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add handover
-          </button>
-        </div>
-        <div id="sbar-repeater">
-          <!-- Populated dynamically -->
-        </div>
-      </div>
-
-      <!-- TAB 4: FACULTY & SETUP -->
-      <div id="tab-setup" class="form-tab-group" style="display:none;">
-        <div class="form-section-head">
-          <h3 class="form-section-title">Facilitator team</h3>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addFacilitatorRow()">
-            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add facilitator
-          </button>
-        </div>
-        <div id="facilitators-repeater">
-          <!-- Populated dynamically -->
-        </div>
-
-        <div class="form-section-head">
-          <h3 class="form-section-title">In-scenario confederate / SP roles</h3>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addActorRow()">
-            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add role
-          </button>
-        </div>
-        <div id="actors-repeater">
-          <!-- Populated dynamically -->
-        </div>
-
-        <h3 class="form-section-title">Environment at scenario start</h3>
         <div class="form-row-2">
           <div class="form-group">
-            <label for="form-setup-location">Location / Setting</label>
-            <input type="text" id="form-setup-location" value="${esc(s.environment?.setup?.location || '')}" placeholder="e.g. Simulation Ward - Bay 2, curtains closed">
+            <label for="form-patPMH">Past medical history</label>
+            <textarea id="form-patPMH" class="auto-grow" rows="2" placeholder="Previous conditions and surgery">${esc(s.patientInfo?.background?.pastMedicalHistory || '')}</textarea>
           </div>
           <div class="form-group">
-            <label for="form-setup-simulator">Simulator Model</label>
-            <input type="text" id="form-setup-simulator" value="${esc(s.environment?.setup?.simulator || '')}" placeholder="e.g. SimMan 3G / Actor with moulage">
+            <label for="form-patMeds">Current medications</label>
+            <textarea id="form-patMeds" class="auto-grow" rows="2" placeholder="Drugs, doses, frequencies">${esc(s.patientInfo?.background?.currentMedications || '')}</textarea>
           </div>
         </div>
-
+        <div class="form-group">
+          <label for="form-patAllergies">Allergies &amp; reactions</label>
+          <input type="text" id="form-patAllergies" value="${esc(s.patientInfo?.background?.allergies || '')}" placeholder="e.g. Penicillin (anaphylaxis)" aria-describedby="form-patAllergies-help" ${allergyState === 'none' ? 'readonly' : ''}>
+          <label class="check-row allergy-confirm">
+            <input type="checkbox" id="form-patNKA" ${allergyState === 'none' ? 'checked' : ''} onchange="components.toggleNoKnownAllergies(this.checked)">
+            <span>No known allergies (confirmed)</span>
+          </label>
+          <p class="form-help" id="form-patAllergies-help">Leave blank if allergies haven’t been checked yet: the brief will say “Not entered”, not “No known allergies”.</p>
+        </div>
         <div class="form-row-2">
           <div class="form-group">
-            <label for="form-setup-position">Patient Position</label>
-            <input type="text" id="form-setup-position" value="${esc(s.environment?.setup?.position || '')}" placeholder="e.g. Semi-upright in bed, fully clothed">
+            <label for="form-patSocial">Social &amp; family history</label>
+            <textarea id="form-patSocial" class="auto-grow" rows="2" placeholder="Smoking, alcohol, support, occupation">${esc(s.patientInfo?.background?.socialHistory || '')}</textarea>
           </div>
           <div class="form-group">
-            <label for="form-setup-monitor">Monitor Setup</label>
-            <input type="text" id="form-setup-monitor" value="${esc(s.environment?.setup?.monitorSetup || '')}" placeholder="e.g. Blank vitals monitor active">
+            <label for="form-patICE">Ideas, concerns, expectations (ICE)</label>
+            <textarea id="form-patICE" class="auto-grow" rows="2" placeholder="Useful for communication briefs">${esc(s.patientInfo?.background?.ice || '')}</textarea>
           </div>
         </div>
+        ${repeater('sbar-repeater', 'Learner handovers (SBAR)', 'Add a handover', 'sbar')}
+      </div>
 
-        <div class="form-row-3">
+      <!-- STEP 4: FACULTY & SETUP -->
+      <div id="tab-setup" class="form-tab-group" hidden>
+        ${stepHead('tab-setup')}
+        ${repeater('facilitators-repeater', 'Facilitator team', 'Add a facilitator', 'facilitator')}
+        ${repeater('actors-repeater', 'Confederates and simulated participants', 'Add a role', 'actor')}
+
+        <h3 class="form-section-title">Room at the start</h3>
+        <div class="form-row-2">
           <div class="form-group">
-            <label for="form-setup-access">Vascular Access</label>
-            <input type="text" id="form-setup-access" value="${esc(s.environment?.setup?.vascularAccess || '')}" placeholder="e.g. 20G right ACF cannula patent">
+            <label for="form-setup-location">Location / setting</label>
+            <input type="text" id="form-setup-location" value="${esc(s.environment?.setup?.location || '')}" placeholder="e.g. Simulation ward, bay 2, curtains closed">
           </div>
           <div class="form-group">
-            <label for="form-setup-oxygen">Oxygen at Start</label>
-            <input type="text" id="form-setup-oxygen" value="${esc(s.environment?.setup?.oxygenAtStart || '')}" placeholder="e.g. 2L/min via nasal cannula">
+            <label for="form-setup-simulator">Simulator</label>
+            <input type="text" id="form-setup-simulator" value="${esc(s.environment?.setup?.simulator || '')}" placeholder="e.g. SimMan 3G, actor with moulage">
           </div>
           <div class="form-group">
-            <label for="form-setup-fluids">Fluids Running</label>
-            <input type="text" id="form-setup-fluids" value="${esc(s.environment?.setup?.fluidsRunning || '')}" placeholder="e.g. None / Normal saline running">
+            <label for="form-setup-position">Patient position</label>
+            <input type="text" id="form-setup-position" value="${esc(s.environment?.setup?.position || '')}" placeholder="e.g. Semi-upright in bed">
+          </div>
+          <div class="form-group">
+            <label for="form-setup-monitor">Monitor</label>
+            <input type="text" id="form-setup-monitor" value="${esc(s.environment?.setup?.monitorSetup || '')}" placeholder="e.g. Blank until attached">
+          </div>
+          <div class="form-group">
+            <label for="form-setup-access">Vascular access</label>
+            <input type="text" id="form-setup-access" value="${esc(s.environment?.setup?.vascularAccess || '')}" placeholder="e.g. 20G cannula, right forearm">
+          </div>
+          <div class="form-group">
+            <label for="form-setup-oxygen">Oxygen at start</label>
+            <input type="text" id="form-setup-oxygen" value="${esc(s.environment?.setup?.oxygenAtStart || '')}" placeholder="e.g. None, 2 L via nasal cannula">
+          </div>
+          <div class="form-group">
+            <label for="form-setup-fluids">Fluids running</label>
+            <input type="text" id="form-setup-fluids" value="${esc(s.environment?.setup?.fluidsRunning || '')}" placeholder="e.g. None">
           </div>
         </div>
-
         <div class="form-group">
-          <label for="form-setup-moulage">Moulage & Cosmetics Details</label>
-          <input type="text" id="form-setup-moulage" value="${esc(s.environment?.setup?.moulage || '')}" placeholder="e.g. Swelling and redness on left calf, sweat on forehead">
+          <label for="form-setup-moulage">Moulage &amp; make-up</label>
+          <textarea id="form-setup-moulage" class="auto-grow" rows="1" placeholder="e.g. Swollen, red left calf; sweat on forehead">${esc(s.environment?.setup?.moulage || '')}</textarea>
         </div>
-
-        <div class="form-section-head">
-          <h3 class="form-section-title">Equipment checklist</h3>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addEquipmentRow()">
-            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add item
-          </button>
-        </div>
-        <div id="equipment-repeater">
-          <!-- Populated dynamically -->
-        </div>
-
-        <div class="form-section-head">
-          <h3 class="form-section-title">Medications available</h3>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addMedicationRow()">
-            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add medication
-          </button>
-        </div>
-        <div id="medications-repeater">
-          <!-- Populated dynamically -->
-        </div>
+        ${repeater('equipment-repeater', 'Equipment checklist', 'Add an item', 'equipment')}
+        ${repeater('medications-repeater', 'Medications available', 'Add a medication', 'medication')}
       </div>
 
-      <!-- TAB 5: PROGRESSION -->
-      <div id="tab-progression" class="form-tab-group" style="display:none;">
-        <div class="form-section-head">
-          <div>
-            <h3 class="form-section-title">Progression phases</h3>
-            <p>Build the scenario in steps, e.g. baseline → deterioration → resolution, each with its own trigger and target vitals.</p>
+      <!-- STEP 5: PROGRESSION -->
+      <div id="tab-progression" class="form-tab-group" hidden>
+        ${stepHead('tab-progression')}
+        <div class="phase-list-head">
+          <p class="section-help">Phases run in this order. Open a phase to edit it; use the arrows to reorder.</p>
+          <div class="phase-list-tools" id="phase-list-tools" hidden>
+            <button type="button" class="btn btn-ghost btn-sm" data-phases="expand"><i class="fa-solid fa-angles-down" aria-hidden="true"></i> Expand all</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-phases="collapse"><i class="fa-solid fa-angles-up" aria-hidden="true"></i> Collapse all</button>
           </div>
-          <button type="button" class="btn btn-secondary" onclick="components.addPhaseRow()">
-            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add phase
-          </button>
         </div>
-        
-        <div id="phases-repeater">
-          <!-- Populated dynamically -->
+        <div class="phase-empty" id="phases-empty">
+          <p>No phases yet. Many scenarios move from a baseline through deterioration to resolution.</p>
+          <div class="phase-empty-actions">
+            <button type="button" class="add-prompt" data-phase-new data-add-for="phases-repeater"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add a phase</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-phase-outline><i class="fa-solid fa-list-ol" aria-hidden="true"></i> Start with Baseline, Deterioration and Resolution</button>
+          </div>
         </div>
+        <ol class="phase-list" id="phases-repeater" aria-label="Phases in order"></ol>
+        <button type="button" class="add-prompt" id="phase-add-btn" data-phase-new hidden><i class="fa-solid fa-plus" aria-hidden="true"></i> Add a phase</button>
       </div>
 
-      <!-- TAB 6: PREBRIEF & DEBRIEF -->
-      <div id="tab-debrief" class="form-tab-group" style="display:none;">
+      <!-- STEP 6: PREBRIEF & DEBRIEF -->
+      <div id="tab-debrief" class="form-tab-group" hidden>
+        ${stepHead('tab-debrief')}
         <h3 class="form-section-title">Prebrief</h3>
-        <div class="form-row-2">
-          <div class="form-group">
-            <label for="form-prebrief-lead">Prebrief Lead Facilitator</label>
-            <input type="text" id="form-prebrief-lead" value="${esc(s.prebrief?.lead || '')}" placeholder="e.g. Lead Facilitator">
-          </div>
-          <div class="form-group">
-            <label for="form-prebrief-duration">Prebrief Duration (min)</label>
-            <input type="number" id="form-prebrief-duration" value="${esc(s.prebrief?.duration || 10)}">
-          </div>
+        <p class="timing-note" id="prebrief-time-note"></p>
+        <div class="form-group w-lg">
+          <label for="form-prebrief-lead">Prebrief lead</label>
+          <input type="text" id="form-prebrief-lead" value="${esc(s.prebrief?.lead || '')}" placeholder="e.g. Lead facilitator">
         </div>
         <div class="form-group">
-          <label for="form-prebrief-notes">Prebrief Local Variations / Specific Notes</label>
-          <textarea id="form-prebrief-notes" rows="2" placeholder="e.g. Focus on checking safety protocols for high fidelity manikin.">${esc(s.prebrief?.notes || '')}</textarea>
+          <label for="form-prebrief-notes">Local variations and notes</label>
+          <textarea id="form-prebrief-notes" class="auto-grow" rows="2" placeholder="e.g. Show learners the manikin’s safety features">${esc(s.prebrief?.notes || '')}</textarea>
         </div>
         <div class="form-group">
-          <label for="form-prebrief-checklist">Safety & Contract Checklist (One item per line)</label>
-          <textarea id="form-prebrief-checklist" rows="5" placeholder="Introductions and housekeeping&#10;Fiction contract&#10;Basic assumption&#10;Confidentiality&#10;Orientation to simulator">${esc((s.prebrief?.checklist || []).join('\n'))}</textarea>
+          <label for="form-prebrief-checklist">Safety and orientation checklist</label>
+          <textarea id="form-prebrief-checklist" class="auto-grow" rows="4" aria-describedby="form-prebrief-checklist-help" placeholder="Introductions and housekeeping&#10;Fiction contract&#10;Basic assumption&#10;Confidentiality&#10;Orientation to the simulator">${esc((s.prebrief?.checklist || []).join('\n'))}</textarea>
+          <p class="form-help" id="form-prebrief-checklist-help">One item per line.</p>
         </div>
 
-        <h3 class="form-section-title">PEARLS debrief guidance</h3>
-        <div class="form-row-2">
-          <div class="form-group">
-            <label for="form-debrief-reactions">Phase 1 - Reactions Question</label>
+        <h3 class="form-section-title">Debrief (PEARLS)</h3>
+        <p class="timing-note" id="debrief-time-note"></p>
+        <div class="field-row">
+          <div class="form-group grow">
+            <label for="form-debrief-reactions">1 · Reactions question</label>
             <input type="text" id="form-debrief-reactions" value="${esc(s.debrief?.reactions?.question || '')}" placeholder="e.g. How are you feeling?">
           </div>
-          <div class="form-group">
-            <label for="form-debrief-reactions-dur">Reactions Duration (min)</label>
-            <input type="number" id="form-debrief-reactions-dur" value="${esc(s.debrief?.reactions?.duration || 3)}">
-          </div>
+          ${minutesField('form-debrief-reactions-dur', '<span class="sr-only">Reactions </span>Time', s.debrief?.reactions?.duration ?? 3, { cls: 'w-time' })}
         </div>
-
-        <div class="form-row-2">
-          <div class="form-group">
-            <label for="form-debrief-desc">Phase 2 - Description Question</label>
-            <input type="text" id="form-debrief-desc" value="${esc(s.debrief?.description?.question || '')}" placeholder="e.g. Can someone summarise the case?">
+        <div class="field-row">
+          <div class="form-group grow">
+            <label for="form-debrief-desc">2 · Description question</label>
+            <input type="text" id="form-debrief-desc" value="${esc(s.debrief?.description?.question || '')}" placeholder="e.g. Can someone summarise what happened?">
           </div>
-          <div class="form-group">
-            <label for="form-debrief-desc-dur">Description Duration (min)</label>
-            <input type="number" id="form-debrief-desc-dur" value="${esc(s.debrief?.description?.duration || 3)}">
+          ${minutesField('form-debrief-desc-dur', '<span class="sr-only">Description </span>Time', s.debrief?.description?.duration ?? 3, { cls: 'w-time' })}
+        </div>
+        ${repeater('debrief-analysis-repeater', '3 · Analysis questions', 'Add an analysis question', 'analysis')}
+        <div class="field-row">
+          <div class="form-group grow">
+            <label for="form-debrief-sum">4 · Summary question</label>
+            <input type="text" id="form-debrief-sum" value="${esc(s.debrief?.summary?.question || '')}" placeholder="e.g. What are the key take-home points?">
           </div>
+          ${minutesField('form-debrief-sum-dur', '<span class="sr-only">Summary </span>Time', s.debrief?.summary?.duration ?? 4, { cls: 'w-time' })}
         </div>
-
-        <div class="form-section-head" style="margin-top: var(--space-sm);">
-          <h4 class="field-label" style="margin:0;">Phase 3 — analysis questions</h4>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addDebriefAnalysisRow()">
-            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add question
-          </button>
-        </div>
-        <div id="debrief-analysis-repeater">
-          <!-- Populated dynamically -->
-        </div>
-
-        <div class="form-row-2 mt-md">
-          <div class="form-group">
-            <label for="form-debrief-sum">Phase 4 - Summary Closing Prompt</label>
-            <input type="text" id="form-debrief-sum" value="${esc(s.debrief?.summary?.question || '')}" placeholder="e.g. What are the takeaway points?">
-          </div>
-          <div class="form-group">
-            <label for="form-debrief-sum-dur">Summary Duration (min)</label>
-            <input type="number" id="form-debrief-sum-dur" value="${esc(s.debrief?.summary?.duration || 4)}">
-          </div>
-        </div>
+        <p class="form-help" id="debrief-hint" aria-live="polite"></p>
         <div class="form-group">
-          <label for="form-debrief-sum-points">Core Faculty Take-Home Points (One item per line)</label>
-          <textarea id="form-debrief-sum-points" rows="3" placeholder="Complete A-E check before escalation&#10;LMWH treatment dosing guidelines">${esc((s.debrief?.summary?.points || []).join('\n'))}</textarea>
+          <label for="form-debrief-sum-points">Faculty take-home points</label>
+          <textarea id="form-debrief-sum-points" class="auto-grow" rows="3" aria-describedby="form-debrief-sum-points-help" placeholder="Complete an A–E assessment before escalating&#10;Know the local anticoagulation guideline">${esc((s.debrief?.summary?.points || []).join('\n'))}</textarea>
+          <p class="form-help" id="form-debrief-sum-points-help">One point per line.</p>
         </div>
       </div>
 
-      <!-- TAB 7: ASPIH & REFERENCES -->
-      <div id="tab-aspih" class="form-tab-group" style="display:none;">
-        <h3 class="form-section-title">ASPiH 2023 standards mapping</h3>
-        
-        <div class="aspih-list">
-          ${[
-            'Core values (safety, EDI, sustainability, excellence)',
-            'Faculty — trained, competent, continuously developing',
-            'Simulated participants trained for role',
-            'Activity — needs-based, aligned learning outcomes',
-            'Activity — evidence-informed design',
-            'Activity — structured prebrief and debrief',
-            'Resources — equipment and environment fit for purpose',
-            'Governance — review, sign-off, version control'
-          ].map((domain, index) => {
-            const match = s.aspihMapping ? s.aspihMapping.find(m => m.domain === domain) : null;
-            return `
-              <div class="aspih-item">
-                <div class="aspih-item-head">
-                  <span id="aspih-label-${index}">${esc(domain)}</span>
-                  <label class="check-row">
-                    <input type="checkbox" class="aspih-cb" data-domain="${esc(domain)}" ${!match || match.status ? 'checked' : ''}>
-                    <span>Met</span>
-                  </label>
-                </div>
-                <input type="text" class="aspih-desc" data-domain="${esc(domain)}" value="${esc(match ? match.coveredBy : `Addresses requirements in relevant scenario protocols.`)}" class="input-sm" aria-labelledby="aspih-label-${index}">
-              </div>
-            `;
-          }).join('')}
+      <!-- STEP 7: GOVERNANCE & STANDARDS -->
+      <div id="tab-governance" class="form-tab-group" hidden>
+        ${stepHead('tab-governance')}
+        <h3 class="form-section-title">Version and review</h3>
+        <div class="field-row">
+          <div class="form-group w-xs">
+            <label for="form-version">Version ${USE}</label>
+            <input type="text" id="form-version" value="${esc(s.version)}" placeholder="e.g. 1.0">
+          </div>
+          ${dateField('form-lastReviewed', 'Last reviewed', s.lastReviewed)}
+          ${dateField('form-nextReviewDue', 'Next review due', s.nextReviewDue)}
+        </div>
+        <p class="form-help">The next review is on or after the last one. Scenarios due within 90 days are flagged.</p>
+
+        <h3 class="form-section-title">Authorship and sign-off</h3>
+        <div class="form-group">
+          <label for="form-authors">Author(s) ${USE}</label>
+          <input type="text" id="form-authors" value="${esc(s.authors)}" placeholder="Names, roles, institutions">
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="form-clinicalReviewer">Clinical sign-off ${USE}</label>
+            <input type="text" id="form-clinicalReviewer" value="${esc(s.clinicalReviewer)}" placeholder="Name, role, date signed off" aria-describedby="signoff-help">
+          </div>
+          <div class="form-group">
+            <label for="form-educationalReviewer">Educational sign-off ${USE}</label>
+            <input type="text" id="form-educationalReviewer" value="${esc(s.educationalReviewer)}" placeholder="Name, role, date signed off" aria-describedby="signoff-help">
+          </div>
+        </div>
+        <p class="form-help" id="signoff-help">Filled in by the reviewer once they’ve checked the scenario.</p>
+        <div class="option-card">
+          <label class="check-row">
+            <input type="checkbox" id="form-basedOnRealCase" ${s.basedOnRealCase ? 'checked' : ''} onchange="document.getElementById('real-case-notes-wrapper').hidden = !this.checked">
+            <span>Based on a real clinical case</span>
+          </label>
+          <div id="real-case-notes-wrapper" class="form-group" ${s.basedOnRealCase ? '' : 'hidden'}>
+            <label for="form-realCaseNotes">Anonymisation and sourcing notes</label>
+            <textarea id="form-realCaseNotes" class="auto-grow" rows="2" placeholder="e.g. Anonymised from an emergency admission">${esc(s.realCaseNotes || '')}</textarea>
+          </div>
         </div>
 
-        <h3 class="form-section-title">References & supporting materials</h3>
-        <div class="form-group">
-          <label for="form-ref-guidelines">Clinical Guidelines Referenced</label>
-          <input type="text" id="form-ref-guidelines" value="${esc(s.references?.guidelines || '')}" placeholder="e.g. NICE NG158 PE Guidelines">
-        </div>
-        <div class="form-group">
-          <label for="form-ref-evidence">Evidence Base / Key Papers</label>
-          <input type="text" id="form-ref-evidence" value="${esc(s.references?.evidenceBase || '')}" placeholder="Author, title, year or DOI">
-        </div>
-        <div class="form-group">
-          <label for="form-ref-prelearn">Pre-learning Links</label>
-          <input type="text" id="form-ref-prelearn" value="${esc(s.references?.preLearning || '')}" placeholder="Moodle, intranet or article links">
-        </div>
-        <div class="form-group">
-          <label for="form-ref-related">Related Scenarios</label>
-          <input type="text" id="form-ref-related" value="${esc(s.references?.relatedScenarios || '')}" placeholder="IDs or titles of related exercises">
-        </div>
+        <section class="aspih-section" aria-labelledby="aspih-heading">
+          <div class="form-section-head">
+            <h3 class="form-section-title" id="aspih-heading">ASPiH standards (2023)</h3>
+            <p class="aspih-summary" id="aspih-summary" aria-live="polite"></p>
+          </div>
+          <p class="section-help">Give each standard a review state and evidence specific to this scenario. Nothing is marked met until someone reviews it.</p>
+          <div class="aspih-list" id="aspih-list">
+            ${aspihEntries.map((e, i) => this.aspihItemHtml(e, i)).join('')}
+          </div>
+        </section>
 
-        <div class="form-section-head">
-          <h3 class="form-section-title">Version history</h3>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="components.addVersionRow()">
-            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add version
-          </button>
+        <h3 class="form-section-title">References and supporting materials</h3>
+        <div class="form-group">
+          <label for="form-ref-guidelines">Clinical guidelines</label>
+          <textarea id="form-ref-guidelines" class="auto-grow" rows="1" placeholder="e.g. NICE NG158">${esc(s.references?.guidelines || '')}</textarea>
         </div>
-        <div id="history-repeater">
-          <!-- Populated dynamically -->
+        <div class="form-group">
+          <label for="form-ref-evidence">Evidence base and key papers</label>
+          <textarea id="form-ref-evidence" class="auto-grow" rows="1" placeholder="Author, title, year or DOI">${esc(s.references?.evidenceBase || '')}</textarea>
         </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="form-ref-prelearn">Pre-learning links</label>
+            <input type="text" id="form-ref-prelearn" value="${esc(s.references?.preLearning || '')}" placeholder="Learning platform or article links">
+          </div>
+          <div class="form-group">
+            <label for="form-ref-related">Related scenarios</label>
+            <input type="text" id="form-ref-related" value="${esc(s.references?.relatedScenarios || '')}" placeholder="Codes or titles">
+          </div>
+        </div>
+        ${repeater('history-repeater', 'Version history', 'Add a version', 'version')}
+      </div>
+
+      <!-- STEP 8: REVIEW -->
+      <div id="tab-review" class="form-tab-group" hidden>
+        <header class="step-head sec-review">
+          <p class="step-kicker"><span class="sec-marker" aria-hidden="true"></span>Step ${n} of ${n} · Final check</p>
+          <h2 class="step-title" id="tab-review-title" tabindex="-1"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i> Review scenario</h2>
+          <p class="step-intro">See what’s still needed, preview the faculty brief, then save a draft or mark it ready for use.</p>
+        </header>
+        <div id="review-body"></div>
       </div>
     `;
 
-    // Populate arrays
-    if (existingData) {
-      document.getElementById('form-scenario-id').value = s.id;
+    // Rows from the scenario being edited (or the starting point).
+    document.getElementById('form-scenario-id').value = existingData ? s.id : '';
+    (s.learningOutcomes?.technical || []).forEach(o => this.addTechOutcomeRow(o.outcome, o.mapping));
+    (s.learningOutcomes?.nonTechnical || []).forEach(o => this.addNonTechOutcomeRow(o.outcome, o.mapping));
+    (s.handover || []).forEach(h => this.addSbarRow(h.role, h.situation, h.background, h.assessment, h.recommendation));
+    (s.faculty?.facilitators || []).forEach(f => this.addFacilitatorRow(f.role, f.responsibilities, f.required));
+    (s.faculty?.inScenarioRoles || []).forEach(sp => this.addActorRow(sp.role, sp.purpose, sp.script));
+    (s.environment?.equipment || []).forEach(e => this.addEquipmentRow(e.category, e.item, e.qty));
+    (s.environment?.medications || []).forEach(m => this.addMedicationRow(m.drug, m.route, m.strength, m.notes));
+    (s.debrief?.analysis || []).forEach(a => this.addDebriefAnalysisRow(a.point, a.strategy, a.question));
+    (s.progression || []).forEach(p => this.addPhaseRow(p));
+    (s.versionHistory || []).forEach(v => this.addVersionRow(v.version, v.date, v.author, v.change));
+    this.renumberPhases();
 
-      // Derive the repeater source lists from the scenario being edited.
-      const techOutcomes = s.learningOutcomes?.technical || [];
-      const nonTechOutcomes = s.learningOutcomes?.nonTechnical || [];
-      const handovers = s.handover || [];
-      const facilitators = s.faculty?.facilitators || [];
-      const SPs = s.faculty?.inScenarioRoles || [];
-      const equipment = s.environment?.equipment || [];
-      const medications = s.environment?.medications || [];
-      const progression = s.progression || [];
-      const versionHistory = s.versionHistory || [];
-
-      techOutcomes.forEach(o => this.addTechOutcomeRow(o.outcome, o.mapping));
-      nonTechOutcomes.forEach(o => this.addNonTechOutcomeRow(o.outcome, o.mapping));
-      handovers.forEach(h => this.addSbarRow(h.role, h.situation, h.background, h.assessment, h.recommendation));
-      facilitators.forEach(f => this.addFacilitatorRow(f.role, f.responsibilities, f.required));
-      SPs.forEach(sp => this.addActorRow(sp.role, sp.purpose, sp.script));
-      equipment.forEach(e => this.addEquipmentRow(e.category, e.item, e.qty));
-      medications.forEach(m => this.addMedicationRow(m.drug, m.route, m.strength, m.notes));
-      progression.forEach(p => this.addPhaseRow(p));
-      versionHistory.forEach(v => this.addVersionRow(v.version, v.date, v.author, v.change));
-    } else {
-      document.getElementById('form-scenario-id').value = '';
-      // Seed initial blank repeaters for a better starting view
-      this.addTechOutcomeRow();
-      this.addNonTechOutcomeRow();
-      this.addSbarRow('Lead Clinician / FY1');
-      this.addFacilitatorRow('Session Director');
-      this.addEquipmentRow();
-      this.addPhaseRow();
-      this.addVersionRow('1.0', new Date().toLocaleDateString('en-GB'), api.user?.name || 'Author', 'Initial version');
-    }
-
+    this.renderEditorNav();
+    this.applyEditorMode();
+    this.updateTimingUI();
     this.switchEditorTab('tab-general');
+    this.markEditorClean();
+    this.updateEditorProgress();
   },
 
-  editScenarioForm(id) {
-    api.getScenario(id).then(scenario => {
+  // "No known allergies (confirmed)" fills and locks the allergy field;
+  // unticking it clears the field again. Blank stays "not entered".
+  toggleNoKnownAllergies(on) {
+    const input = document.getElementById('form-patAllergies');
+    if (!input) return;
+    if (on) input.value = simRules.NO_KNOWN_ALLERGIES;
+    else if (simRules.allergyState(input.value) === 'none') input.value = '';
+    input.readOnly = on;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  },
+
+  async editScenarioForm(id) {
+    try {
+      const scenario = await api.getScenario(id);
       document.getElementById('editor-title').innerText = `Edit: ${scenario.title}`;
       this.buildScenarioWizardForm(scenario);
       app.navigate('scenario-form');
-    }).catch(err => app.showToast(err.message, 'error'));
+      window.scrollTo(0, 0);
+    } catch (err) {
+      if (err.status === 404 || err.status === 403) app.showNotFound('That scenario doesn’t exist any more, or you don’t have access to it.');
+      else app.showToast(err.message, 'error');
+    }
   },
 
   newScenarioForm() {
     document.getElementById('editor-title').innerText = 'New scenario';
-    this.buildScenarioWizardForm(null);
+    this.buildScenarioWizardForm(null, { seed: simRules.blankScenario({ today: simRules.todayIso(), author: api.user?.name || '' }), startKind: 'blank' });
     app.navigate('scenario-form');
+    window.scrollTo(0, 0);
   },
 
-  // Save / Submit form data
-  async saveScenario() {
+  // Read the whole editor into a scenario object. No side effects, so it
+  // also serves dirty tracking, statuses and the review preview.
+  collectScenarioFromForm() {
     const code = document.getElementById('form-code').value;
     const title = document.getElementById('form-title').value;
-    
-    if (!code || !title) {
-      app.showToast('Scenario code and title are required!', 'error');
-      this.switchEditorTab('tab-general');
-      return;
-    }
-
     const id = document.getElementById('form-scenario-id').value;
-
-    // Pull Outcomes
-    const technical = Array.from(document.querySelectorAll('#tech-outcomes-repeater .repeater-card')).map((row, idx) => ({
-      id: idx + 1,
-      outcome: row.querySelector('.tech-outcome-desc').value,
-      mapping: row.querySelector('.tech-outcome-map').value
-    }));
-
-    const nonTechnical = Array.from(document.querySelectorAll('#nontech-outcomes-repeater .repeater-card')).map((row, idx) => ({
-      id: idx + 1,
-      outcome: row.querySelector('.nontech-outcome-desc').value,
-      mapping: row.querySelector('.nontech-outcome-map').value
-    }));
-
-    // Pull SBAR Handover
-    const handover = Array.from(document.querySelectorAll('#sbar-repeater .repeater-card')).map(row => ({
-      role: row.querySelector('.sbar-role').value,
-      situation: row.querySelector('.sbar-s').value,
-      background: row.querySelector('.sbar-b').value,
-      assessment: row.querySelector('.sbar-a').value,
-      recommendation: row.querySelector('.sbar-r').value
-    }));
-
-    // Pull Faculty & setup
-    const facilitators = Array.from(document.querySelectorAll('#facilitators-repeater .repeater-card')).map(row => ({
-      role: row.querySelector('.fac-role').value,
-      responsibilities: row.querySelector('.fac-resp').value,
-      required: row.querySelector('.fac-req').value
-    }));
-
-    const inScenarioRoles = Array.from(document.querySelectorAll('#actors-repeater .repeater-card')).map(row => ({
-      role: row.querySelector('.actor-role').value,
-      purpose: row.querySelector('.actor-purpose').value,
-      script: row.querySelector('.actor-script').value
-    }));
-
-    const equipment = Array.from(document.querySelectorAll('#equipment-repeater .repeater-card')).map(row => ({
-      category: row.querySelector('.equip-cat').value,
-      item: row.querySelector('.equip-item').value,
-      qty: row.querySelector('.equip-qty').value
-    }));
-
-    const medications = Array.from(document.querySelectorAll('#medications-repeater .repeater-card')).map(row => ({
-      drug: row.querySelector('.med-drug').value,
-      route: row.querySelector('.med-route').value,
-      strength: row.querySelector('.med-strength').value,
-      notes: row.querySelector('.med-notes').value
-    }));
-
-    // Pull ASPiH
-    const aspihMapping = Array.from(document.querySelectorAll('.aspih-cb')).map(cb => {
-      const dom = cb.getAttribute('data-domain');
-      // Fix: Querying standard class name and matching domain property in JS array iteration
-      // This completely avoids DOMException syntax errors caused by parentheses in CSS attribute selectors
-      const descInput = Array.from(document.querySelectorAll('.aspih-desc')).find(input => input.getAttribute('data-domain') === dom);
-      return {
-        domain: dom,
-        coveredBy: descInput ? descInput.value : '',
-        status: cb.checked
-      };
-    });
-
-    // Pull Version History
-    const versionHistory = Array.from(document.querySelectorAll('#history-repeater .repeater-card')).map(row => ({
-      version: row.querySelector('.hist-ver').value,
-      date: row.querySelector('.hist-date').value,
-      author: row.querySelector('.hist-auth').value,
-      change: row.querySelector('.hist-change').value
-    }));
-
-    // Pull Progression Phases
-    const phases = Array.from(document.querySelectorAll('#phases-repeater > .phase-editor'));
-    const progression = phases.map(card => {
-      const phaseName = card.querySelector('.phase-name-input').value;
-      const duration = card.querySelector('.phase-duration-input').value;
-      const trigger = card.querySelector('.phase-trigger-input').value;
-
-      const vitals = {
-        hr: card.querySelector('.phase-vital-hr').value,
-        rr: card.querySelector('.phase-vital-rr').value,
-        spo2: card.querySelector('.phase-vital-spo2').value,
-        bp: card.querySelector('.phase-vital-bp').value,
-        temp: card.querySelector('.phase-vital-temp').value,
-        gcs: card.querySelector('.phase-vital-gcs').value
-      };
-
-      const patientPresentation = {
-        appearance: card.querySelector('.phase-pres-appearance').value,
-        mood: card.querySelector('.phase-pres-mood').value,
-        communication: card.querySelector('.phase-pres-comm').value,
-        keyLines: card.querySelector('.phase-pres-lines').value
-      };
-
-      const investigations = Array.from(card.querySelectorAll('.phase-investigations-repeater > div')).map(row => ({
-        name: row.querySelector('.inv-name').value,
-        result: row.querySelector('.inv-result').value
-      }));
-
-      const expectedActions = Array.from(card.querySelectorAll('.phase-actions-repeater > div')).map(row => ({
-        role: row.querySelector('.act-role').value,
-        action: row.querySelector('.act-desc').value
-      }));
-
-      const cues = Array.from(card.querySelectorAll('.phase-cues-repeater > div')).map(row => ({
-        condition: row.querySelector('.cue-cond').value,
-        cue: row.querySelector('.cue-prompt').value
-      }));
-
-      return { phaseName, trigger, duration, vitals, patientPresentation, investigations, expectedActions, cues };
-    });
-
-    // Debrief data
-    const p1Notes = document.getElementById('form-prebrief-checklist').value;
-    const prebrief = {
-      lead: document.getElementById('form-prebrief-lead').value,
-      duration: parseInt(document.getElementById('form-prebrief-duration').value) || 10,
-      notes: document.getElementById('form-prebrief-notes').value,
-      checklist: p1Notes ? p1Notes.split('\n').filter(l => l.trim().length > 0) : []
+    const value = (elId) => document.getElementById(elId)?.value ?? '';
+    // Whole minutes, or undefined when left empty; anything else is passed
+    // through so validation can name the field.
+    const minutes = (elId) => {
+      const raw = document.getElementById(elId)?.value.trim();
+      return raw === '' || raw === undefined ? undefined : Number(raw);
     };
-
-    const sumPointsNotes = document.getElementById('form-debrief-sum-points').value;
-    const debrief = {
-      reactions: {
-        question: document.getElementById('form-debrief-reactions').value,
-        duration: parseInt(document.getElementById('form-debrief-reactions-dur').value) || 3
-      },
-      description: {
-        question: document.getElementById('form-debrief-desc').value,
-        duration: parseInt(document.getElementById('form-debrief-desc-dur').value) || 3
-      },
-      analysis: Array.from(document.querySelectorAll('#debrief-analysis-repeater .repeater-card')).map(row => ({
-        point: row.querySelector('.debrief-analysis-point').value,
-        strategy: row.querySelector('.debrief-analysis-strategy').value,
-        question: row.querySelector('.debrief-analysis-question').value
-      })),
-      summary: {
-        question: document.getElementById('form-debrief-sum').value,
-        points: sumPointsNotes ? sumPointsNotes.split('\n').filter(l => l.trim().length > 0) : [],
-        duration: parseInt(document.getElementById('form-debrief-sum-dur').value) || 4
-      }
+    const minutesOr = (elId, fallback) => minutes(elId) ?? fallback;
+    // Date pickers give YYYY-MM-DD. An unreadable stored value is kept until
+    // the author picks a date, so it's reported rather than silently lost.
+    const dateValue = (elId) => {
+      const el = document.getElementById(elId);
+      return el.value || el.dataset.unreadable || '';
     };
+    const rows = (sel, map) => [...document.querySelectorAll(`#${sel} > .repeater-card`)].map(map);
+    const q = (row, cls) => row.querySelector(`.${cls}`).value;
+    const lines = (elId) => value(elId).split('\n').filter(l => l.trim().length > 0);
 
-    // References
-    const references = {
-      guidelines: document.getElementById('form-ref-guidelines').value,
-      evidenceBase: document.getElementById('form-ref-evidence').value,
-      preLearning: document.getElementById('form-ref-prelearn').value,
-      relatedScenarios: document.getElementById('form-ref-related').value
-    };
+    const technical = rows('tech-outcomes-repeater', (row, idx) => ({ id: idx + 1, outcome: q(row, 'tech-outcome-desc'), mapping: q(row, 'tech-outcome-map') }));
+    const nonTechnical = rows('nontech-outcomes-repeater', (row, idx) => ({ id: idx + 1, outcome: q(row, 'nontech-outcome-desc'), mapping: q(row, 'nontech-outcome-map') }));
+    const handover = rows('sbar-repeater', row => ({
+      role: q(row, 'sbar-role'), situation: q(row, 'sbar-s'), background: q(row, 'sbar-b'), assessment: q(row, 'sbar-a'), recommendation: q(row, 'sbar-r')
+    }));
+    const facilitators = rows('facilitators-repeater', row => ({ role: q(row, 'fac-role'), responsibilities: q(row, 'fac-resp'), required: q(row, 'fac-req') }));
+    const inScenarioRoles = rows('actors-repeater', row => ({ role: q(row, 'actor-role'), purpose: q(row, 'actor-purpose'), script: q(row, 'actor-script') }));
+    const equipment = rows('equipment-repeater', row => ({ category: q(row, 'equip-cat'), item: q(row, 'equip-item'), qty: q(row, 'equip-qty') }));
+    const medications = rows('medications-repeater', row => ({ drug: q(row, 'med-drug'), route: q(row, 'med-route'), strength: q(row, 'med-strength'), notes: q(row, 'med-notes') }));
+    const versionHistory = rows('history-repeater', row => ({ version: q(row, 'hist-ver'), date: q(row, 'hist-date'), author: q(row, 'hist-auth'), change: q(row, 'hist-change') }));
+    const analysis = rows('debrief-analysis-repeater', row => ({
+      point: q(row, 'debrief-analysis-point'), strategy: q(row, 'debrief-analysis-strategy'), question: q(row, 'debrief-analysis-question')
+    }));
 
-    // Assemble final JSON scenario payload
-    const payload = {
-      id: id || `scenario_${Date.now()}`,
+    // Every standard with its review state and notes (see simRules.aspihRecord).
+    const aspihMapping = [...document.querySelectorAll('#aspih-list .aspih-item')].map(item => simRules.aspihRecord({
+      domain: item.dataset.domain,
+      notes: item.querySelector('.aspih-notes').value,
+      assessment: item.querySelector('input[type="radio"]:checked')?.value || 'not-reviewed'
+    }));
+
+    const progression = this.phaseCards().map(card => this.collectPhase(card));
+    const basedOnRealCase = document.getElementById('form-basedOnRealCase').checked;
+
+    return {
+      id,
       code,
       title,
-      version: document.getElementById('form-version').value,
-      lastReviewed: document.getElementById('form-lastReviewed').value,
-      nextReviewDue: document.getElementById('form-nextReviewDue').value,
-      authors: document.getElementById('form-authors').value,
-      clinicalReviewer: document.getElementById('form-clinicalReviewer').value,
-      educationalReviewer: document.getElementById('form-educationalReviewer').value,
-      basedOnRealCase: document.getElementById('form-basedOnRealCase').checked,
-      realCaseNotes: document.getElementById('form-basedOnRealCase').checked ? document.getElementById('form-realCaseNotes').value : '',
+      version: value('form-version'),
+      lastReviewed: dateValue('form-lastReviewed'),
+      nextReviewDue: dateValue('form-nextReviewDue'),
+      authors: value('form-authors'),
+      clinicalReviewer: value('form-clinicalReviewer'),
+      educationalReviewer: value('form-educationalReviewer'),
+      basedOnRealCase,
+      realCaseNotes: basedOnRealCase ? value('form-realCaseNotes') : '',
       overview: {
-        summary: document.getElementById('form-summary').value,
-        targetLearners: document.getElementById('form-targetLearners').value,
-        prerequisites: document.getElementById('form-prerequisites').value,
-        modality: document.getElementById('form-modality').value,
-        location: document.getElementById('form-location').value,
-        duration: parseInt(document.getElementById('form-duration').value) || 15,
-        debriefDuration: parseInt(document.getElementById('form-debriefDuration').value) || 30,
-        totalSessionTime: parseInt(document.getElementById('form-totalSessionTime').value) || 60
+        summary: value('form-summary'),
+        targetLearners: value('form-targetLearners'),
+        prerequisites: value('form-prerequisites'),
+        modality: value('form-modality'),
+        location: value('form-location'),
+        duration: minutes('form-duration'),
+        debriefDuration: minutes('form-debriefDuration'),
+        totalSessionTime: minutes('form-totalSessionTime')
       },
       learningOutcomes: { technical, nonTechnical },
       patientInfo: {
         demographics: {
-          name: document.getElementById('form-patName').value,
-          age: document.getElementById('form-patAge').value,
-          sex: document.getElementById('form-patSex').value,
-          weight: document.getElementById('form-patWeight').value,
-          identifier: document.getElementById('form-patIdentifier').value
+          name: value('form-patName'),
+          age: value('form-patAge'),
+          sex: value('form-patSex'),
+          weight: value('form-patWeight'),
+          identifier: value('form-patIdentifier')
         },
         background: {
-          presentingComplaint: document.getElementById('form-patPC').value,
-          history: document.getElementById('form-patHistory').value,
-          pastMedicalHistory: document.getElementById('form-patPMH').value,
-          currentMedications: document.getElementById('form-patMeds').value,
-          allergies: document.getElementById('form-patAllergies').value,
-          socialHistory: document.getElementById('form-patSocial').value,
-          ice: document.getElementById('form-patICE').value
+          presentingComplaint: value('form-patPC'),
+          history: value('form-patHistory'),
+          pastMedicalHistory: value('form-patPMH'),
+          currentMedications: value('form-patMeds'),
+          allergies: value('form-patAllergies'),
+          socialHistory: value('form-patSocial'),
+          ice: value('form-patICE')
         }
       },
-      handover, faculty: { facilitators, inScenarioRoles },
+      handover,
+      faculty: { facilitators, inScenarioRoles },
       environment: {
         setup: {
-          location: document.getElementById('form-setup-location').value,
-          simulator: document.getElementById('form-setup-simulator').value,
-          position: document.getElementById('form-setup-position').value,
-          monitorSetup: document.getElementById('form-setup-monitor').value,
-          vascularAccess: document.getElementById('form-setup-access').value,
-          oxygenAtStart: document.getElementById('form-setup-oxygen').value,
-          fluidsRunning: document.getElementById('form-setup-fluids').value,
-          moulage: document.getElementById('form-setup-moulage').value
+          location: value('form-setup-location'),
+          simulator: value('form-setup-simulator'),
+          position: value('form-setup-position'),
+          monitorSetup: value('form-setup-monitor'),
+          vascularAccess: value('form-setup-access'),
+          oxygenAtStart: value('form-setup-oxygen'),
+          fluidsRunning: value('form-setup-fluids'),
+          moulage: value('form-setup-moulage')
         },
         equipment, medications
       },
-      progression, prebrief, debrief, aspihMapping, references, versionHistory
+      progression,
+      prebrief: {
+        lead: value('form-prebrief-lead'),
+        duration: minutes('form-prebrief-duration'),
+        notes: value('form-prebrief-notes'),
+        checklist: lines('form-prebrief-checklist')
+      },
+      debrief: {
+        reactions: { question: value('form-debrief-reactions'), duration: minutesOr('form-debrief-reactions-dur', 3) },
+        description: { question: value('form-debrief-desc'), duration: minutesOr('form-debrief-desc-dur', 3) },
+        analysis,
+        summary: { question: value('form-debrief-sum'), points: lines('form-debrief-sum-points'), duration: minutesOr('form-debrief-sum-dur', 4) }
+      },
+      aspihMapping,
+      references: {
+        guidelines: value('form-ref-guidelines'),
+        evidenceBase: value('form-ref-evidence'),
+        preLearning: value('form-ref-prelearn'),
+        relatedScenarios: value('form-ref-related')
+      },
+      versionHistory
     };
+  },
+
+  // Problems the editor can find before sending: the required code and
+  // title, half-typed dates or numbers, and the shared rules (timings,
+  // review-date order). The server applies the same rules.
+  editorClientErrors(payload) {
+    const errors = [];
+    if (!payload.code.trim()) errors.push({ path: 'code', message: 'Add a scenario code. It’s needed to save, even as a draft.' });
+    if (!payload.title.trim()) errors.push({ path: 'title', message: 'Add a scenario title. It’s needed to save, even as a draft.' });
+    for (const path of ['lastReviewed', 'nextReviewDue']) {
+      if (this.editorInputFor(path)?.validity?.badInput) errors.push({ path, message: `${simRules.fieldLabel(path)} isn’t a complete date. Finish it or clear it.` });
+    }
+    for (const path of this.TIMING_PATHS) {
+      const input = this.editorInputFor(path);
+      if (input?.validity?.badInput) {
+        errors.push({ path, message: `${simRules.fieldLabel(path)} must be a whole number of minutes.` });
+        continue;
+      }
+      // The debrief phase times aren't covered by the shared duration rules.
+      if (path.startsWith('debrief.') && input && input.value.trim() !== '') {
+        const n = Number(input.value);
+        if (!Number.isInteger(n)) errors.push({ path, message: `${simRules.fieldLabel(path)} must be a whole number of minutes.` });
+        else if (n < 0) errors.push({ path, message: `${simRules.fieldLabel(path)} can’t be negative.` });
+        else if (n > 1440) errors.push({ path, message: `${simRules.fieldLabel(path)} can’t be more than 1440 minutes (24 hours).` });
+      }
+    }
+    for (const p of simRules.scenarioProblems(payload)) {
+      if (!errors.some(e => e.path === p.path)) errors.push(p);
+    }
+    return errors;
+  },
+
+  // Save from the editor.
+  //   'draft'  keeps it out of use (and out of programmes) until marked ready
+  //   'ready'  saves and marks it ready; needs the governance details
+  //   'live'   saves an in-use scenario, which stays in use
+  // `stay` keeps the author in the editor (Save draft / Save changes);
+  // otherwise the scenario's page opens.
+  async saveScenario(saveAs = 'ready', { stay = saveAs === 'draft' } = {}) {
+    if (this.editorSaving) return;
+    if (this.editorMode === 'live') saveAs = 'live';
+    const payload = this.collectScenarioFromForm();
+
+    const errors = this.editorClientErrors(payload);
+    if (errors.length) {
+      this.editorSaveAttempted = true;
+      this.showEditorErrors(errors);
+      return;
+    }
+    if (saveAs === 'ready') {
+      const { missing } = simRules.readiness(payload);
+      if (missing.length) {
+        this.showEditorErrors(missing.map(m => ({ path: m.path, message: m.message })), {
+          title: `${missing.length} detail${missing.length === 1 ? '' : 's'} needed before it can be marked ready`,
+          offerDraft: true
+        });
+        return;
+      }
+    }
+    this.clearEditorErrors();
+
+    const isNew = !payload.id;
+    const body = { ...payload, id: payload.id || `scenario_${Date.now()}` };
+    if (saveAs !== 'live') body.saveAs = saveAs;
 
     // Editors creating a scenario must attach it to one of their programmes;
     // the server validates this against their actual allocations.
     const programmeSelect = document.getElementById('form-programme');
-    if (!id && programmeSelect) {
+    if (isNew && programmeSelect) {
       if (!programmeSelect.value) {
-        app.showToast('Please choose a programme for the new scenario.', 'error');
-        this.switchEditorTab('tab-general');
+        this.showEditorErrors([{ path: 'programme', message: 'Choose a programme for the new scenario.' }]);
         return;
       }
-      payload.programmeId = programmeSelect.value;
+      body.programmeId = programmeSelect.value;
     }
+    const wasDraft = this.editorMode === 'draft';
+    const prog = this.allProgrammes.find(p => p.id === (body.programmeId || this.editorIntendedProgrammeId));
 
+    this.editorSaving = true;
+    this.updateSaveState();
+    const buttons = ['btn-save-scenario', 'btn-save-draft', 'btn-next-tab'].map(id => document.getElementById(id)).filter(Boolean);
+    buttons.forEach(b => { b.disabled = true; });
     try {
-      if (id) {
-        await api.updateScenario(id, payload);
-        app.showToast('Scenario updated successfully!', 'success');
+      const saved = isNew ? await api.createScenario(body) : await api.updateScenario(body.id, body);
+      const id = saved?.id || body.id;
+      if (stay) {
+        // Keep working: the editor now edits the saved scenario.
+        document.getElementById('form-scenario-id').value = id;
+        if (isNew) {
+          this.editorMode = saveAs === 'draft' ? 'draft' : 'live';
+          this.editorIntendedProgrammeId = body.programmeId || null;
+          if (programmeSelect) programmeSelect.disabled = true;
+          document.getElementById('start-point')?.remove();
+        }
+        document.getElementById('editor-title').innerText = `Edit: ${payload.title}`;
+        this.lastSavedAt = new Date();
+        this.lastSaveKind = saveAs === 'draft' ? 'draft' : 'save';
+        this.editorSaving = false;
+        this.markEditorClean();
+        this.applyEditorMode();
+        this.updateWizardButtons();
+        this.updateEditorProgress();
+        if (this.currentFormTab === this.REVIEW_TAB) this.renderReviewStep();
+        this.editorAnnounce(saveAs === 'draft'
+          ? `Draft saved.${prog && isNew ? ` It joins ${prog.name} once it’s marked ready.` : ''}`
+          : 'Changes saved.');
+        app.syncUrl('scenario-form', { replace: true });
+        app.updateDocumentTitle('scenario-form');
+        this.init(); // refresh the library lists in the background
       } else {
-        await api.createScenario(payload);
-        app.showToast('Scenario created successfully!', 'success');
+        this.markEditorClean();
+        if (saveAs === 'ready' && (isNew || wasDraft)) app.showToast(`Saved and marked ready for use.${prog ? ` It’s now in ${prog.name}.` : ''}`, 'success');
+        await this.init();
+        this.viewScenarioDetail(id);
       }
-      
-      await this.init(); // reload local lists
-      this.viewScenarioDetail(payload.id); // go to details view
     } catch (err) {
-      app.showToast(err.message, 'error');
+      if (Array.isArray(err.errors) && err.errors.length) this.showEditorErrors(err.errors);
+      else if (Array.isArray(err.missing) && err.missing.length) {
+        this.showEditorErrors(err.missing.map(m => ({ path: m.path, message: m.message })), { title: 'Details needed before it can be marked ready', offerDraft: true });
+      } else app.showToast(`Couldn’t save the scenario: ${err.message}`, 'error');
+    } finally {
+      this.editorSaving = false;
+      buttons.forEach(b => { b.disabled = false; });
+      this.updateSaveState();
+      if (this.currentFormTab === this.REVIEW_TAB) this.updateWizardButtons();
     }
   },
 
@@ -2775,7 +3891,15 @@ const components = {
       return;
     }
     if (!keys.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="table-empty">No API keys yet. Create one to connect an AI assistant or script.</td></tr>';
+      tbody.innerHTML = `
+        <tr><td colspan="6" class="table-empty">
+          <div class="table-empty-state">
+            <span class="empty-icon" aria-hidden="true"><i class="fa-solid fa-key"></i></span>
+            <p class="table-empty-title">No API keys yet</p>
+            <p>Create a key to let an AI assistant or script read and draft scenarios as one of your users.</p>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="components.openApiKeyModal()"><i class="fa-solid fa-plus" aria-hidden="true"></i> New API key</button>
+          </div>
+        </td></tr>`;
       return;
     }
     const date = (iso) => iso ? this.formatFileDate(iso) : '';
@@ -2917,6 +4041,23 @@ const components = {
   // to prune). Never-logged-in accounts are always treated as stale.
   STALE_LOGIN_DAYS: 90,
 
+  // Avatar initials: first and last name initials ("Clinical Faculty" → "CF").
+  initials(name) {
+    const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return '?';
+    return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+  },
+
+  // A stable avatar colour per person, from the category palette. Red and
+  // amber are left out so an avatar never reads as an error or warning.
+  AVATAR_COLOURS: ['blue', 'green', 'orange', 'purple', 'pink', 'cyan'],
+  avatarClass(seed) {
+    const str = String(seed || '').toLowerCase();
+    let h = 0;
+    for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+    return `avatar-${this.AVATAR_COLOURS[h % this.AVATAR_COLOURS.length]}`;
+  },
+
   // Absolute, compact date (e.g. "27 May 2026") or a fallback for missing data.
   formatDate(iso, fallback = 'Unknown') {
     if (!iso) return fallback;
@@ -2998,14 +4139,14 @@ const components = {
           </td>
           <td>
             <div class="user-cell">
-              <span class="user-avatar" aria-hidden="true">${esc((u.name || '?').charAt(0).toUpperCase())}</span>
+              <span class="user-avatar ${this.avatarClass(u.name || u.email)}" aria-hidden="true">${esc(this.initials(u.name))}</span>
               <span class="user-name">${esc(u.name)}</span>${isSelf ? '<span class="you">(you)</span>' : ''}
               ${u.disabled ? '<span class="badge badge-disabled" title="This account cannot sign in until re-enabled."><i class="fa-solid fa-user-slash" aria-hidden="true"></i> Disabled</span>' : ''}
             </div>
           </td>
           <td class="mono">${esc(u.email)}</td>
           <td><span class="${roleBadgeClass}">${esc(u.role)}</span>${allocHint}</td>
-          <td class="cell-muted" title="${esc(this.fullTimestamp(u.createdAt))}">${esc(this.formatDate(u.createdAt))}</td>
+          <td class="cell-muted" title="${esc(this.fullTimestamp(u.createdAt) || 'Not recorded (account predates creation dates)')}">${esc(this.formatDate(u.createdAt, '—'))}</td>
           <td class="nowrap" title="${esc(this.fullTimestamp(u.lastLogin))}">${this.lastLoginCell(u.lastLogin)}</td>
           <td class="col-actions">
             <button class="icon-btn" data-action="edit-user" data-email="${esc(u.email)}" title="Edit account" aria-label="Edit ${esc(u.name)}">
@@ -3710,13 +4851,18 @@ const components = {
     const st = this.plannerState();
     const canEdit = api.isAdmin();
     const q = (document.getElementById('planner-search')?.value || '').trim().toLowerCase();
+    this.syncSearchClear('planner-search');
 
     const desc = document.getElementById('planner-desc');
     if (desc) {
+      // Instructions for the layout on screen. Changes save as they're made
+      // (with Undo in the confirmation), so say that too.
       const copyKey = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌥ Option' : 'Alt';
-      desc.textContent = canEdit
-        ? `See which scenarios are in each programme. Drag a card to move it; hold ${copyKey} as you drop to copy it.`
-        : 'See which scenarios are in each programme.';
+      desc.textContent = !canEdit
+        ? 'See which scenarios are in each programme. Only Admins can change programme membership.'
+        : st.layout === 'matrix'
+          ? 'Tick a box to add a scenario to that programme; untick it to remove it. Each change saves straight away, with Undo.'
+          : `Drag a card to move it to another programme, or hold ${copyKey} as you drop to copy it. Each card’s ⋯ menu can also move, copy or remove it. Changes save straight away, with Undo.`;
     }
     ['board', 'matrix'].forEach(layout => {
       const tab = document.getElementById(`planner-tab-${layout}`);
@@ -4840,43 +5986,136 @@ const components = {
 
   // --- 12. SCENARIO PDF EXPORT ---
 
+  // "UHB-UG-PE-01 Acute Pulmonary Embolism - Brief.pdf", safe on every OS.
+  pdfFilename(scenario, view) {
+    const base = [scenario?.code, scenario?.title].filter(Boolean).join(' ') || 'SimHub scenario';
+    const clean = base.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120);
+    return `${clean} - ${view === 'full' ? 'Full document' : 'Brief'}.pdf`;
+  },
+
+  // Blocks that must not be cut by a page break. Multi-column grids are kept
+  // whole as units: a spacer placed inside one would become a grid cell.
+  PDF_KEEP_TOGETHER: ['.doc-header', '.draft-banner', '.detail-section-header', '.brief-title', '.doc-subhead', '.phase-head',
+    '.phase-trigger', '.presenting', '.patient-card', '.sbar-row', '.doc-stats', '.fact-grid', '.vitals-row', '.trend',
+    '.phase-track', '.outcomes-grid', '.split-2', '.debrief-phase', '.debrief-guidance', '.meta-table tr', '.check-list li',
+    '.block-title', '.debrief-phase h4'],
+
+  // Push any block that would straddle a page boundary onto the next page,
+  // with a spacer before it. html2pdf cuts the capture every (width × page
+  // ratio) pixels, so pages are measured the same way, from the top of the
+  // capture container and live after each spacer. Blocks taller than a page
+  // are left to break where they must.
+  paginateForPdf(container, pageRatio, scale = 2) {
+    if (!container || !pageRatio) return;
+    // Exactly as html2pdf slices: the canvas is ceil(width) × scale pixels
+    // wide, and each page floor(canvas width × ratio) pixels tall.
+    const canvasWidth = Math.ceil(container.getBoundingClientRect().width) * scale;
+    const pageHeight = Math.floor(canvasWidth * pageRatio) / scale;
+    // html2canvas draws its own copy, whose text can sit a few pixels off
+    // this layout; keep every protected block this far clear of each cut.
+    const SAFETY = 16;
+    const base = () => container.getBoundingClientRect().top;
+    const HEADINGS = '.detail-section-header, .doc-subhead, .brief-title, .phase-head, .block-title';
+    container.querySelectorAll(this.PDF_KEEP_TOGETHER.join(', ')).forEach(el => {
+      if (!el.getClientRects().length) return; // hidden view
+      const top0 = base();
+      const r = el.getBoundingClientRect();
+      const top = r.top - top0;
+      let height = r.height;
+      // A heading travels with the start of what follows it (up to 120px),
+      // so it's never left alone at the foot of a page.
+      if (el.matches(HEADINGS)) {
+        const next = el.nextElementSibling || el.parentElement?.nextElementSibling;
+        if (next?.getClientRects().length) {
+          const n = next.getBoundingClientRect();
+          height = Math.max(height, Math.min(n.bottom, n.top + 120) - r.top);
+        }
+      }
+      if (height <= 0 || height > pageHeight * 0.95) return;
+      const offset = top % pageHeight;
+      if (offset + height <= pageHeight - SAFETY) return;
+      const pad = document.createElement('div');
+      pad.style.cssText = `display:block;height:${Math.ceil(pageHeight - offset + SAFETY)}px`;
+      pad.setAttribute('aria-hidden', 'true');
+      // A table row can't take a div before it; push the whole table instead.
+      let target = el.tagName === 'TR' ? (el.closest('.table-scroll') || el.closest('table')) : el;
+      // Headings directly above the block move with it.
+      for (let i = 0; i < 2; i++) {
+        const prev = target.previousElementSibling;
+        if (prev && prev.matches(HEADINGS)) target = prev; else break;
+      }
+      if (target !== el) {
+        const t = target.getBoundingClientRect();
+        if (t.height > pageHeight * 0.95) return;
+        pad.style.height = `${Math.ceil(pageHeight - ((t.top - top0) % pageHeight) + SAFETY)}px`;
+      }
+      target.parentNode.insertBefore(pad, target);
+    });
+  },
+
+  // Download the open view (Brief or Full document) as a PDF. html2pdf
+  // renders the page to images and saves a file; there's no print dialog.
   async exportScenarioToPDF(scenarioId) {
     const element = document.getElementById('scenario-detail-content');
-    if (!element) return;
-    
-    app.showToast('Generating clinical PDF report...', 'success');
-    
+    if (!element || this.pdfExporting) return;
+    const view = this.detailView === 'full' ? 'full' : 'brief';
+    const summary = this.allScenarios.find(s => s.id === scenarioId)
+      || { code: element.querySelector('.scenario-code')?.textContent, title: element.querySelector('.doc-title')?.textContent };
+    const filename = this.pdfFilename(summary, view);
+
+    // Busy state on the button for the few seconds the capture takes.
+    this.pdfExporting = true;
+    const btn = document.getElementById('btn-export-pdf');
+    const label = btn?.querySelector('.btn-pdf-label');
+    const icon = btn?.querySelector('i');
+    if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+    if (label) label.textContent = 'Preparing PDF…';
+    if (icon) icon.className = 'fa-solid fa-spinner fa-spin';
+
     // Add printing class to body to enforce high-contrast light styles and hide layout headers
     document.body.classList.add('pdf-printing');
-    
+
     // html2canvas can't parse the oklch() design tokens, so pin sRGB equivalents
     // on <html> for the duration of the capture. The values are colour-exact, so
     // the page looks the same; the inline overrides are removed afterwards.
     const tokenOverrides = srgbTokenOverrides();
     const rootStyle = document.documentElement.style;
     for (const [prop, value] of Object.entries(tokenOverrides)) rootStyle.setProperty(prop, value);
+    let restoreCharts = () => {};
 
-    // Configure pdf options
     const opt = {
       margin:       [12, 15, 12, 15],
       // Hidden tab panels don't render, so this exports whichever view is open.
-      filename:     `SimHub_Scenario_${scenarioId}${this.detailView === 'brief' ? '_brief' : ''}.pdf`,
+      filename,
       image:        { type: 'jpeg', quality: 0.98 },
       html2canvas:  { scale: 2, logging: false, useCORS: true, letterRendering: true },
-      jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+      jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' },
+      // Page breaks are placed by paginateForPdf (below), not html2pdf.
+      pagebreak:    { mode: [] }
     };
-    
+
     try {
-      // Execute capture & save directly on the active, correctly layouted DOM element
-      await html2pdf().set(opt).from(element).save();
-      app.showToast('Clinical PDF scenario exported successfully!', 'success');
+      restoreCharts = await vitals.swapChartsForImages(element);
+      // html2pdf lays the copy out at the page's inner width; place the page
+      // breaks in that copy before it's drawn.
+      const paginate = this.paginateForPdf.bind(this);
+      await html2pdf().set(opt).from(element).toContainer()
+        .then(function () { paginate(this.prop.container, this.prop.pageSize.inner.ratio, opt.html2canvas.scale); })
+        .save();
+      app.showToast(`Downloaded “${filename}”.`, 'success', 5000);
     } catch (err) {
       console.error('PDF export error:', err);
-      app.showToast('Failed to export PDF: ' + err.message, 'error');
+      app.showToast(`Couldn’t create the PDF (${err.message}). Try again, or use your browser’s Print → Save as PDF.`, 'error', 9000,
+        { label: 'Try again', onClick: () => this.exportScenarioToPDF(scenarioId) });
     } finally {
       // Restore standard styles immediately
       document.body.classList.remove('pdf-printing');
       for (const prop of Object.keys(tokenOverrides)) rootStyle.removeProperty(prop);
+      restoreCharts();
+      this.pdfExporting = false;
+      if (btn) { btn.disabled = this.detailView === 'files'; btn.removeAttribute('aria-busy'); }
+      if (label) label.textContent = 'Download PDF';
+      if (icon) icon.className = 'fa-solid fa-file-arrow-down';
     }
   },
 

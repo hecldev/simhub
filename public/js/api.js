@@ -17,11 +17,17 @@ const api = {
     }
 
     const response = await fetch(url, { ...options, headers });
-    
+
     if (!response.ok) {
       const errData = await response.json().catch(() => ({}));
       const errorMsg = errData.error || `HTTP error! status: ${response.status}`;
-      throw new Error(errorMsg);
+      const error = new Error(errorMsg);
+      // Field-level details for forms: validation errors and, for "mark
+      // ready", what's still missing.
+      error.status = response.status;
+      if (Array.isArray(errData.errors)) error.errors = errData.errors;
+      if (Array.isArray(errData.missing)) error.missing = errData.missing;
+      throw error;
     }
     
     // Express returns 204 or empty sometimes

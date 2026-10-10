@@ -2,6 +2,18 @@ const http = require('http');
 const { ensureRotatedLogin } = require('./dev-helpers');
 
 const PORT = process.env.PORT || 3000;
+
+// Everything the readiness check needs: the template's governance block and
+// overview (see READY_FIELDS in public/js/rules.js).
+const READY_FIELDS = {
+  version: '1.0',
+  lastReviewed: '2026-05-27',
+  nextReviewDue: '2029-05-27',
+  authors: 'QA Author, Educator',
+  clinicalReviewer: 'QA Clinician, signed off 2026-05-27',
+  educationalReviewer: 'QA Educator, signed off 2026-05-27',
+  overview: { summary: 'A QA scenario.', targetLearners: 'QA learners', duration: 10, debriefDuration: 15, totalSessionTime: 30 }
+};
 const BASE_URL = `http://localhost:${PORT}`;
 
 // Helper to make HTTP requests in Node.js without external dependencies
@@ -188,7 +200,8 @@ async function runTests() {
       title: 'QA Test Emergency Scenario (UPDATED)',
       overview: {
         ...detailRes.body.overview,
-        duration: 20 // Change duration
+        duration: 20, // Change duration
+        totalSessionTime: 40 // and keep the session long enough for it
       }
     };
 
@@ -421,8 +434,14 @@ async function runTests() {
     assert(draftUpdate.status === 200 && draftUpdate.body.review.status === 'draft', 'API keys can revise drafts but cannot approve them by editing');
     assert((await request(`/api/scenarios/${draftId}/approve`, 'POST', null, apiKey)).status === 403, 'API keys cannot approve drafts');
 
+    const approveEarly = await request(`/api/scenarios/${draftId}/approve`, 'POST', null, adminToken);
+    assert(approveEarly.status === 409 && (approveEarly.body.missing || []).some(m => m.path === 'clinicalReviewer'), 'A draft missing governance details cannot be approved, and the reply lists what is missing');
+    const draftCompleted = await request(`/api/scenarios/${draftId}`, 'PUT', {
+      ...draftUpdate.body, ...READY_FIELDS
+    }, apiKey);
+    assert(draftCompleted.status === 200, 'API keys can complete a draft\'s governance details');
     const approve = await request(`/api/scenarios/${draftId}/approve`, 'POST', null, adminToken);
-    assert(approve.status === 200 && approve.body.review.status === 'approved' && approve.body.review.approvedBy, 'A signed-in Admin can approve a draft');
+    assert(approve.status === 200 && approve.body.review.status === 'approved' && approve.body.review.approvedBy, 'A signed-in Admin can approve a complete draft');
     assert((await progIds(draftProg.id)).includes(draftId), 'Approval adds the scenario to its intended programme');
     const keyEditApproved = await request(`/api/scenarios/${draftId}`, 'PUT', { ...approve.body, title: 'Changed by agent' }, apiKey);
     assert(keyEditApproved.status === 403, 'API keys cannot change approved scenarios');
@@ -442,6 +461,90 @@ async function runTests() {
     await request(`/api/scenarios/${draftId}`, 'DELETE', null, adminToken);
     await request(`/api/recycle-bin/${draftId}`, 'DELETE', null, adminToken);
     await request(`/api/programmes/${draftProg.id}`, 'DELETE', null, adminToken);
+
+    // -------------------------------------------------------------
+    // TEST 8d2: Timings, review dates, readiness and editor drafts
+    // -------------------------------------------------------------
+    console.log('\nTesting Validation Rules, Dates and Readiness...');
+    const created = [];
+    const make = async (body, token = adminToken) => {
+      const res = await request('/api/scenarios', 'POST', body, token);
+      if (res.body?.id) created.push(res.body.id);
+      return res;
+    };
+
+    const negative = await make({ code: 'QA-NEG', title: 'Negative', overview: { duration: -5 } });
+    assert(negative.status === 400 && negative.body.errors?.[0]?.path === 'overview.duration', 'A negative run time is refused and the field is named');
+    assert(/Scenario run time/.test(negative.body.error) && !/schema|GET \//i.test(negative.body.error), 'Validation messages are plain language, without API instructions');
+
+    const shortSession = await make({ code: 'QA-SHORT', title: 'Short', overview: { duration: 15, debriefDuration: 30, totalSessionTime: 5 }, prebrief: { duration: 10 } });
+    const shortErr = (shortSession.body.errors || []).find(e => e.path === 'overview.totalSessionTime');
+    assert(shortSession.status === 400 && shortErr && /55/.test(shortErr.message), 'A total session shorter than scenario + debrief + prebrief is refused, saying the minimum');
+    const exactSession = await make({ code: 'QA-EXACT', title: 'Exact', overview: { duration: 15, debriefDuration: 30, totalSessionTime: 55 }, prebrief: { duration: 10 } });
+    assert(exactSession.status === 201, 'A total session that covers every part saves');
+    const validateShort = await request('/api/scenarios/validate', 'POST', { code: 'V', title: 'V', overview: { duration: 15, debriefDuration: 30, totalSessionTime: 20 } }, adminToken);
+    assert(validateShort.body.valid === false, 'The validate endpoint applies the timing rule too');
+
+    const badDate = await make({ code: 'QA-BADDATE', title: 'Bad date', lastReviewed: '31/02/2026' });
+    assert(badDate.status === 400 && badDate.body.errors?.some(e => e.path === 'lastReviewed'), 'An impossible date is refused');
+    const reversed = await make({ code: 'QA-REV', title: 'Reversed', lastReviewed: '2026-10-10', nextReviewDue: '2026-10-09' });
+    assert(reversed.status === 400 && reversed.body.errors?.some(e => e.path === 'nextReviewDue'), 'A review due date before the last review is refused');
+    const dmy = await make({ code: 'QA-DMY', title: 'Day-first', lastReviewed: '09/10/2026', nextReviewDue: '10/10/2026' });
+    assert(dmy.status === 201 && dmy.body.lastReviewed === '2026-10-09' && dmy.body.nextReviewDue === '2026-10-10', 'Day-first dates are stored as YYYY-MM-DD');
+    const iso = await make({ code: 'QA-ISO', title: 'ISO', lastReviewed: '2026-10-09', nextReviewDue: '2026-10-10' });
+    const listed = (await request('/api/scenarios', 'GET', null, adminToken)).body;
+    const dmyRow = listed.find(s => s.id === dmy.body.id), isoRow = listed.find(s => s.id === iso.body.id);
+    assert(dmyRow && isoRow && dmyRow.nextReviewDue === isoRow.nextReviewDue, 'Equivalent dates in either format end up identical');
+    assert(typeof dmyRow.sessionTime === 'number' && Array.isArray(dmyRow.missing), 'Scenario lists carry session time and what is missing for readiness');
+    assert(isoRow.state === 'incomplete', 'A saved scenario without its governance details is listed as incomplete, not ready');
+
+    const asDraft = await make({ code: 'QA-ED-DRAFT', title: 'Editor draft', saveAs: 'draft' });
+    assert(asDraft.status === 201 && asDraft.body.review?.status === 'draft' && asDraft.body.review?.createdVia === 'editor', 'The editor can save a scenario as a draft');
+    assert(!(await request('/api/scenarios', 'GET', null, facultyToken)).body.some(s => s.id === asDraft.body.id), 'Editor drafts are hidden from Read-Only users');
+    const readyTooSoon = await make({ code: 'QA-NOTREADY', title: 'Not ready', saveAs: 'ready' });
+    assert(readyTooSoon.status === 409 && readyTooSoon.body.missing?.some(m => m.path === 'educationalReviewer'), 'Marking an incomplete scenario ready is refused with the missing details');
+    const readyNow = await make({ code: 'QA-READY', title: 'Ready', saveAs: 'ready', ...READY_FIELDS });
+    assert(readyNow.status === 201 && readyNow.body.review?.status === 'approved', 'A complete scenario can be saved and marked ready');
+    assert((await request('/api/scenarios', 'GET', null, adminToken)).body.find(s => s.id === readyNow.body.id)?.state === 'ready', 'A complete, approved scenario is listed as ready');
+
+    // An Editor's draft waits outside its programme, stays editable by them,
+    // and joins the programme when they mark it ready.
+    const edProg = (await request('/api/programmes', 'POST', { id: 'prog_qa_editor', name: 'QA Editor programme', scenarioIds: [] }, adminToken)).body;
+    await request('/api/users', 'POST', { email: 'qa.editor@simhub.local', name: 'QA Editor', role: 'Editor', password: 'QaEditor123!', programmeIds: [edProg.id] }, adminToken);
+    const edLogin = await ensureRotatedLogin(BASE_URL, 'qa.editor@simhub.local', 'QaEditor123!');
+    const editorToken = edLogin.body?.token;
+    const edDraft = await make({ code: 'QA-ED', title: 'Editor-owned draft', saveAs: 'draft', programmeId: edProg.id }, editorToken);
+    assert(edDraft.status === 201 && !(await progIds(edProg.id)).includes(edDraft.body.id), 'An Editor\'s draft does not join the programme yet');
+    const edRevise = await request(`/api/scenarios/${edDraft.body.id}`, 'PUT', { ...edDraft.body, title: 'Editor-owned draft (revised)', saveAs: 'draft' }, editorToken);
+    assert(edRevise.status === 200 && edRevise.body.review?.status === 'draft', 'The Editor can keep working on their draft');
+    const edReady = await request(`/api/scenarios/${edDraft.body.id}`, 'PUT', { ...edRevise.body, ...READY_FIELDS, saveAs: 'ready' }, editorToken);
+    assert(edReady.status === 200 && edReady.body.review?.status === 'approved' && (await progIds(edProg.id)).includes(edDraft.body.id), 'Marking the draft ready approves it and adds it to the programme');
+
+    // ASPiH review states: explicit states saved with a matching legacy
+    // status; older records (status only) stored exactly as sent.
+    const CORE = 'Core values (safety, EDI, sustainability, excellence)';
+    const withStates = await make({ code: 'QA-ASPIH', title: 'ASPiH states', aspihMapping: [
+      { domain: CORE, coveredBy: 'Fictional evidence', assessment: 'needs-work', status: true },
+      { domain: 'Local standard', coveredBy: '', assessment: 'met' }
+    ] });
+    assert(withStates.status === 201 && withStates.body.aspihMapping[0].status === false && withStates.body.aspihMapping[1].status === true, 'An ASPiH assessment is saved with a matching status');
+    const legacyAspih = [{ domain: CORE, coveredBy: 'Addresses requirements in relevant scenario protocols.', status: true }, { domain: 'Local standard', coveredBy: 'x', status: false }];
+    const legacyRec = await make({ code: 'QA-ASPIH-OLD', title: 'Older ASPiH record', aspihMapping: legacyAspih, overview: { duration: 15, debriefDuration: 30, totalSessionTime: 60 }, prebrief: { duration: 10 } });
+    assert(legacyRec.status === 201 && JSON.stringify(legacyRec.body.aspihMapping) === JSON.stringify(legacyAspih), 'Older ASPiH records (Met tick box only) are stored unchanged');
+    assert(legacyRec.body.overview.totalSessionTime === 60, 'A total longer than its parts is kept (setup / transition time)');
+    const legacyResave = await request(`/api/scenarios/${legacyRec.body.id}`, 'PUT', legacyRec.body, adminToken);
+    assert(legacyResave.status === 200 && JSON.stringify(legacyResave.body.aspihMapping) === JSON.stringify(legacyAspih), 'Re-saving an older record keeps its ASPiH statuses and evidence');
+    const badState = await make({ code: 'QA-ASPIH-BAD', title: 'Bad state', aspihMapping: [{ domain: CORE, assessment: 'sort of' }] });
+    assert(badState.status === 400 && badState.body.errors?.some(e => /aspihMapping\[0\]\.assessment/.test(e.path)), 'An unknown ASPiH state is refused and named');
+    const schemaAspih = schemaRes.body.properties.aspihMapping.items.properties.assessment;
+    assert(Array.isArray(schemaAspih?.enum) && schemaAspih.enum.includes('not-reviewed'), 'The schema publishes the ASPiH review states');
+
+    for (const id of created) {
+      await request(`/api/scenarios/${id}`, 'DELETE', null, adminToken);
+      await request(`/api/recycle-bin/${id}`, 'DELETE', null, adminToken);
+    }
+    await request('/api/users/qa.editor@simhub.local', 'DELETE', null, adminToken);
+    await request(`/api/programmes/${edProg.id}`, 'DELETE', null, adminToken);
 
     // -------------------------------------------------------------
     // TEST 8e: Welcome tour

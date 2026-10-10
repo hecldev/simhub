@@ -57,21 +57,16 @@ async function run() {
 
     // Fill out General fields
     console.log('Filling out basic metadata...');
-    await page.type('#form-code', 'UI-CRUD-100');
     await page.type('#form-title', 'Automated UI Test Scenario');
-    await page.type('#form-lastReviewed', '27/05/2026');
-    await page.type('#form-nextReviewDue', '27/05/2029');
-    await page.type('#form-authors', 'Automated QA Test Script');
-    await page.type('#form-clinicalReviewer', 'QA Clinical Lead');
-    await page.type('#form-educationalReviewer', 'QA Educational Lead');
+    await page.type('#form-code', 'UI-CRUD-100');
     await page.type('#form-summary', 'A scenario created programmatically by headless Chrome to verify forms.');
     await page.type('#form-targetLearners', 'Final Year Students');
     await page.type('#form-location', 'Mock Ward Room A');
 
     // Fill out Patient Demographics
-    console.log('Switching to Patient Tab and entering demographics...');
-    await page.click('button[onclick="components.switchEditorTab(\'tab-patient\')"]');
-    await page.waitForSelector('#form-patName', { timeout: 2000 });
+    console.log('Switching to Patient step and entering demographics...');
+    await page.click('#editor-steps .editor-tab[data-step="tab-patient"]');
+    await page.waitForSelector('#form-patName', { visible: true, timeout: 2000 });
     await page.type('#form-patName', 'Test Patient Sam');
     await page.type('#form-patAge', '50 yrs');
     await page.type('#form-patSex', 'Male');
@@ -80,11 +75,22 @@ async function run() {
     await page.type('#form-patHistory', 'Developed dyspnea 2 hours ago.');
     await page.type('#form-patAllergies', 'None known');
 
-    // Submit scenario (click "Save Scenario" button)
-    console.log('Submitting the scenario...');
-    // We can click the Save button in the header
-    const saveBtn = await page.waitForSelector('#btn-save-scenario');
-    await saveBtn.click();
+    // Governance comes last: version, review dates (date pickers), sign-off
+    console.log('Filling out governance...');
+    await page.click('#editor-steps .editor-tab[data-step="tab-governance"]');
+    await page.waitForSelector('#form-authors', { visible: true, timeout: 2000 });
+    await page.$eval('#form-lastReviewed', el => { el.value = '2026-05-27'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.$eval('#form-nextReviewDue', el => { el.value = '2029-05-27'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.type('#form-authors', 'Automated QA Test Script');
+    await page.type('#form-clinicalReviewer', 'QA Clinical Lead');
+    await page.type('#form-educationalReviewer', 'QA Educational Lead');
+
+    // Review, then "Mark ready for use" (every governance detail is filled in)
+    console.log('Reviewing and marking the scenario ready...');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.click('#btn-save-scenario');
+    await page.waitForSelector('#tab-review:not([hidden]) #review-readiness.is-success', { timeout: 3000 });
+    await page.click('#btn-next-tab');
 
     // Verify it transitioned back to the detail view of the new scenario
     console.log('Waiting for detail view to load...');

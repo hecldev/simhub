@@ -45,6 +45,32 @@ const app = {
         if (e.target === modal && !modal.dataset.locked && !modal.onclick) components.closeModal();
       });
     }
+
+    // 6. Back / Forward move between routes (see ROUTES below).
+    window.addEventListener('popstate', () => {
+      if (document.getElementById('app-shell')?.style.display === 'none') return;
+      this.applyRoute(location.hash);
+    });
+
+    // 7. A "Back to top" button once a long scenario document is scrolled.
+    let ticking = false;
+    window.addEventListener('scroll', () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        ticking = false;
+        const btn = document.getElementById('btn-back-to-top');
+        if (btn) btn.hidden = !(this.currentView === 'scenario-detail' && window.scrollY > 900);
+      });
+    }, { passive: true });
+
+    // 8. Closing or reloading the tab with unsaved editor changes asks first.
+    window.addEventListener('beforeunload', (e) => {
+      if (this.currentView === 'scenario-form' && components.isEditorDirty()) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
   },
 
   // --- USER CHIP DROPDOWN ---
@@ -121,7 +147,9 @@ const app = {
     document.getElementById('user-display-name').innerText = user.name;
     document.getElementById('user-dropdown-name').innerText = user.name;
     document.getElementById('user-dropdown-email').innerText = user.email || '';
-    document.getElementById('user-avatar').innerText = (user.name || '?').trim().charAt(0).toUpperCase();
+    const avatar = document.getElementById('user-avatar');
+    avatar.innerText = components.initials(user.name);
+    avatar.className = `user-avatar ${components.avatarClass(user.name || user.email)}`;
     
     const badge = document.getElementById('user-display-badge');
     badge.innerText = user.role;
@@ -143,22 +171,32 @@ const app = {
     this.boot();
   },
 
-  // Load the library, open the dashboard, and offer the welcome tour to
-  // anyone who hasn't seen it once the dashboard has its data.
+  // Load the library, open the page in the address bar (the dashboard by
+  // default), and offer the welcome tour to anyone who hasn't seen it once
+  // the dashboard has its data.
   async boot() {
     const loaded = components.init();
-    this.navigate('dashboard');
+    const route = this.parseRoute(location.hash);
+    if (route.name === 'dashboard') this.applyRoute(location.hash);
     await loaded;
+    if (route.name !== 'dashboard') await this.applyRoute(location.hash);
+    else components.renderDashboard();
     tour.offer();
   },
 
   showLoginScreen() {
+    this.routeReady = false;
     document.getElementById('login-screen').style.display = 'flex';
     document.getElementById('app-shell').style.display = 'none';
+    this.updateDocumentTitle(null);
   },
 
   async logout() {
     this.closeUserMenu();
+    if (this.currentView === 'scenario-form') {
+      if (!(await components.confirmLeaveEditor())) return;
+      components.markEditorClean();
+    }
     try {
       await api.logout();
       this.showLoginScreen();
@@ -209,11 +247,33 @@ const app = {
 
   // --- SPA ROUTING ---
   
-  navigate(viewId) {
+  navigate(viewId, { force = false } = {}) {
     // The separate Programmes view was merged into the dashboard.
     if (viewId === 'programmes') viewId = 'dashboard';
 
+    // Leaving the editor (or starting another scenario) with unsaved changes
+    // asks first. Choosing to keep editing puts the editor's address back if
+    // Back/Forward had already changed it.
+    if (!force && this.currentView === 'scenario-form' && viewId !== 'scenario-form' && components.isEditorDirty()) {
+      const fromHistory = this.applyingRoute;
+      const wantedHash = location.hash;
+      this.leavePending = true;
+      components.confirmLeaveEditor().then(ok => {
+        this.leavePending = false;
+        if (ok) {
+          components.markEditorClean();
+          if (fromHistory) this.applyRoute(wantedHash);
+          else this.navigate(viewId, { force: true });
+        } else if (fromHistory) {
+          history.pushState(null, '', this.routeFor('scenario-form'));
+        }
+      });
+      return false;
+    }
+
     this.currentView = viewId;
+    const backToTop = document.getElementById('btn-back-to-top');
+    if (backToTop) backToTop.hidden = true;
 
     // Highlight the matching header tab
     const activeNavId = (viewId === 'dashboard' || viewId === 'programme') ? 'nav-btn-home'
@@ -256,6 +316,150 @@ const app = {
     } else if (viewId === 'recycle-bin') {
       components.renderRecycleBinView();
     }
+
+    this.updateDocumentTitle(viewId);
+    this.syncUrl(viewId);
+    return true;
+  },
+
+  // --- ROUTES ---
+  // Each main view and record has a stable address, so a reload keeps the
+  // page and Back/Forward work:
+  //   #/                         Programmes (dashboard), ?q= keeps a search
+  //   #/programmes/<id | all>    a programme's scenarios, ?q= keeps a filter
+  //   #/scenarios/<id>           a scenario, ?view=brief|full|files
+  //   #/scenarios/<id>/edit      the editor
+  //   #/scenarios/new            a new scenario
+  //   #/organiser  #/users  #/recycle-bin
+
+  parseRoute(hash) {
+    const [path, query = ''] = String(hash || '').replace(/^#/, '').split('?');
+    const params = new URLSearchParams(query);
+    const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
+    const q = params.get('q') || '';
+    if (!parts.length) return { name: 'dashboard', q };
+    if (parts[0] === 'programmes' && parts[1]) return { name: 'programme', id: parts[1] === 'all' ? null : parts[1], q };
+    if (parts[0] === 'scenarios' && parts[1] === 'new') return { name: 'new' };
+    if (parts[0] === 'scenarios' && parts[1] && parts[2] === 'edit') return { name: 'edit', id: parts[1] };
+    if (parts[0] === 'scenarios' && parts[1]) return { name: 'scenario', id: parts[1], view: params.get('view') };
+    if (parts[0] === 'organiser') return { name: 'planner' };
+    if (parts[0] === 'users') return { name: 'admin-users' };
+    if (parts[0] === 'recycle-bin') return { name: 'recycle-bin' };
+    return { name: 'unknown' };
+  },
+
+  routeFor(viewId) {
+    const withQuery = (base, q) => (q ? `${base}?q=${encodeURIComponent(q)}` : base);
+    switch (viewId) {
+      case 'dashboard': return withQuery('#/', document.getElementById('programme-search')?.value.trim());
+      case 'programme': return withQuery(`#/programmes/${encodeURIComponent(components.activeProgrammeId || 'all')}`, document.getElementById('scenario-search')?.value.trim());
+      case 'scenario-detail': {
+        const id = components.currentScenarioId;
+        if (!id) return '#/';
+        const view = components.detailView && components.detailView !== 'brief' ? `?view=${components.detailView}` : '';
+        return `#/scenarios/${encodeURIComponent(id)}${view}`;
+      }
+      case 'scenario-form': {
+        const id = document.getElementById('form-scenario-id')?.value;
+        return id ? `#/scenarios/${encodeURIComponent(id)}/edit` : '#/scenarios/new';
+      }
+      case 'planner': return '#/organiser';
+      case 'admin-users': return '#/users';
+      case 'recycle-bin': return '#/recycle-bin';
+      default: return null;
+    }
+  },
+
+  // Record the current page in the address bar: a new history entry when
+  // the page changes, an in-place update when only its query/view changes.
+  syncUrl(viewId = this.currentView, { replace = false } = {}) {
+    // Until the address has been read on boot, rendering must not rewrite it.
+    if (this.applyingRoute || !this.routeReady) return;
+    const target = this.routeFor(viewId);
+    if (!target) return;
+    const current = location.hash || '#/';
+    if (target === current) return;
+    const samePage = target.split('?')[0] === current.split('?')[0];
+    if (replace || samePage) history.replaceState(null, '', target);
+    else history.pushState(null, '', target);
+  },
+
+  // Open the page an address points at. Records that no longer exist (or
+  // that this account can't see) land on a "not found" page with a way back.
+  async applyRoute(hash) {
+    const route = this.parseRoute(hash);
+    this.applyingRoute = true;
+    try {
+      switch (route.name) {
+        case 'dashboard': {
+          const input = document.getElementById('programme-search');
+          if (input) input.value = route.q;
+          this.navigate('dashboard');
+          break;
+        }
+        case 'programme': {
+          if (route.id && !components.allProgrammes.some(p => p.id === route.id)) {
+            this.showNotFound('That programme doesn’t exist any more, or you don’t have access to it.');
+            break;
+          }
+          components.activeProgrammeId = route.id;
+          const input = document.getElementById('scenario-search');
+          if (input) input.value = route.q;
+          this.navigate('programme');
+          break;
+        }
+        case 'scenario':
+          await components.viewScenarioDetail(route.id, { view: route.view });
+          break;
+        case 'edit':
+          if (!components.canEditScenario(route.id)) { await components.viewScenarioDetail(route.id); break; }
+          await components.editScenarioForm(route.id);
+          break;
+        case 'new':
+          if (api.canCreateScenarios()) this.navigate('scenario-form-new');
+          else this.navigate('dashboard');
+          break;
+        case 'admin-users':
+          this.navigate(api.isAdmin() ? 'admin-users' : 'dashboard');
+          break;
+        case 'recycle-bin':
+          this.navigate(api.isAdmin() ? 'recycle-bin' : 'dashboard');
+          break;
+        case 'planner':
+          this.navigate('planner');
+          break;
+        default:
+          this.showNotFound('There’s no page at that address.');
+      }
+    } finally {
+      this.applyingRoute = false;
+      this.routeReady = true;
+    }
+    // Normalise the address (e.g. an unknown programme falls back), unless
+    // the editor is still asking whether to discard changes.
+    if (!this.leavePending && this.currentView !== 'not-found') this.syncUrl(this.currentView, { replace: true });
+  },
+
+  showNotFound(message) {
+    const text = document.getElementById('not-found-message');
+    if (text) text.textContent = message;
+    this.navigate('not-found');
+  },
+
+  // Browser tab title: the page's own heading, then the product name.
+  updateDocumentTitle(viewId) {
+    const text = (sel) => document.querySelector(sel)?.textContent.trim();
+    const page = {
+      dashboard: 'Programmes',
+      programme: text('#catalog-title'),
+      planner: 'Organiser',
+      'admin-users': 'Users',
+      'recycle-bin': 'Recycle bin',
+      'scenario-form': text('#editor-title'),
+      'scenario-detail': text('#scenario-detail-content .doc-title'),
+      'not-found': 'Not found'
+    }[viewId];
+    document.title = page ? `${page} · SimHub` : 'SimHub — Clinical Simulation Scenarios';
   },
 
   // --- TOAST NOTIFICATIONS ---
@@ -332,10 +536,13 @@ const app = {
       document.getElementById('confirm-cancel-btn').textContent = cancelText;
       document.getElementById('confirm-accept-btn').textContent = confirmText;
 
+      // Focus goes back to whatever opened the dialog.
+      const returnFocus = document.activeElement;
       const close = (result) => {
         modal.style.display = 'none';
         modal.onclick = null;
         document.removeEventListener('keydown', onKey);
+        if (returnFocus?.isConnected) returnFocus.focus?.();
         resolve(result);
       };
       const onKey = (e) => {
@@ -348,7 +555,9 @@ const app = {
       document.addEventListener('keydown', onKey);
 
       modal.style.display = 'flex';
-      document.getElementById('confirm-accept-btn').focus();
+      // Destructive questions start on the safe choice, so Enter can't
+      // discard work by accident.
+      document.getElementById(danger ? 'confirm-cancel-btn' : 'confirm-accept-btn').focus();
     });
   }
 };
