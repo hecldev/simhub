@@ -4,6 +4,11 @@ All notable changes to SimHub are documented in this file, newest first.
 
 ---
 
+## [2026-10-10] - Upgrades Load Cleanly; Clearer Drafts Panel
+
+*   **Fresh Files After an Upgrade**: The page now asks for its stylesheets and scripts with a version stamp taken from the running build, and is always rechecked with the server. After updating SimHub (for example `docker compose pull`), browsers and proxies load the new CSS and JavaScript with the new page, instead of mixing in cached copies of the old ones, which could leave the new editor displayed incorrectly until a hard refresh.
+*   **Drafts Panel**: The dashboard's drafts panel now covers drafts saved in the editor as well as those created through the API. Each row says where it came from ("Saved as a draft" or the API key), who saved it, when, for which programme, and how many details it still needs for use, with **Open**. The welcome tour describes it the same way.
+
 ## [2026-10-10] - A Clearer Scenario Editor
 
 *   **Steps You Can Find Your Way Around**: The editor's steps are listed by name in a sidebar (a "Step 3 of 8 · Patient & SBAR" menu on smaller screens). Each says, in words and an icon, whether it's complete, in progress, not started, needs details for use or has problems to fix; the two sections needed before a scenario can be used are marked **Required**. Changing step (from the list, **Previous** / **Next**, or a link) opens the new step at its heading and moves keyboard focus there. **Previous** and **Next** name where they go ("Next: Patient & SBAR").

@@ -549,6 +549,21 @@ async function runTests() {
     // -------------------------------------------------------------
     // TEST 8e: Welcome tour
     // -------------------------------------------------------------
+    // Asset versioning: the page names the running build's CSS and JS, so an
+    // upgrade never pairs it with old cached files.
+    console.log('\nTesting Asset Versioning...');
+    const pageRes = await fetch(`${BASE_URL}/`);
+    const pageHtml = await pageRes.text();
+    const version = (/css\/style\.css\?v=([0-9a-f]+)/.exec(pageHtml) || [])[1];
+    assert(version && pageHtml.includes(`js/components.js?v=${version}`) && pageHtml.includes(`js/rules.js?v=${version}`), 'The page asks for versioned stylesheets and scripts');
+    assert(/no-cache/.test(pageRes.headers.get('cache-control') || ''), 'The page itself is always rechecked with the server');
+    const deepLink = await fetch(`${BASE_URL}/some/deep/link`);
+    assert((await deepLink.text()).includes(`?v=${version}`), 'Every page address gets the versioned page');
+    const cssRes = await fetch(`${BASE_URL}/css/style.css?v=${version}`);
+    assert(/immutable/.test(cssRes.headers.get('cache-control') || '') && (await cssRes.text()).includes(`tokens.css?v=${version}`), 'Versioned assets can be cached for good, and the stylesheet imports versioned tokens');
+    const oldCss = await fetch(`${BASE_URL}/css/style.css`);
+    assert(/no-cache/.test(oldCss.headers.get('cache-control') || ''), 'Unversioned asset requests are always rechecked');
+
     console.log('\nTesting Welcome Tour...');
     await request('/api/me/tour', 'PUT', { seen: false }, facultyToken);
     const freshMe = await request('/api/me', 'GET', null, facultyToken);
