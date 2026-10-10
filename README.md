@@ -49,12 +49,17 @@ not replace your AV system or your manikin software.
 
 ## What it does
 
-**Plan and write** — A guided seven-step scenario builder covering everything
-the [ASPiH](https://aspih.org.uk/) standards expect: governance and sign-off,
-learning outcomes (technical and non-technical), patient demographics and
-clinical background, SBAR handovers, faculty and simulated-participant roles
-with scripts, equipment and medication checklists, environment setup, and
-multi-phase clinical progression with target vitals.
+**Plan and write** — A guided scenario builder covering everything the
+[ASPiH](https://aspih.org.uk/) standards expect: an overview and session timing
+first, then learning outcomes (technical and non-technical), patient
+demographics and clinical background, SBAR handovers, faculty and
+simulated-participant roles with scripts, equipment and medication checklists,
+environment setup, multi-phase clinical progression with target vitals, the
+prebrief and PEARLS debrief, and finally governance, sign-off and an explicit
+review of each ASPiH standard. Each step says what "complete" means; drafts
+save at any time, and a final Review step lists what's still needed and
+previews the faculty brief before the scenario is marked ready for use. Start
+blank, from a setup-only structure, or from a copy of an existing scenario.
 
 **Categorise** — Admins can group programmes into colour-coded categories (for
 example *Undergraduate*, *Foundation*, *Nursing & Midwifery*). The programmes
@@ -263,7 +268,9 @@ simhub/
 ├── public/                    # Frontend static files
 │   ├── css/tokens.css         # Design tokens (colour, type, space) — see design.md
 │   ├── css/style.css          # Component and layout styles
-│   ├── js/                    # SPA logic (api / components / app)
+│   ├── js/                    # SPA logic (api / components / app), plus rules.js:
+│   │                          #   the date, timing, readiness and search rules
+│   │                          #   shared by the editor, the server and the tests
 │   └── index.html             # Application shell
 ├── mcp/                       # MCP server for AI assistants (separate package)
 ├── design.md                  # Design system: tokens, type, components, a11y rules
@@ -274,7 +281,10 @@ simhub/
 ├── seed.js                    # Example dataset generator
 ├── server.js                  # Express application server
 ├── test-qa.js                 # API integration tests
-└── test-ui-save.js            # Puppeteer UI tests
+├── test-unit.js               # Unit tests for public/js/rules.js
+├── test-ui-save.js            # Puppeteer UI test: wizard save flow
+├── test-ui-ux.js              # Puppeteer UI tests: search, validation, unsaved changes, routes, layout
+└── test-ui-editor.js          # Puppeteer UI tests: editor steps, completion, timing, drafts, review, phases, ASPiH
 ```
 
 Everything is plain JSON in `data/` — one file per scenario, one per programme.
@@ -285,13 +295,17 @@ names and details, plus the files themselves.
 ### Tests
 
 ```bash
-npm run test          # API integration suite (auth, roles, CRUD, schema, API keys, drafts, categories, organiser, files, backups)
+npm run test:unit     # Unit tests for the shared rules (dates, review status, timings, allergies, readiness, sections, ASPiH states, phases, starting points, search); no server needed
+npm run test          # API integration suite (auth, roles, CRUD, schema, validation rules, readiness, API keys, drafts, categories, organiser, files, backups)
 npm run test:ui       # Puppeteer end-to-end: full scenario wizard save flow
+npm run test:ux       # Puppeteer: library search, field validation, unsaved changes, missing data, routes, layout widths
+npm run test:editor   # Puppeteer: editor navigation and focus, completion links, timing, drafts, review, phase cards, ASPiH, older records, phone layout
 npm run screenshots   # regenerate the README screenshots
 ```
 
 The UI tests and screenshots need Google Chrome installed in a standard
-location.
+location. The API and UI suites create and delete their own records, so run
+them against a disposable copy of `data/`, not a live library.
 
 ## Security
 

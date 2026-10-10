@@ -37,8 +37,8 @@ const SCENARIO_SCHEMA = {
     code: shortText('Short local reference code, e.g. "UHB-FY-DKA-03".'),
     title: shortText('Scenario title, e.g. "Diabetic Ketoacidosis (Alex Morgan)".'),
     version: shortText('Version label, e.g. "1.0".'),
-    lastReviewed: shortText('Date last reviewed, DD/MM/YYYY.'),
-    nextReviewDue: shortText('Date the next review is due, DD/MM/YYYY.'),
+    lastReviewed: shortText('Date last reviewed, YYYY-MM-DD (DD/MM/YYYY is also accepted and stored as YYYY-MM-DD). Must be a real date.'),
+    nextReviewDue: shortText('Date the next review is due, YYYY-MM-DD (DD/MM/YYYY also accepted). Must be on or after lastReviewed.'),
     authors: shortText('Author names and roles.'),
     clinicalReviewer: shortText('Clinical sign-off reviewer and date. Leave empty for drafts; a clinician fills this in.'),
     educationalReviewer: shortText('Educational sign-off reviewer and date. Leave empty for drafts.'),
@@ -51,9 +51,9 @@ const SCENARIO_SCHEMA = {
       prerequisites: text('Pre-reading or prior learning expected.'),
       modality: shortText('e.g. "High-fidelity manikin", "Simulated patient", "Hybrid", "Virtual".'),
       location: shortText('Where it runs, e.g. "Simulation Ward - Bed 2".'),
-      duration: minutes('Scenario run time in minutes.'),
+      duration: minutes('Scenario run time in minutes, at least 1.'),
       debriefDuration: minutes('Debrief time in minutes.'),
-      totalSessionTime: minutes('Whole session in minutes, including prebrief.')
+      totalSessionTime: minutes('Whole session in minutes. Must be at least duration + debriefDuration + prebrief.duration.')
     }),
 
     learningOutcomes: obj('Learning outcomes, split technical / non-technical.', {
@@ -193,10 +193,11 @@ const SCENARIO_SCHEMA = {
       })
     }),
 
-    aspihMapping: list('ASPiH Standards 2023 mapping.', obj('One standard domain.', {
+    aspihMapping: list('ASPiH Standards 2023 mapping. Leave a standard out, or set it to "not-reviewed", until someone has reviewed it.', obj('One standard domain.', {
       domain: shortText('The ASPiH domain.'),
-      coveredBy: text('How the scenario covers it.'),
-      status: { type: 'boolean', description: 'True if met.' }
+      coveredBy: text('Evidence or notes specific to this standard: how this scenario covers it, or what still needs work.'),
+      assessment: { type: 'string', enum: ['not-reviewed', 'met', 'needs-work', 'not-applicable'], description: 'Review state: "not-reviewed", "met", "needs-work" or "not-applicable". When given, `status` is set to match.' },
+      status: { type: 'boolean', description: 'Earlier form of the review state: true if met. Kept in step with `assessment`; when `assessment` is absent, true reads as "met" and false as "needs-work".' }
     }), 30),
 
     references: obj('Supporting materials.', {
@@ -208,7 +209,7 @@ const SCENARIO_SCHEMA = {
 
     versionHistory: list('Version history, oldest first.', obj('One version entry.', {
       version: shortText('Version label.'),
-      date: shortText('DD/MM/YYYY.'),
+      date: shortText('Date of the change, YYYY-MM-DD.'),
       author: shortText('Who changed it.'),
       change: text('Summary of the change.')
     }), 200)

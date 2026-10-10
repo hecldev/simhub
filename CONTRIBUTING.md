@@ -65,10 +65,17 @@ Before pushing your changes, run our built-in test suites to make sure nothing i
     ```bash
     npm run test
     ```
+*   **Unit Tests** (shared rules, no server needed):
+    ```bash
+    npm run test:unit
+    ```
 *   **UI Form Tests**:
     ```bash
     npm run test:ui
+    npm run test:ux
+    npm run test:editor
     ```
+    Run the API and UI suites against a disposable copy of `data/`: they create and delete their own records.
 
 ---
 

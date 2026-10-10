@@ -108,5 +108,13 @@ call directly. Send the key as `X-API-Key: shk_…`, or as
 | `POST /api/programmes/membership` | Add approved scenarios to a programme (Admin keys). |
 | `GET`/`POST /api/scenarios/:id/files` | List files, or upload one to a draft (raw body, `X-File-Name` header). |
 
-Validation errors come back as `400` with
-`errors: [{ "path": "overview.duration", "message": "must be a whole number, got string" }]`.
+Validation errors come back as `400` with one plain-language message per field,
+e.g. `errors: [{ "path": "overview.totalSessionTime", "message": "Total session time must be at least 55 minutes to fit the scenario (15), debrief (30) and prebrief (10)." }]`.
+Besides the schema, the server checks that review dates are real dates
+(`YYYY-MM-DD`; `DD/MM/YYYY` is accepted and stored as `YYYY-MM-DD`), that the
+next review isn't before the last, and that the whole session covers the
+scenario, debrief and prebrief. A draft can only be approved once the
+template's governance details are in (version, review dates, authors, clinical
+and educational sign-off, summary, target learners and timings); until then,
+approval returns `409` with a `missing` list. `POST /api/scenarios/validate`
+also returns `readiness: { ready, missing }`.

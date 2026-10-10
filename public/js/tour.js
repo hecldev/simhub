@@ -25,13 +25,8 @@ const tour = {
   async replay() {
     if (this.active) return;
     if (app.currentView.startsWith('scenario-form')) {
-      const ok = await app.confirm({
-        title: 'Discard unsaved edits?',
-        message: 'The tour moves between pages, so any changes made in the scenario editor will be lost.',
-        confirmText: 'Discard and start tour',
-        danger: true
-      });
-      if (!ok) return;
+      if (!(await components.confirmLeaveEditor('The tour moves between pages, so your unsaved changes to this scenario would be lost.'))) return;
+      components.markEditorClean();
     }
     this.start({ intro: false });
   },
@@ -166,7 +161,7 @@ const tour = {
         view: 'dashboard',
         target: () => document.getElementById('nav-btn-new-scenario'),
         title: 'Write a scenario',
-        body: `<p>The editor follows the master template in seven steps, from governance to debrief. <strong>Save scenario</strong> is at the top of every step.</p>`
+        body: `<p>The editor follows the master template, from the overview and timings to governance and sign-off. Each step says what it needs to be complete.</p><p><strong>Save draft</strong> is always at the bottom of the screen. The final <strong>Review</strong> step shows what’s still needed and previews the faculty brief before you mark a scenario ready for use.</p>`
       },
       isAdmin && {
         id: 'users',

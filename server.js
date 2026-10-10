@@ -3,6 +3,9 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { SCENARIO_SCHEMA, SERVER_OWNED_FIELDS, validateScenario } = require('./scenario-schema');
+// Cross-field rules shared with the editor and the tests (dates, timings,
+// readiness). The same file is served to the browser.
+const rules = require('./public/js/rules.js');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -564,27 +567,62 @@ function draftIdsAmong(scenarioIds) {
   return scenarioIds.filter(id => isDraft(readScenario(id)));
 }
 
-// Today as DD/MM/YYYY, the date format used throughout the template.
-function todayDmy() {
-  const d = new Date();
-  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+// Today as an ISO date (YYYY-MM-DD), the stored date format.
+function todayIso() {
+  return rules.todayIso();
 }
 
 // Remove server-owned and transient fields from a request body, returning
-// the transient programmeId (used only to pick a programme on create).
+// the transient programmeId (used only to pick a programme on create) and
+// saveAs ("draft" or "ready", sent by the editor).
 function takeClientScenario(body) {
   const scenario = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
   const programmeId = scenario.programmeId;
+  const saveAs = scenario.saveAs;
   delete scenario.programmeId;
+  delete scenario.saveAs;
   SERVER_OWNED_FIELDS.forEach(field => delete scenario[field]);
-  return { scenario, programmeId };
+  return { scenario, programmeId, saveAs };
+}
+
+// Schema errors plus the cross-field rules (review dates, timings), each as
+// one plain-language message per field.
+function checkScenario(scenario) {
+  return rules.friendlyErrors(validateScenario(scenario), rules.scenarioProblems(scenario));
 }
 
 function validationFailure(res, errors) {
+  const first = errors[0]?.message || 'Check the highlighted fields.';
   return res.status(400).json({
-    error: `Scenario failed validation (${errors.length} problem${errors.length === 1 ? '' : 's'}). See "errors"; the schema is at GET /api/schema/scenario.`,
-    errors
+    error: errors.length === 1 ? first : `${errors.length} things need fixing. ${first}`,
+    errors,
+    schema: 'GET /api/schema/scenario'
   });
+}
+
+// "Not ready" response for a request to mark a scenario ready.
+function notReady(res, scenario) {
+  const { missing } = rules.readiness(scenario);
+  return res.status(409).json({
+    error: `This scenario isn't ready for use yet: ${missing.map(m => m.label.toLowerCase()).join(', ')}.`,
+    missing
+  });
+}
+
+// The review record for a scenario saved as a draft by a signed-in person.
+function editorDraftReview(user, intendedProgrammeId) {
+  return {
+    status: 'draft',
+    createdVia: 'editor',
+    createdBy: user.name || user.email,
+    createdByEmail: user.email,
+    createdAt: new Date().toISOString(),
+    intendedProgrammeId: intendedProgrammeId || null
+  };
+}
+
+function approvedReview(previous, user) {
+  return { ...(previous || {}), status: 'approved', approvedBy: user.name || user.email, approvedByEmail: user.email, approvedAt: new Date().toISOString() };
 }
 
 // Add a scenario to a programme's scenarioIds (idempotent).
@@ -782,9 +820,13 @@ app.get('/api/scenarios', authenticate, (req, res) => {
           targetLearners: data.overview?.targetLearners || '',
           modality: data.overview?.modality || '',
           duration: data.overview?.duration || 0,
+          sessionTime: data.overview?.totalSessionTime || 0,
           summary: data.overview?.summary || '',
           authors: data.authors || '',
           status: isDraft(data) ? 'draft' : 'approved',
+          // draft / incomplete / ready, and what's missing for "ready".
+          state: rules.scenarioState(data),
+          missing: rules.readiness(data).missing.map(m => m.label),
           review: data.review || null
         };
       });
@@ -825,8 +867,8 @@ app.get('/api/schema/scenario', authenticate, (req, res) => {
 // Check a scenario against the schema without saving it.
 app.post('/api/scenarios/validate', authenticate, (req, res) => {
   const { scenario } = takeClientScenario(req.body);
-  const errors = validateScenario(scenario);
-  res.json({ valid: errors.length === 0, errors });
+  const errors = checkScenario(scenario);
+  res.json({ valid: errors.length === 0, errors, readiness: rules.readiness(scenario) });
 });
 
 // Create scenario. Admins create freely; Editors must attach the new scenario
@@ -839,10 +881,13 @@ app.post('/api/scenarios', authenticate, (req, res) => {
 
   // programmeId is a transient field used only to attach the scenario; it is
   // never persisted on the scenario itself (programmes own the membership).
-  const { scenario, programmeId: requestedProgrammeId } = takeClientScenario(req.body);
+  const { scenario, programmeId: requestedProgrammeId, saveAs } = takeClientScenario(req.body);
   if (req.apiKey) delete scenario.id; // API-created scenarios always get a fresh id
-  const errors = validateScenario(scenario);
+  const errors = checkScenario(scenario);
   if (errors.length) return validationFailure(res, errors);
+  if (!req.apiKey && saveAs === 'ready' && !rules.readiness(scenario).ready) return notReady(res, scenario);
+  rules.normaliseScenarioDates(scenario);
+  rules.normaliseAspih(scenario);
 
   let targetProgrammeId = null;
   if (liveUser.role === 'Editor') {
@@ -874,17 +919,27 @@ app.post('/api/scenarios', authenticate, (req, res) => {
       ...(Array.isArray(scenario.versionHistory) ? scenario.versionHistory : []),
       {
         version: scenario.version || '0.1',
-        date: todayDmy(),
+        date: todayIso(),
         author: `${req.user.name || req.user.email} (API key “${req.apiKey.name}”)`,
         change: 'Draft created through the SimHub API. Needs clinical and educational review before use.'
       }
     ];
     targetProgrammeId = null;
+  } else if (saveAs === 'draft') {
+    // Saved from the editor as a draft: like an API draft, it waits outside
+    // its programme until someone marks it ready.
+    scenario.review = editorDraftReview(req.user, targetProgrammeId);
+    targetProgrammeId = null;
+  } else if (saveAs === 'ready') {
+    scenario.review = approvedReview(null, req.user);
   }
 
   // Generate ID if not provided; validate any client-supplied id.
   if (!scenario.id) {
-    scenario.id = `scenario_${Date.now()}`;
+    // Two creates in the same millisecond must not collide.
+    let id = `scenario_${Date.now()}`;
+    while (fs.existsSync(path.join(SCENARIOS_DIR, `${id}.json`))) id = `scenario_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+    scenario.id = id;
   } else if (!isValidId(scenario.id)) {
     return res.status(400).json({ error: 'Invalid scenario id.' });
   }
@@ -911,7 +966,7 @@ app.put('/api/scenarios/:id', authenticate, requireScenarioAccess, (req, res) =>
   if (!isValidId(scenarioId)) {
     return res.status(400).json({ error: 'Invalid scenario id.' });
   }
-  const { scenario } = takeClientScenario(req.body); // programmeId is a create-only hint
+  const { scenario, saveAs } = takeClientScenario(req.body); // programmeId is a create-only hint
   const filePath = path.join(SCENARIOS_DIR, `${scenarioId}.json`);
 
   if (!fs.existsSync(filePath)) {
@@ -926,12 +981,29 @@ app.put('/api/scenarios/:id', authenticate, requireScenarioAccess, (req, res) =>
   }
 
   scenario.id = scenarioId; // Ensure ID matches
-  const errors = validateScenario(scenario);
+  const errors = checkScenario(scenario);
   if (errors.length) return validationFailure(res, errors);
   if (existing.review) scenario.review = existing.review; // server-owned; survives every edit
 
+  // The editor can mark a draft ready as it saves (the same transition as
+  // Approve). Approved and older scenarios stay in use whatever saveAs says:
+  // turning one back into a draft would take it out of its programmes.
+  let joinProgramme = null;
+  if (!req.apiKey && saveAs === 'ready' && isDraft(existing)) {
+    if (!rules.readiness(scenario).ready) return notReady(res, scenario);
+    scenario.review = approvedReview(existing.review, req.user);
+    scenario.versionHistory = [
+      ...(Array.isArray(scenario.versionHistory) ? scenario.versionHistory : []),
+      { version: scenario.version || '1.0', date: todayIso(), author: req.user.name || req.user.email, change: 'Marked ready for use.' }
+    ];
+    joinProgramme = existing.review?.intendedProgrammeId;
+  }
+  rules.normaliseScenarioDates(scenario);
+  rules.normaliseAspih(scenario);
+
   try {
     writeJsonAtomic(filePath, scenario);
+    if (joinProgramme && existingProgrammeIds().has(joinProgramme)) addScenarioToProgramme(joinProgramme, scenarioId);
     res.json(scenario);
   } catch (err) {
     res.status(500).json({ error: 'Failed to update scenario file: ' + err.message });
@@ -986,11 +1058,12 @@ app.post('/api/scenarios/:id/approve', authenticate, requireScenarioAccess, (req
   if (!isDraft(scenario)) {
     return res.status(409).json({ error: 'This scenario is already approved.' });
   }
+  if (!rules.readiness(scenario).ready) return notReady(res, scenario);
   const approver = req.user.name || req.user.email;
-  scenario.review = { ...scenario.review, status: 'approved', approvedBy: approver, approvedByEmail: req.user.email, approvedAt: new Date().toISOString() };
+  scenario.review = approvedReview(scenario.review, req.user);
   scenario.versionHistory = [
     ...(Array.isArray(scenario.versionHistory) ? scenario.versionHistory : []),
-    { version: scenario.version || '1.0', date: todayDmy(), author: approver, change: 'Reviewed and approved for use.' }
+    { version: scenario.version || '1.0', date: todayIso(), author: approver, change: 'Reviewed and approved for use.' }
   ];
   try {
     writeJsonAtomic(path.join(SCENARIOS_DIR, `${scenarioId}.json`), scenario);

@@ -10,7 +10,10 @@
     "start": "node server.js",
     "seed": "node seed.js",
     "test": "node test-qa.js",
+    "test:unit": "node --test test-unit.js",
     "test:ui": "node test-ui-save.js",
+    "test:ux": "node test-ui-ux.js",
+    "test:editor": "node test-ui-editor.js",
     "screenshots": "node capture-screenshots.js"
   },
   "keywords": [
