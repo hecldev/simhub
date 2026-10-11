@@ -95,6 +95,206 @@
     return { state: days < 0 ? 'overdue' : days <= REVIEW_SOON_DAYS ? 'soon' : 'current', days, iso: r.iso };
   }
 
+  // --- Review schedule ---------------------------------------------------
+  // The Reviews page, recording a review, rescheduling and bulk renaming.
+
+  const REVIEW_OUTCOMES = [
+    { value: 'no-changes', label: 'No changes needed' },
+    { value: 'minor-updates', label: 'Minor updates made' },
+    { value: 'major-revision', label: 'Major revision made' }
+  ];
+  const REVIEW_CYCLES = [6, 12, 24, 36]; // months, offered as presets
+  const DEFAULT_REVIEW_CYCLE = 12;
+  const MAX_REVIEWER = 200;
+  const MAX_REVIEW_NOTES = 2000;
+
+  function reviewOutcomeLabel(value) {
+    return REVIEW_OUTCOMES.find(o => o.value === value)?.label || '';
+  }
+
+  // An ISO date plus whole months; the 31st falls back to the month's end.
+  function addMonths(iso, months) {
+    const r = readDate(iso);
+    if (r.state !== 'ok') return '';
+    const total = r.y * 12 + (r.m - 1) + months;
+    const y = Math.floor(total / 12), m = total % 12 + 1;
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return `${y}-${pad(m)}-${pad(Math.min(r.d, last))}`;
+  }
+
+  // An ISO date plus (or minus) whole days.
+  function addDays(iso, days) {
+    const r = readDate(iso);
+    if (r.state !== 'ok') return '';
+    const d = new Date(Date.UTC(r.y, r.m - 1, r.d + days));
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+  }
+
+  // The scenario's review cycle in whole months (last review to next due),
+  // or null when either date is unreadable or the gap isn't 1–120 months.
+  function reviewCycleMonths(lastReviewed, nextReviewDue) {
+    const a = readDate(lastReviewed), b = readDate(nextReviewDue);
+    if (a.state !== 'ok' || b.state !== 'ok') return null;
+    const months = Math.round(daysBetween(a.iso, b.iso) / 30.44);
+    return months >= 1 && months <= 120 ? months : null;
+  }
+
+  // Finer than reviewStatus, for the Reviews page's tiles and filters.
+  const REVIEW_BUCKETS = [
+    { value: 'overdue', label: 'Overdue' },
+    { value: 'due30', label: 'Due within 30 days' },
+    { value: 'due90', label: `Due in 31–${REVIEW_SOON_DAYS} days` },
+    { value: 'undated', label: 'No valid date' },
+    { value: 'current', label: 'Current' }
+  ];
+
+  function reviewBucket(nextReviewDue, today = todayIso()) {
+    const st = reviewStatus(nextReviewDue, today);
+    if (st.state === 'soon') return st.days <= 30 ? 'due30' : 'due90';
+    if (st.state === 'missing' || st.state === 'invalid') return 'undated';
+    return st.state;
+  }
+
+  // A span of days in words: "12 days", "5 months", "2 years".
+  function spanText(days) {
+    const n = Math.abs(days);
+    const unit = (v, w) => `${v} ${w}${v === 1 ? '' : 's'}`;
+    if (n < 60) return unit(n, 'day');
+    if (n < 730) return unit(Math.round(n / 30.44), 'month');
+    return unit(Math.round(n / 365.25), 'year');
+  }
+
+  // How a date relates to today: "today", "3 days ago", "in 5 months".
+  function relativeDate(value, today = todayIso()) {
+    const r = readDate(value);
+    if (r.state !== 'ok') return '';
+    const days = daysBetween(today, r.iso);
+    if (days === 0) return 'today';
+    return days < 0 ? `${spanText(days)} ago` : `in ${spanText(days)}`;
+  }
+
+  // The review due date in words, for tables and chips.
+  function dueText(nextReviewDue, today = todayIso()) {
+    const st = reviewStatus(nextReviewDue, today);
+    if (st.state === 'missing') return 'No review date';
+    if (st.state === 'invalid') return 'Not a valid date';
+    if (st.days === 0) return 'Due today';
+    return st.days < 0 ? `Overdue by ${spanText(st.days)}` : `Due in ${spanText(st.days)}`;
+  }
+
+  // When a scenario was written: when it was created in SimHub, else its
+  // earliest dated version, else when its draft was started.
+  // { iso, source: 'created' | 'history' | 'draft' } or null.
+  function writtenDate(scenario) {
+    const fromStamp = (stamp) => readDate(String(stamp || '').slice(0, 10));
+    const created = fromStamp(scenario?.createdAt);
+    if (created.state === 'ok') return { iso: created.iso, source: 'created' };
+    const dated = (Array.isArray(scenario?.versionHistory) ? scenario.versionHistory : [])
+      .map(v => readDate(v?.date)).filter(r => r.state === 'ok').map(r => r.iso).sort();
+    if (dated.length) return { iso: dated[0], source: 'history' };
+    const draft = fromStamp(scenario?.review?.createdAt);
+    if (draft.state === 'ok') return { iso: draft.iso, source: 'draft' };
+    return null;
+  }
+
+  // Who last reviewed it: the "Last reviewed by" field, else the newest
+  // review in its log. Empty when nobody is recorded.
+  function lastReviewer(scenario) {
+    const named = String(scenario?.lastReviewedBy || '').trim();
+    if (named) return named;
+    const reviews = (Array.isArray(scenario?.reviewLog) ? scenario.reviewLog : []).filter(e => e && e.type !== 'rescheduled');
+    return String(reviews[reviews.length - 1]?.reviewer || '').trim();
+  }
+
+  // Problems with a review being recorded, as { path, message }. A review
+  // may be historical, but not older than a target's current last review
+  // (that would move its last-reviewed date backwards).
+  function reviewRecordProblems(input = {}, today = todayIso(), scenarios = []) {
+    const problems = [];
+    const date = readDate(input.date);
+    const next = readDate(input.nextReviewDue);
+    if (date.state === 'blank') problems.push({ path: 'date', message: 'Enter the date of the review.' });
+    else if (date.state === 'invalid') problems.push({ path: 'date', message: `Review date “${date.raw}” isn't a real date.` });
+    else if (date.iso > today) problems.push({ path: 'date', message: "The review date can't be in the future." });
+    else {
+      const newer = scenarios.find(s => { const last = readDate(s?.lastReviewed); return last.state === 'ok' && date.iso < last.iso; });
+      if (newer) problems.push({ path: 'date', message: `“${newer.title}” already has a more recent review (${formatDate(newer.lastReviewed)}).` });
+    }
+    if (next.state === 'blank') problems.push({ path: 'nextReviewDue', message: 'Choose when the next review is due.' });
+    else if (next.state === 'invalid') problems.push({ path: 'nextReviewDue', message: `Next review due “${next.raw}” isn't a real date.` });
+    else if (date.state === 'ok' && next.iso <= date.iso) problems.push({ path: 'nextReviewDue', message: 'The next review must be after the review date.' });
+    const reviewer = String(input.reviewer ?? '').trim();
+    if (!reviewer) problems.push({ path: 'reviewer', message: 'Enter who reviewed the scenario.' });
+    else if (reviewer.length > MAX_REVIEWER) problems.push({ path: 'reviewer', message: `Reviewer can be up to ${MAX_REVIEWER} characters.` });
+    if (input.outcome && !REVIEW_OUTCOMES.some(o => o.value === input.outcome)) problems.push({ path: 'outcome', message: 'Choose an outcome from the list.' });
+    if (String(input.notes ?? '').length > MAX_REVIEW_NOTES) problems.push({ path: 'notes', message: `Notes can be up to ${MAX_REVIEW_NOTES} characters.` });
+    return problems;
+  }
+
+  // Problems with moving review due dates, as { path, message }. The new
+  // date can't be in the past, or before any target's last review (the same
+  // rule as the editor: next review on or after the last one).
+  function rescheduleProblems(input = {}, today = todayIso(), scenarios = []) {
+    const problems = [];
+    const next = readDate(input.nextReviewDue);
+    if (next.state === 'blank') problems.push({ path: 'nextReviewDue', message: 'Choose the new review due date.' });
+    else if (next.state === 'invalid') problems.push({ path: 'nextReviewDue', message: `“${next.raw}” isn't a real date.` });
+    else if (next.iso < today) problems.push({ path: 'nextReviewDue', message: "The new due date can't be in the past." });
+    else {
+      const clash = scenarios.find(s => { const last = readDate(s?.lastReviewed); return last.state === 'ok' && next.iso < last.iso; });
+      if (clash) problems.push({ path: 'nextReviewDue', message: `“${clash.title}” was last reviewed on ${formatDate(clash.lastReviewed)}, after this date.` });
+    }
+    if (String(input.reason ?? '').length > MAX_REVIEW_NOTES) problems.push({ path: 'reason', message: `The reason can be up to ${MAX_REVIEW_NOTES} characters.` });
+    return problems;
+  }
+
+  // Bulk rename. `items` are { id, code, title }; returns one row per item:
+  // { id, field, before, after, changed }. Modes:
+  //   replace  every occurrence of `find` (plain text) becomes `replace`
+  //   affix    `prefix` + value + `suffix`, skipping ones already there
+  //   each     `values[id]` as typed
+  function renamePreview(items = [], { field = 'title', mode = 'replace', find = '', replace = '', prefix = '', suffix = '', matchCase = false, values = {} } = {}) {
+    const key = field === 'code' ? 'code' : 'title';
+    const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return items.map(item => {
+      const before = String(item?.[key] ?? '');
+      let after = before;
+      if (mode === 'replace' && find) {
+        after = before.replace(new RegExp(escapeRe(find), matchCase ? 'g' : 'gi'), () => replace);
+      } else if (mode === 'affix') {
+        if (prefix && !before.startsWith(prefix)) after = prefix + after;
+        if (suffix && !before.endsWith(suffix)) after = after + suffix;
+      } else if (mode === 'each' && Object.prototype.hasOwnProperty.call(values, item.id)) {
+        after = String(values[item.id] ?? '');
+      }
+      after = after.replace(/\s+/g, ' ').trim();
+      return { id: item.id, field: key, before, after, changed: after !== before };
+    });
+  }
+
+  // Problems in a rename preview: blanks and over-long values stop it; codes
+  // that another scenario already uses are only warnings (codes may repeat).
+  function renameProblems(rows = [], others = []) {
+    const errors = [];
+    const warnings = [];
+    const label = (f) => (f === 'code' ? 'Code' : 'Title');
+    for (const r of rows) {
+      if (!r.changed) continue;
+      if (!r.after) errors.push({ id: r.id, message: `${label(r.field)} can't be blank.` });
+      else if (r.after.length > 500) errors.push({ id: r.id, message: `${label(r.field)} can be up to 500 characters.` });
+    }
+    if (rows.some(r => r.field === 'code')) {
+      const finalCode = new Map(others.map(s => [s.id, String(s.code || '')]));
+      rows.forEach(r => finalCode.set(r.id, r.after));
+      const count = new Map();
+      for (const c of finalCode.values()) if (c) count.set(c.toLowerCase(), (count.get(c.toLowerCase()) || 0) + 1);
+      for (const r of rows) {
+        if (r.changed && r.after && count.get(r.after.toLowerCase()) > 1) warnings.push({ id: r.id, message: `Another scenario also uses the code ${r.after}.` });
+      }
+    }
+    return { errors, warnings };
+  }
+
   // --- Field labels (plain language, shared by the editor and the API) ------
 
   // `step` is the editor step that holds the field: the overview and timings
@@ -106,6 +306,7 @@
     title: { label: 'Scenario title', step: 'tab-general', input: 'form-title' },
     version: { label: 'Version', step: 'tab-governance', input: 'form-version' },
     lastReviewed: { label: 'Last reviewed date', step: 'tab-governance', input: 'form-lastReviewed' },
+    lastReviewedBy: { label: 'Last reviewed by', step: 'tab-governance', input: 'form-lastReviewedBy' },
     nextReviewDue: { label: 'Next review due date', step: 'tab-governance', input: 'form-nextReviewDue' },
     authors: { label: 'Author(s)', step: 'tab-governance', input: 'form-authors' },
     clinicalReviewer: { label: 'Clinical sign-off', step: 'tab-governance', input: 'form-clinicalReviewer' },
@@ -542,7 +743,7 @@
   // Typical timings (10 + 15 + 30 = 55 min, total worked out); no rows.
   function blankScenario({ today, author } = {}) {
     return {
-      id: '', code: '', title: '', version: '1.0', lastReviewed: '', nextReviewDue: '',
+      id: '', code: '', title: '', version: '1.0', lastReviewed: '', lastReviewedBy: '', nextReviewDue: '',
       authors: '', clinicalReviewer: '', educationalReviewer: '', basedOnRealCase: false, realCaseNotes: '',
       overview: { summary: '', targetLearners: '', prerequisites: '', modality: '', location: '', duration: 15, debriefDuration: 30, totalSessionTime: 55 },
       learningOutcomes: { technical: [], nonTechnical: [] },
@@ -591,12 +792,13 @@
   // duplicating in the Organiser. Attached files are not copied.
   function copyForNewScenario(source, { today, author } = {}) {
     const s = JSON.parse(JSON.stringify(source || {}));
-    for (const key of ['id', 'review', 'deletedAt']) delete s[key];
+    for (const key of ['id', 'review', 'deletedAt', 'createdAt', 'reviewLog']) delete s[key];
     s.id = '';
     s.title = s.title ? `${s.title} (copy)` : '';
     s.code = s.code ? `${s.code}-COPY` : '';
     s.version = '1.0';
     s.lastReviewed = '';
+    s.lastReviewedBy = '';
     s.nextReviewDue = '';
     s.clinicalReviewer = '';
     s.educationalReviewer = '';
@@ -667,6 +869,9 @@
   return {
     readDate, normaliseDate, formatDate, todayIso, daysBetween,
     REVIEW_SOON_DAYS, reviewStatus,
+    REVIEW_OUTCOMES, REVIEW_CYCLES, DEFAULT_REVIEW_CYCLE, MAX_REVIEWER, MAX_REVIEW_NOTES, REVIEW_BUCKETS,
+    reviewOutcomeLabel, addMonths, addDays, reviewCycleMonths, reviewBucket, spanText, relativeDate, dueText,
+    writtenDate, lastReviewer, reviewRecordProblems, rescheduleProblems, renamePreview, renameProblems,
     FIELDS, fieldLabel,
     durationProblems, sessionMinimum, reviewDateProblems, scenarioProblems, normaliseScenarioDates, friendlyErrors,
     NO_KNOWN_ALLERGIES, allergyState,

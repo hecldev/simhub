@@ -372,7 +372,7 @@ async function runTests() {
     const srcFiles = await request('/api/scenarios/scenario_qa_test/files', 'GET', null, adminToken);
     assert(srcFiles.body.some(f => f.name === 'Dup source.pdf'), 'Duplicate files are independent of the original');
     const facultyDup = await request('/api/scenarios/scenario_qa_test/duplicate', 'POST', {}, facultyToken);
-    assert(facultyDup.status === 403, 'Only Admins can duplicate scenarios');
+    assert(facultyDup.status === 403, 'Read-Only users cannot duplicate scenarios');
 
     for (const f of srcFiles.body) await request(`/api/scenarios/scenario_qa_test/files/${f.id}`, 'DELETE', null, adminToken);
     for (const id of [dupId, 'scenario_qa_two']) {
@@ -538,6 +538,113 @@ async function runTests() {
     assert(badState.status === 400 && badState.body.errors?.some(e => /aspihMapping\[0\]\.assessment/.test(e.path)), 'An unknown ASPiH state is refused and named');
     const schemaAspih = schemaRes.body.properties.aspihMapping.items.properties.assessment;
     assert(Array.isArray(schemaAspih?.enum) && schemaAspih.enum.includes('not-reviewed'), 'The schema publishes the ASPiH review states');
+
+    // Reviews: written date, recording reviews (one or many), moving due
+    // dates, review history, bulk rename and copying with options.
+    {
+      console.log('\nTesting Reviews...');
+      const today = new Date();
+      const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      const rvA = await make({ code: 'QA-RV-A', title: 'QA Review Alpha sepsis', ...READY_FIELDS, lastReviewed: '2024-01-10', nextReviewDue: '2025-01-10' });
+      const rvB = await make({ code: 'QA-RV-B', title: 'QA Review Beta sepsis', ...READY_FIELDS });
+      assert(rvA.status === 201 && /^\d{4}-\d{2}-\d{2}T/.test(rvA.body.createdAt || ''), 'A new scenario records when it was created');
+      const forged = await make({ code: 'QA-RV-F', title: 'Forged history', createdAt: '1999-01-01T00:00:00Z', reviewLog: [{ type: 'review', reviewer: 'Nobody' }] });
+      assert(forged.status === 201 && forged.body.createdAt !== '1999-01-01T00:00:00Z' && !forged.body.reviewLog, 'createdAt and reviewLog are server-owned and never taken from a request');
+      const rvRow = (await request('/api/scenarios', 'GET', null, adminToken)).body.find(s => s.id === rvA.body.id);
+      assert(rvRow && rvRow.written?.source === 'created' && rvRow.written.iso === todayStr && 'lastReviewedBy' in rvRow && rvRow.reviewCount === 0, 'The list carries the written date, reviewer and review count');
+
+      const review = { ids: [rvA.body.id, rvB.body.id], date: todayStr, reviewer: 'Dr QA Reviewer, ED consultant', outcome: 'minor-updates', notes: 'Updated to the 2026 guideline.', nextReviewDue: '2030-01-01' };
+      const recorded = await request('/api/scenarios/reviews', 'POST', review, adminToken);
+      assert(recorded.status === 200 && recorded.body.updated === 2, 'A review can be recorded for several scenarios at once');
+      const afterReview = (await request(`/api/scenarios/${rvA.body.id}`, 'GET', null, adminToken)).body;
+      assert(afterReview.lastReviewed === todayStr && afterReview.lastReviewedBy === review.reviewer && afterReview.nextReviewDue === '2030-01-01', 'Recording a review sets the last reviewed date, reviewer and next due date');
+      const entry = afterReview.reviewLog?.[0];
+      assert(entry && entry.type === 'review' && entry.outcome === 'minor-updates' && entry.previousDue === '2025-01-10' && entry.recordedBy, 'The review is added to the scenario\'s review history with its outcome and the previous due date');
+      const rvList = (await request('/api/scenarios', 'GET', null, adminToken)).body.find(s => s.id === rvA.body.id);
+      assert(rvList.lastReviewedBy === review.reviewer && rvList.reviewCount === 1 && rvList.lastReview?.outcome === 'minor-updates', 'The list shows who last reviewed it and the latest outcome');
+
+      const future = await request('/api/scenarios/reviews', 'POST', { ...review, date: '2999-01-01', nextReviewDue: '2999-06-01' }, adminToken);
+      assert(future.status === 400 && future.body.errors?.some(e => e.path === 'date'), 'A review dated in the future is refused');
+      const noReviewer = await request('/api/scenarios/reviews', 'POST', { ...review, reviewer: '  ' }, adminToken);
+      assert(noReviewer.status === 400 && noReviewer.body.errors?.some(e => e.path === 'reviewer'), 'A review needs a reviewer');
+      const dueBefore = await request('/api/scenarios/reviews', 'POST', { ...review, nextReviewDue: todayStr }, adminToken);
+      assert(dueBefore.status === 400 && dueBefore.body.errors?.some(e => e.path === 'nextReviewDue'), 'The next review must come after the review');
+      const badOutcome = await request('/api/scenarios/reviews', 'POST', { ...review, outcome: 'meh' }, adminToken);
+      assert(badOutcome.status === 400, 'An unknown outcome is refused');
+      const missingId = await request('/api/scenarios/reviews', 'POST', { ...review, ids: [rvA.body.id, 'scenario_does_not_exist'] }, adminToken);
+      const untouched = (await request(`/api/scenarios/${rvA.body.id}`, 'GET', null, adminToken)).body;
+      assert(missingId.status === 404 && untouched.reviewLog.length === 1, 'A bulk review is all-or-nothing: one missing scenario changes none');
+      const facultyReview = await request('/api/scenarios/reviews', 'POST', review, facultyToken);
+      assert(facultyReview.status === 403, 'Read-Only users cannot record reviews');
+
+      const moved = await request('/api/scenarios/reschedule', 'POST', { ids: [rvB.body.id], nextReviewDue: '2031-03-01', reason: 'Waiting for the new guideline' }, adminToken);
+      const afterMove = (await request(`/api/scenarios/${rvB.body.id}`, 'GET', null, adminToken)).body;
+      const moveEntry = afterMove.reviewLog?.[afterMove.reviewLog.length - 1];
+      assert(moved.status === 200 && afterMove.nextReviewDue === '2031-03-01' && afterMove.lastReviewed === todayStr, 'Changing the due date moves it without recording a review');
+      assert(moveEntry?.type === 'rescheduled' && moveEntry.previousDue === '2030-01-01' && moveEntry.reason === 'Waiting for the new guideline', 'The move and its reason go into the review history');
+      const pastMove = await request('/api/scenarios/reschedule', 'POST', { ids: [rvB.body.id], nextReviewDue: '2001-01-01' }, adminToken);
+      assert(pastMove.status === 400, 'A due date in the past is refused');
+      const futureReviewed = await make({ code: 'QA-RV-FUT', title: 'Reviewed ahead', lastReviewed: '2031-06-01', nextReviewDue: '2033-06-01' });
+      const beforeLast = await request('/api/scenarios/reschedule', 'POST', { ids: [futureReviewed.body.id], nextReviewDue: '2031-01-01' }, adminToken);
+      const keptDue = (await request(`/api/scenarios/${futureReviewed.body.id}`, 'GET', null, adminToken)).body.nextReviewDue;
+      assert(beforeLast.status === 400 && beforeLast.body.errors?.[0]?.path === 'nextReviewDue' && keptDue === '2033-06-01', 'A due date before the last review is refused, naming the field');
+      const noDate = await request('/api/scenarios/reviews', 'POST', { ...review, date: '' }, adminToken);
+      assert(noDate.status === 400 && noDate.body.errors?.some(e => e.path === 'date'), 'A review needs a date');
+      const noDue = await request('/api/scenarios/reviews', 'POST', { ...review, nextReviewDue: '' }, adminToken);
+      assert(noDue.status === 400 && noDue.body.errors?.some(e => e.path === 'nextReviewDue'), 'A review needs a next due date');
+      const older = await request('/api/scenarios/reviews', 'POST', { ...review, ids: [futureReviewed.body.id], date: '2024-02-29', nextReviewDue: '2025-02-28' }, adminToken);
+      assert(older.status === 400 && older.body.errors?.[0]?.path === 'date' && (await request(`/api/scenarios/${futureReviewed.body.id}`, 'GET', null, adminToken)).body.lastReviewed === '2031-06-01', 'A review older than the last one is refused, so the last-reviewed date never goes backwards');
+      const unreviewed = await make({ code: 'QA-RV-OLD', title: 'Never reviewed' });
+      const historic = await request('/api/scenarios/reviews', 'POST', { ...review, ids: [unreviewed.body.id], date: '2024-02-29', nextReviewDue: '2025-02-28' }, adminToken);
+      assert(historic.status === 200 && historic.body.scenarios[0].nextReviewDue === '2025-02-28', 'A historical review can set a due date that has already passed');
+
+      // The editor: a new last-reviewed date is logged; every edit keeps the history.
+      const edited = await request(`/api/scenarios/${rvB.body.id}`, 'PUT', { ...afterMove, createdAt: undefined, reviewLog: undefined, title: 'QA Review Beta sepsis (edited)' }, adminToken);
+      assert(edited.status === 200 && edited.body.reviewLog?.length === 2 && edited.body.createdAt === rvB.body.createdAt, 'Editing a scenario keeps its creation date and review history');
+      const typedReview = await request(`/api/scenarios/${rvB.body.id}`, 'PUT', { ...edited.body, lastReviewed: '2026-01-02', lastReviewedBy: 'Typed In Editor', nextReviewDue: '2028-01-02' }, adminToken);
+      const typedEntry = typedReview.body.reviewLog?.[typedReview.body.reviewLog.length - 1];
+      assert(typedReview.status === 200 && typedEntry?.via === 'editor' && typedEntry.reviewer === 'Typed In Editor' && typedEntry.date === '2026-01-02', 'A new last-reviewed date saved in the editor is added to the history');
+
+      // Bulk rename
+      const renamed = await request('/api/scenarios/rename', 'POST', { changes: [{ id: rvA.body.id, title: 'QA Review Alpha  septic shock ' }, { id: rvB.body.id, code: 'QA-RV-B2' }] }, adminToken);
+      const rA = (await request(`/api/scenarios/${rvA.body.id}`, 'GET', null, adminToken)).body;
+      const rB = (await request(`/api/scenarios/${rvB.body.id}`, 'GET', null, adminToken)).body;
+      assert(renamed.status === 200 && rA.title === 'QA Review Alpha septic shock' && rB.code === 'QA-RV-B2' && rB.title.startsWith('QA Review Beta'), 'Bulk rename changes titles and codes (trimmed), leaving the rest');
+      const blankName = await request('/api/scenarios/rename', 'POST', { changes: [{ id: rvA.body.id, title: 'ok' }, { id: rvB.body.id, title: '   ' }] }, adminToken);
+      assert(blankName.status === 400 && (await request(`/api/scenarios/${rvA.body.id}`, 'GET', null, adminToken)).body.title === 'QA Review Alpha septic shock', 'A blank name stops the whole rename');
+      const facultyBulkRename = await request('/api/scenarios/rename', 'POST', { changes: [{ id: rvA.body.id, title: 'Nope' }] }, facultyToken);
+      assert(facultyBulkRename.status === 403, 'Read-Only users cannot rename scenarios');
+
+      // Editors: only scenarios in their programmes
+      await request(`/api/programmes/${edProg.id}`, 'PUT', { ...(await request('/api/programmes', 'GET', null, adminToken)).body.find(p => p.id === edProg.id), scenarioIds: [edDraft.body.id, rvA.body.id] }, adminToken);
+      const edOwn = await request('/api/scenarios/reviews', 'POST', { ...review, ids: [rvA.body.id] }, editorToken);
+      assert(edOwn.status === 200, 'An Editor can record a review for a scenario in their programme');
+      const edOther = await request('/api/scenarios/reviews', 'POST', { ...review, ids: [rvA.body.id, rvB.body.id] }, editorToken);
+      assert(edOther.status === 403, 'An Editor cannot review scenarios outside their programmes');
+      const edRenameOther = await request('/api/scenarios/rename', 'POST', { changes: [{ id: rvB.body.id, title: 'Nope' }] }, editorToken);
+      assert(edRenameOther.status === 403, 'An Editor cannot rename scenarios outside their programmes');
+
+      // Copy with options
+      const rvCopy = await request(`/api/scenarios/${rvA.body.id}/duplicate`, 'POST', { title: 'QA Paediatric septic shock', code: 'QA-RV-PAED', resetReview: true, includeFiles: false }, adminToken);
+      if (rvCopy.body?.id) created.push(rvCopy.body.id);
+      assert(rvCopy.status === 201 && rvCopy.body.title === 'QA Paediatric septic shock' && rvCopy.body.code === 'QA-RV-PAED', 'A copy can be given its own title and code');
+      assert(rvCopy.body.lastReviewed === '' && rvCopy.body.nextReviewDue === '' && rvCopy.body.lastReviewedBy === '' && rvCopy.body.clinicalReviewer === '' && !rvCopy.body.reviewLog, 'A copy can start its review afresh, without the original\'s history');
+      assert(rvCopy.body.createdAt && rvCopy.body.createdAt !== rA.createdAt, 'A copy records its own creation date');
+      const keepCopy = await request(`/api/scenarios/${rvA.body.id}/duplicate`, 'POST', {}, adminToken);
+      if (keepCopy.body?.id) created.push(keepCopy.body.id);
+      assert(keepCopy.status === 201 && keepCopy.body.nextReviewDue === '2030-01-01' && /^\d{4}-\d{2}-\d{2}$/.test(keepCopy.body.versionHistory.at(-1).date), 'By default a copy keeps its review dates, and its version entry is dated YYYY-MM-DD');
+      const blankCopy = await request(`/api/scenarios/${rvA.body.id}/duplicate`, 'POST', { title: '  ' }, adminToken);
+      assert(blankCopy.status === 400, 'A copy cannot have a blank title');
+      const edCopyNoProg = await request(`/api/scenarios/${rvB.body.id}/duplicate`, 'POST', {}, editorToken);
+      assert(edCopyNoProg.status === 403, 'An Editor must copy into one of their programmes');
+      const edCopy = await request(`/api/scenarios/${rvB.body.id}/duplicate`, 'POST', { programmeId: edProg.id }, editorToken);
+      if (edCopy.body?.id) created.push(edCopy.body.id);
+      assert(edCopy.status === 201 && (await progIds(edProg.id)).includes(edCopy.body.id), 'An Editor can copy a scenario into their own programme');
+      const apiKeyRes = await request('/api/api-keys', 'POST', { email: 'admin@simhub.local', name: 'QA reviews key' }, adminToken);
+      const keyReview = (await request('/api/scenarios/reviews', 'POST', review, apiKeyRes.body.key)).status;
+      assert(keyReview === 403, 'API keys cannot record reviews');
+      if (apiKeyRes.body?.id) await request(`/api/api-keys/${apiKeyRes.body.id}`, 'DELETE', null, adminToken);
+    }
 
     for (const id of created) {
       await request(`/api/scenarios/${id}`, 'DELETE', null, adminToken);

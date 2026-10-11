@@ -166,22 +166,27 @@ const components = {
     const runMinutes = this.allScenarios.reduce((sum, s) => sum + (parseInt(s.duration) || 0), 0);
     const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+    // The review tile opens the Reviews page, filtered to what needs doing.
+    const reviewLink = (status, label) => `<button type="button" class="stat-link" onclick="components.openReviews('${status}')">${label} <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>`;
     let reviewTile;
     if (due > 0) {
       reviewTile = `
       <div class="stat-tile stat-warn">
+        ${reviewLink(overdue ? 'overdue' : 'due30', overdue ? 'See overdue reviews' : 'See reviews')}
         <span class="stat-label">Review due within ${this.REVIEW_SOON_DAYS} days${overdue ? ` · ${overdue} overdue` : ''}${undated ? ` · ${plural(undated, 'scenario')} without a valid date` : ''}</span>
         <span class="stat-value">${due}</span>
       </div>`;
     } else if (undated > 0) {
       reviewTile = `
       <div class="stat-tile stat-attention">
+        ${reviewLink('undated', 'See reviews')}
         <span class="stat-label">${undated === 1 ? 'Scenario has' : 'Scenarios have'} no valid review date</span>
         <span class="stat-value">${undated}</span>
       </div>`;
     } else {
       reviewTile = `
       <div class="stat-tile stat-ok">
+        ${this.allScenarios.length ? reviewLink('all', 'Review schedule') : ''}
         <span class="stat-label">${this.allScenarios.length ? `Nothing due in ${this.REVIEW_SOON_DAYS} days` : 'No scenarios to review yet'}</span>
         <span class="stat-value"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> All current</span>
       </div>`;
@@ -296,6 +301,7 @@ const components = {
     this.renderDashboard();
     if (app.currentView === 'programme') this.renderProgrammeView();
     if (app.currentView === 'planner') this.renderPlanner();
+    if (app.currentView === 'reviews') this.renderReviews();
   },
 
   // "15 min run · 60 min session" for one scenario, or summed for a list
@@ -820,7 +826,7 @@ const components = {
 
   // Back from a scenario document to wherever it was opened from.
   backFromDetail() {
-    app.navigate(['programme', 'planner'].includes(this.detailReturnView) ? this.detailReturnView : 'dashboard');
+    app.navigate(['programme', 'planner', 'reviews'].includes(this.detailReturnView) ? this.detailReturnView : 'dashboard');
   },
 
   async deleteProgramme(id) {
@@ -919,7 +925,7 @@ const components = {
     card.setAttribute('aria-labelledby', 'modal-title');
     if (locked) modal.dataset.locked = '1';
     else delete modal.dataset.locked;
-    this._modalReturnFocus = document.activeElement;
+    this.openModalShell();
     modal.style.display = 'flex';
     const target = (focusId && document.getElementById(focusId))
       || card.querySelector('input:not([type=hidden]):not(:disabled), select, textarea, button');
@@ -930,8 +936,71 @@ const components = {
     const modal = document.getElementById('modal-container');
     modal.style.display = 'none';
     delete modal.dataset.locked;
-    this._modalReturnFocus?.focus?.();
-    this._modalReturnFocus = null;
+    document.getElementById('modal-card')?.classList.remove('is-wide');
+    this.closeModalShell();
+  },
+
+  // --- Dialog focus ---
+  // While a dialog is open the page behind it is inert and Tab / Shift+Tab
+  // cycle inside it. Closing it returns focus to the control that opened it;
+  // if that control was redrawn, to its replacement; otherwise to the page
+  // heading. Used by showModal/closeModal and app.confirm. A dialog that
+  // replaces another (history → record a review) keeps the first opener.
+
+  focusableIn(root) {
+    return [...root.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]')]
+      .filter(el => !el.disabled && el.tabIndex >= 0 && el.type !== 'hidden' && el.getClientRects().length > 0);
+  },
+
+  // A selector that finds a control again after its list is redrawn.
+  focusKey(el) {
+    if (!el || el === document.body || !el.getAttribute) return null;
+    if (el.id) return `#${CSS.escape(el.id)}`;
+    for (const attr of el.attributes) {
+      if (attr.name.startsWith('data-') && attr.value) return `[${attr.name}="${CSS.escape(attr.value)}"]`;
+    }
+    return null;
+  },
+
+  openModalShell(returnFocus = document.activeElement) {
+    if (this._modalShell) return;
+    const shell = document.getElementById('app-shell');
+    const card = document.getElementById('modal-card');
+    if (card && !card.hasAttribute('tabindex')) card.tabIndex = -1;
+    const onKey = (e) => {
+      if (e.key !== 'Tab' || !card) return;
+      const items = this.focusableIn(card);
+      if (!items.length) { e.preventDefault(); card.focus(); return; }
+      const first = items[0], last = items[items.length - 1];
+      const inside = card.contains(document.activeElement);
+      if (e.shiftKey && (!inside || document.activeElement === first || document.activeElement === card)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (!inside || document.activeElement === last)) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    this._modalShell = { returnFocus, key: this.focusKey(returnFocus), onKey, shellWasInert: !!shell?.inert };
+    if (shell) shell.inert = true;
+  },
+
+  closeModalShell() {
+    const state = this._modalShell;
+    if (!state) return;
+    this._modalShell = null;
+    document.removeEventListener('keydown', state.onKey, true);
+    const shell = document.getElementById('app-shell');
+    if (shell) shell.inert = state.shellWasInert;
+    this.restoreFocus(state.returnFocus, state.key);
+  },
+
+  // Focus `el`, or whatever now matches `key`, or the open page's heading.
+  restoreFocus(el, key) {
+    const usable = (x) => x && x.isConnected && x !== document.body && !x.closest('[inert], [hidden]') && x.getClientRects().length > 0;
+    let target = usable(el) ? el : null;
+    if (!target && key) target = [...document.querySelectorAll(key)].find(usable) || null;
+    if (!target) {
+      target = document.querySelector('main > .view-section.active h1');
+      if (target && !target.hasAttribute('tabindex')) target.tabIndex = -1;
+    }
+    target?.focus({ preventScroll: !usable(el) });
   },
 
   async saveProgramme(e, id) {
@@ -1009,13 +1078,14 @@ const components = {
       if (!container) return;
 
       // Return to the list or organiser the scenario was opened from, if any.
-      this.detailReturnView = ['programme', 'planner'].includes(app.currentView) ? app.currentView
+      this.detailReturnView = ['programme', 'planner', 'reviews'].includes(app.currentView) ? app.currentView
         : app.currentView === 'scenario-detail' ? this.detailReturnView : 'dashboard';
       const backProg = this.detailReturnView === 'programme' && this.activeProgrammeId
         ? this.allProgrammes.find(p => p.id === this.activeProgrammeId) : null;
       document.getElementById('btn-detail-back-label').innerText = this.detailReturnView === 'programme'
         ? (backProg ? backProg.name : 'All scenarios')
-        : this.detailReturnView === 'planner' ? 'Organiser' : 'Programmes';
+        : this.detailReturnView === 'planner' ? 'Organiser'
+        : this.detailReturnView === 'reviews' ? 'Reviews' : 'Programmes';
 
       const pdfBtn = document.getElementById('btn-export-pdf');
       if (pdfBtn) pdfBtn.onclick = () => this.exportScenarioToPDF(id);
@@ -1030,6 +1100,9 @@ const components = {
         editBtn.style.display = canEdit ? '' : 'none';
         if (canEdit) editBtn.removeAttribute('disabled');
       }
+
+      const moreBtn = document.getElementById('btn-detail-more');
+      if (moreBtn) moreBtn.onclick = () => this.openDetailMenu(moreBtn, id);
 
       const deleteBtn = document.getElementById('btn-delete-scenario');
       if (deleteBtn) {
@@ -1082,6 +1155,7 @@ const components = {
           <table class="meta-table">
             <tbody>
               <tr><th scope="row">Author(s)</th><td>${scenario.authors || 'Not specified'}</td></tr>
+              <tr><th scope="row">Written</th><td>${(() => { const w = simRules.writtenDate(raw); return w ? `${esc(simRules.formatDate(w.iso))}${w.source === 'history' ? ' <span class="muted">(from version history)</span>' : w.source === 'draft' ? ' <span class="muted">(draft started)</span>' : ''}` : 'Not recorded'; })()}</td></tr>
               <tr><th scope="row">Clinical reviewer</th><td>${scenario.clinicalReviewer || 'Not signed off'}</td></tr>
               <tr><th scope="row">Educational reviewer</th><td>${scenario.educationalReviewer || 'Not signed off'}</td></tr>
               <tr>
@@ -1340,7 +1414,7 @@ const components = {
             </table>
           </div>`)}
 
-          ${section(11, 'governance', 'Supporting materials & version history', `
+          ${section(11, 'governance', 'Supporting materials, versions & reviews', `
           <table class="meta-table">
             <tbody>
               <tr><th scope="row">Clinical guidelines</th><td>${scenario.references?.guidelines || 'None'}</td></tr>
@@ -1365,6 +1439,30 @@ const components = {
                     <td class="text-2">${v.change}</td>
                   </tr>
                 `).join('') || '<tr><td colspan="4" class="empty-note">No version history recorded.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+
+          <h3 class="doc-subhead">Review history</h3>
+          <div class="table-scroll">
+            <table class="meta-table">
+              <thead>
+                <tr><th style="width:130px;">Date</th><th style="width:180px;">Reviewed by</th><th>Outcome and notes</th><th style="width:140px;">Next due</th></tr>
+              </thead>
+              <tbody>
+                ${(Array.isArray(raw.reviewLog) ? raw.reviewLog : []).slice().reverse().map(e => e.type === 'rescheduled' ? `
+                  <tr>
+                    <td class="nowrap">${esc(simRules.formatDate(e.date))}</td>
+                    <td class="muted">Due date moved</td>
+                    <td class="text-2">${esc(e.reason || 'No reason given.')}${e.previousDue ? ` <span class="muted">Was ${esc(simRules.formatDate(e.previousDue))}.</span>` : ''}</td>
+                    <td class="nowrap">${esc(simRules.formatDate(e.nextReviewDue))}</td>
+                  </tr>` : `
+                  <tr>
+                    <td class="nowrap">${esc(simRules.formatDate(e.date))}</td>
+                    <td>${esc(e.reviewer) || '<span class="muted">Not recorded</span>'}</td>
+                    <td class="text-2">${esc(simRules.reviewOutcomeLabel(e.outcome) || (e.via === 'editor' ? 'Date entered in the editor' : ''))}${e.notes ? `${e.outcome ? ': ' : ''}${esc(e.notes)}` : ''}</td>
+                    <td class="nowrap">${esc(simRules.formatDate(e.nextReviewDue))}</td>
+                  </tr>`).join('') || `<tr><td colspan="4" class="empty-note">No reviews recorded in SimHub yet.${simRules.readDate(raw.lastReviewed).state === 'ok' ? ` Last reviewed ${esc(simRules.formatDate(raw.lastReviewed))}${simRules.lastReviewer(raw) ? ` by ${esc(simRules.lastReviewer(raw))}` : ''}.` : ''}</td></tr>`}
               </tbody>
             </table>
           </div>`)}
@@ -1622,7 +1720,7 @@ const components = {
           <dl class="doc-governance">
             <dt>Status</dt><dd>${statusBadge}</dd>
             <dt>Version</dt><dd>${scenario.version || '—'}</dd>
-            <dt>Last reviewed</dt><dd>${esc(simRules.formatDate(raw.lastReviewed, 'Not entered'))}</dd>
+            <dt>Last reviewed</dt><dd>${esc(simRules.formatDate(raw.lastReviewed, 'Not entered'))}${simRules.lastReviewer(raw) ? `<span class="doc-gov-sub">by ${esc(simRules.lastReviewer(raw))}</span>` : ''}</dd>
             <dt>Review due</dt><dd>${esc(simRules.formatDate(raw.nextReviewDue, 'Not entered'))}${reviewNote}</dd>
           </dl>
         </header>`;
@@ -3475,8 +3573,12 @@ const components = {
           </div>
           ${dateField('form-lastReviewed', 'Last reviewed', s.lastReviewed)}
           ${dateField('form-nextReviewDue', 'Next review due', s.nextReviewDue)}
+          <div class="form-group w-md">
+            <label for="form-lastReviewedBy">Last reviewed by</label>
+            <input type="text" id="form-lastReviewedBy" value="${esc(s.lastReviewedBy || '')}" placeholder="Name and role" maxlength="500">
+          </div>
         </div>
-        <p class="form-help">The next review is on or after the last one. Scenarios due within 90 days are flagged.</p>
+        <p class="form-help">The next review is on or after the last one. Scenarios due within 90 days are flagged. A new last-reviewed date is added to the scenario’s review history; you can also record reviews from the Reviews page.</p>
 
         <h3 class="form-section-title">Authorship and sign-off</h3>
         <div class="form-group">
@@ -3656,6 +3758,7 @@ const components = {
       title,
       version: value('form-version'),
       lastReviewed: dateValue('form-lastReviewed'),
+      lastReviewedBy: value('form-lastReviewedBy').trim(),
       nextReviewDue: dateValue('form-nextReviewDue'),
       authors: value('form-authors'),
       clinicalReviewer: value('form-clinicalReviewer'),
@@ -4311,7 +4414,8 @@ const components = {
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    // Revoking at once can cancel the download in some browsers.
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
   },
 
   // --- Bulk add: paste one account per line, passwords auto-generated ---
@@ -5348,7 +5452,9 @@ const components = {
       btn.setAttribute('role', 'menuitem');
       btn.innerHTML = `<i class="fa-solid ${item.icon}" aria-hidden="true"></i>`;
       btn.append(document.createTextNode(item.label));
-      btn.addEventListener('click', () => { this.closeMenu(); item.onClick(); });
+      // Focus goes back to the menu button first, so a dialog the item
+      // opens returns there when it closes.
+      btn.addEventListener('click', () => { this.closeMenu(true); item.onClick(); });
       menu.appendChild(btn);
     });
     document.body.appendChild(menu);
