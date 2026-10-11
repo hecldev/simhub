@@ -154,7 +154,44 @@ const jsonLarge = express.json({ limit: '50mb' });
 app.use((req, res, next) => {
   (req.path === '/api/backup/import' ? jsonLarge : jsonDefault)(req, res, next);
 });
-app.use(express.static(path.join(__dirname, 'public')));
+// Asset versioning. The page asks for its stylesheets and scripts with
+// "?v=<build>", a hash of their contents taken at startup, so after an
+// upgrade a browser or proxy can never pair the new page with old cached
+// CSS or JS. The page itself is always revalidated; versioned assets can be
+// cached for good, since a new build means a new URL.
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const ASSET_VERSION = (() => {
+  const hash = crypto.createHash('sha256');
+  for (const dir of ['css', 'js']) {
+    const full = path.join(PUBLIC_DIR, dir);
+    for (const name of fs.readdirSync(full).sort()) hash.update(name).update(fs.readFileSync(path.join(full, name)));
+  }
+  hash.update(fs.readFileSync(path.join(PUBLIC_DIR, 'index.html')));
+  return hash.digest('hex').slice(0, 12);
+})();
+const versionAssets = (text) => text
+  .replace(/(["'(])((?:css|js)\/[\w.-]+\.(?:css|js))(["')])/g, `$1$2?v=${ASSET_VERSION}$3`)
+  .replace(/url\("([\w.-]+\.css)"\)/g, `url("$1?v=${ASSET_VERSION}")`);
+const INDEX_HTML = versionAssets(fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8'));
+const STYLE_CSS = versionAssets(fs.readFileSync(path.join(PUBLIC_DIR, 'css', 'style.css'), 'utf8'));
+
+function sendIndex(res) {
+  res.setHeader('Cache-Control', 'no-cache');
+  res.type('html').send(INDEX_HTML);
+}
+app.get(['/', '/index.html'], (req, res) => sendIndex(res));
+// style.css @imports tokens.css, so it's served with that import versioned too.
+app.get('/css/style.css', (req, res) => {
+  res.setHeader('Cache-Control', req.query.v === ASSET_VERSION ? 'public, max-age=31536000, immutable' : 'no-cache');
+  res.type('css').send(STYLE_CSS);
+});
+app.use((req, res, next) => {
+  if (/\.(css|js)$/.test(req.path)) {
+    res.setHeader('Cache-Control', req.query.v === ASSET_VERSION ? 'public, max-age=31536000, immutable' : 'no-cache');
+  }
+  next();
+});
+app.use(express.static(PUBLIC_DIR, { index: false }));
 
 // Simple Token-based Auth System
 const SESSIONS = new Map(); // token -> { user, expiresAt }
@@ -2201,7 +2238,7 @@ app.get('*', (req, res) => {
   if (req.path.startsWith('/api/')) {
     return res.status(404).json({ error: 'API endpoint not found.' });
   }
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  sendIndex(res);
 });
 
 // Error handler of last resort. Without this, body-parser failures (invalid

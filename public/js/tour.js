@@ -125,8 +125,8 @@ const tour = {
         id: 'drafts',
         view: 'dashboard',
         target: () => document.getElementById('dashboard-drafts'),
-        title: 'Review drafts',
-        body: `<p>Scenarios written by an AI assistant or a script arrive here as drafts. Check the clinical content, then choose <strong>Approve for use</strong> on the scenario.</p>`
+        title: 'Drafts',
+        body: `<p>Drafts saved in the editor, and scenarios written by an AI assistant or a script, wait here until they're ready for use. Each shows what it still needs.</p><p>Open one to finish it in the editor, or check the clinical content and mark it ready.</p>`
       },
       isAdmin && {
         id: 'sidebar',

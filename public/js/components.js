@@ -242,14 +242,17 @@ const components = {
         <div class="drafts-head">
           <span class="drafts-icon" aria-hidden="true"><i class="fa-solid fa-file-circle-exclamation"></i></span>
           <div>
-            <h2 class="drafts-title" id="drafts-title">${drafts.length} draft${drafts.length === 1 ? '' : 's'} to review</h2>
-            <p class="drafts-sub">Created through the API. Check the clinical content, then approve ${drafts.length === 1 ? 'it' : 'them'} for use.</p>
+            <h2 class="drafts-title" id="drafts-title">${drafts.length} draft${drafts.length === 1 ? '' : 's'}</h2>
+            <p class="drafts-sub">Not yet in use, and hidden from Read-Only faculty. Open one to finish it in the editor, or to check its clinical content and mark it ready for use.</p>
           </div>
         </div>
         <ul class="drafts-list">
           ${drafts.map(d => {
             const r = d.review || {};
-            const meta = [r.apiKeyName ? `“${r.apiKeyName}”` : 'API', r.createdBy, r.createdAt ? this.formatFileDate(r.createdAt) : '', progName(r.intendedProgrammeId) ? `for ${progName(r.intendedProgrammeId)}` : '']
+            // Saved from the editor, or created through an API key.
+            const origin = r.createdVia === 'api' ? `API key ${r.apiKeyName ? `“${r.apiKeyName}”` : ''}`.trim() : 'Saved as a draft';
+            const needed = Array.isArray(d.missing) && d.missing.length ? `${d.missing.length} detail${d.missing.length === 1 ? '' : 's'} needed for use` : 'Ready to mark ready';
+            const meta = [origin, r.createdBy ? `by ${r.createdBy}` : '', r.createdAt ? this.formatFileDate(r.createdAt) : '', progName(r.intendedProgrammeId) ? `for ${progName(r.intendedProgrammeId)}` : '', needed]
               .filter(Boolean).join(' · ');
             return `
             <li>
@@ -259,7 +262,7 @@ const components = {
                   <span class="drafts-item-title">${esc(d.title)}</span>
                   <span class="drafts-item-meta">${esc(meta)}</span>
                 </span>
-                <span class="drafts-item-go">Review <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></span>
+                <span class="drafts-item-go">Open <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></span>
               </button>
             </li>`;
           }).join('')}
