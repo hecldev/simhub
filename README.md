@@ -72,6 +72,19 @@ recoloured, reordered and deleted; deleting one never deletes its programmes.
 scenarios, or browse the full library. Search across programmes and scenarios
 instantly, and track review-due dates so nothing quietly goes out of date.
 
+**Review** — The **Reviews** page is the library's review schedule: when each
+scenario was written, when it was last reviewed and by whom, and when it's next
+due. Overdue and due-soon scenarios are highlighted, and the figures at the top
+(overdue, due within 30 days, due in 31–90 days, no valid date, current) filter
+the list, alongside search, programme and reviewer filters and sortable
+columns. Editors and Admins can record a review (date, reviewer, outcome,
+notes, next due date from a 6-month to 3-year cycle) for one scenario or many
+at once, move due dates with a reason, bulk-rename titles or codes (find and
+replace, prefix or suffix, or one by one, with a preview and Undo), and copy
+scenarios with their own name and programme, optionally starting the copy's
+review afresh. Every review and change of due date is kept in the scenario's
+review history, shown in its full document, and the schedule exports to CSV.
+
 **Brief** — Every scenario opens on a one-page faculty brief: the patient
 (demographics, allergies, presenting complaint), the scenario summary and
 timings, starting observations and the SBAR handover. Switch to the full,

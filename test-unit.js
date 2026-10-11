@@ -343,3 +343,135 @@ test('starting points: a copy keeps the content but not identity, sign-off or re
   assert.match(copy.versionHistory[0].change, /Created from FIC-01/);
   assert.equal(rules.readiness(copy).ready, false, 'a copy needs its own sign-off before use');
 });
+
+// --- Review schedule -----------------------------------------------------
+
+test('reviews: adding months keeps the day, falling back to the month end', () => {
+  assert.equal(rules.addMonths('2026-10-10', 12), '2027-10-10');
+  assert.equal(rules.addMonths('2026-01-31', 1), '2026-02-28');
+  assert.equal(rules.addMonths('2024-02-29', 12), '2025-02-28');
+  assert.equal(rules.addMonths('2026-03-15', -3), '2025-12-15');
+  assert.equal(rules.addMonths('10/10/2026', 6), '2027-04-10', 'day-first dates are read too');
+  assert.equal(rules.addMonths('not a date', 6), '');
+});
+
+test('reviews: the review cycle comes from the last and next dates', () => {
+  assert.equal(rules.reviewCycleMonths('2024-01-10', '2026-01-10'), 24);
+  assert.equal(rules.reviewCycleMonths('2026-01-01', '2026-07-01'), 6);
+  assert.equal(rules.reviewCycleMonths('', '2026-07-01'), null);
+  assert.equal(rules.reviewCycleMonths('2026-01-01', '2026-01-05'), null, 'under a month is not a cycle');
+});
+
+test('reviews: buckets split due-soon into 30 and 90 days, and missing or bad dates are undated', () => {
+  assert.equal(rules.reviewBucket('2026-10-09', TODAY), 'overdue');
+  assert.equal(rules.reviewBucket('2026-10-10', TODAY), 'due30');
+  assert.equal(rules.reviewBucket('2026-11-09', TODAY), 'due30');
+  assert.equal(rules.reviewBucket('2026-11-10', TODAY), 'due90');
+  assert.equal(rules.reviewBucket('2027-01-08', TODAY), 'due90');
+  assert.equal(rules.reviewBucket('2027-01-09', TODAY), 'current');
+  assert.equal(rules.reviewBucket('', TODAY), 'undated');
+  assert.equal(rules.reviewBucket('31/02/2026', TODAY), 'undated');
+});
+
+test('reviews: due dates and relative dates in words', () => {
+  assert.equal(rules.dueText('2026-10-10', TODAY), 'Due today');
+  assert.equal(rules.dueText('2026-10-11', TODAY), 'Due in 1 day');
+  assert.equal(rules.dueText('2026-09-01', TODAY), 'Overdue by 39 days');
+  assert.equal(rules.dueText('2027-04-10', TODAY), 'Due in 6 months');
+  assert.equal(rules.dueText('2029-10-10', TODAY), 'Due in 3 years');
+  assert.equal(rules.dueText('', TODAY), 'No review date');
+  assert.equal(rules.dueText('soon', TODAY), 'Not a valid date');
+  assert.equal(rules.relativeDate('2024-10-10', TODAY), '2 years ago');
+  assert.equal(rules.relativeDate(TODAY, TODAY), 'today');
+});
+
+test('reviews: written date prefers creation, then the earliest version, then the draft', () => {
+  assert.deepEqual(rules.writtenDate({ createdAt: '2026-03-04T10:00:00.000Z', versionHistory: [{ date: '2020-01-01' }] }), { iso: '2026-03-04', source: 'created' });
+  assert.deepEqual(rules.writtenDate({ versionHistory: [{ date: '2025-06-01' }, { date: '01/02/2024' }, { date: 'n/a' }] }), { iso: '2024-02-01', source: 'history' });
+  assert.deepEqual(rules.writtenDate({ review: { createdAt: '2026-05-05T00:00:00Z' } }), { iso: '2026-05-05', source: 'draft' });
+  assert.equal(rules.writtenDate({}), null);
+});
+
+test('reviews: last reviewer is the field, else the newest logged review', () => {
+  assert.equal(rules.lastReviewer({ lastReviewedBy: ' Dr A ' }), 'Dr A');
+  const reviewLog = [{ type: 'review', reviewer: 'Old' }, { type: 'review', reviewer: 'Newer' }, { type: 'rescheduled' }];
+  assert.equal(rules.lastReviewer({ reviewLog }), 'Newer');
+  assert.equal(rules.lastReviewer({}), '');
+});
+
+test('reviews: recording a review needs a past or present date, a reviewer and a later due date', () => {
+  const ok = { date: TODAY, reviewer: 'Dr A', outcome: 'no-changes', nextReviewDue: '2027-10-10' };
+  assert.deepEqual(rules.reviewRecordProblems(ok, TODAY), []);
+  const paths = (input) => rules.reviewRecordProblems({ ...ok, ...input }, TODAY).map(p => p.path);
+  assert.deepEqual(paths({ date: '2026-10-11' }), ['date']);
+  assert.deepEqual(paths({ date: '' }), ['date']);
+  assert.deepEqual(paths({ nextReviewDue: TODAY }), ['nextReviewDue']);
+  assert.deepEqual(paths({ nextReviewDue: '30/02/2027' }), ['nextReviewDue']);
+  assert.deepEqual(paths({ reviewer: '   ' }), ['reviewer']);
+  assert.deepEqual(paths({ outcome: 'fine' }), ['outcome']);
+  assert.deepEqual(paths({ notes: 'x'.repeat(rules.MAX_REVIEW_NOTES + 1) }), ['notes']);
+  assert.deepEqual(rules.rescheduleProblems({ nextReviewDue: '2026-10-09' }, TODAY).map(p => p.path), ['nextReviewDue']);
+  assert.deepEqual(rules.rescheduleProblems({ nextReviewDue: TODAY }, TODAY), []);
+});
+
+test('rename: find and replace, prefixes and suffixes, and one by one', () => {
+  const items = [{ id: 'a', code: 'UG-01', title: 'Adult Sepsis' }, { id: 'b', code: 'UHB-UG-02', title: 'Paediatric sepsis' }];
+  const replaced = rules.renamePreview(items, { mode: 'replace', find: 'sepsis', replace: 'septic shock' });
+  assert.deepEqual(replaced.map(r => r.after), ['Adult septic shock', 'Paediatric septic shock']);
+  assert.ok(replaced.every(r => r.changed));
+  const exact = rules.renamePreview(items, { mode: 'replace', find: 'sepsis', replace: 'X', matchCase: true });
+  assert.deepEqual(exact.map(r => r.after), ['Adult Sepsis', 'Paediatric X']);
+  assert.deepEqual(rules.renamePreview(items, { mode: 'replace', find: 'a.*', replace: 'Z' }).map(r => r.after), ['Adult Sepsis', 'Paediatric sepsis'], 'find is plain text, not a pattern');
+  assert.equal(rules.renamePreview(items, { mode: 'replace', find: 'Adult', replace: '$& $1' })[0].after, '$& $1 Sepsis', 'the replacement is plain text too');
+  const prefixed = rules.renamePreview(items, { field: 'code', mode: 'affix', prefix: 'UHB-' });
+  assert.deepEqual(prefixed.map(r => [r.after, r.changed]), [['UHB-UG-01', true], ['UHB-UG-02', false]], 'an existing prefix is not added twice');
+  const each = rules.renamePreview(items, { mode: 'each', values: { a: '  Adult   sepsis (2026) ' } });
+  assert.deepEqual(each.map(r => r.after), ['Adult sepsis (2026)', 'Paediatric sepsis'], 'spaces are tidied; untouched items stay');
+  const removed = rules.renamePreview(items, { mode: 'replace', find: 'Adult Sepsis', replace: '' });
+  assert.deepEqual(rules.renameProblems(removed).errors.map(e => e.id), ['a'], 'a blank result is an error');
+  const dupCode = rules.renamePreview(items, { field: 'code', mode: 'each', values: { a: 'UHB-UG-02', b: 'UHB-UG-03' } });
+  const { errors, warnings } = rules.renameProblems(dupCode, [{ id: 'c', code: 'uhb-ug-03' }]);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(warnings.map(w => w.id).sort(), ['b'], 'a code another scenario uses is a warning');
+});
+
+test('starting points: a copy drops the review history and reviewer', () => {
+  const copy = rules.copyForNewScenario({ code: 'X', title: 'Y', lastReviewedBy: 'Dr A', createdAt: '2026-01-01T00:00:00Z', reviewLog: [{ type: 'review' }] }, { today: TODAY, author: 'Z' });
+  assert.deepEqual([copy.lastReviewedBy, copy.createdAt, copy.reviewLog], ['', undefined, undefined]);
+});
+
+test('reviews: status boundaries on a fixed clock', () => {
+  const at = (days) => rules.reviewBucket(rules.addDays(TODAY, days), TODAY);
+  assert.deepEqual([-1, 0, 30, 31, 90, 91].map(at), ['overdue', 'due30', 'due30', 'due90', 'due90', 'current']);
+  assert.equal(rules.reviewBucket('', TODAY), 'undated');
+  assert.equal(rules.reviewBucket('2030-02-31', TODAY), 'undated');
+  assert.equal(rules.dueText(rules.addDays(TODAY, -1), TODAY), 'Overdue by 1 day');
+});
+
+test('reviews: calendar arithmetic for cycles and days', () => {
+  assert.equal(rules.addMonths('2026-05-31', 6), '2026-11-30');
+  assert.equal(rules.addMonths('2024-02-29', 12), '2025-02-28');
+  assert.equal(rules.addDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(rules.addDays('2024-03-01', -1), '2024-02-29');
+  assert.equal(rules.addDays('nope', 1), '');
+});
+
+test('reviews: a historical review may set a due date that has already passed', () => {
+  const date = '2024-02-29';
+  assert.deepEqual(rules.reviewRecordProblems({ date, reviewer: 'Dr A', nextReviewDue: rules.addMonths(date, 12) }, TODAY), []);
+});
+
+test('reviews: a new due date cannot fall before any target\'s last review', () => {
+  const targets = [{ title: 'A', lastReviewed: '2026-01-01' }, { title: 'B', lastReviewed: '2027-03-01' }];
+  const problems = rules.rescheduleProblems({ nextReviewDue: '2027-01-01' }, TODAY, targets);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0].message, /“B” was last reviewed on 1 Mar 2027/);
+  assert.deepEqual(rules.rescheduleProblems({ nextReviewDue: '2027-03-01' }, TODAY, targets), [], 'on the same day as the last review is allowed');
+});
+
+test('reviews: a recorded review cannot be older than a target\'s last review', () => {
+  const targets = [{ title: 'A', lastReviewed: '2026-01-01' }, { title: 'B' }];
+  const ok = { reviewer: 'Dr A', nextReviewDue: '2027-06-01' };
+  assert.match(rules.reviewRecordProblems({ ...ok, date: '2025-12-31' }, TODAY, targets)[0].message, /“A” already has a more recent review/);
+  assert.deepEqual(rules.reviewRecordProblems({ ...ok, date: '2026-01-01' }, TODAY, targets), [], 'the same day is fine');
+});

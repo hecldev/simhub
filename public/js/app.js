@@ -14,7 +14,7 @@ const app = {
     // 3. "/" focuses the search on the programme dashboard or a programme's list
     document.addEventListener('keydown', (e) => {
       if (e.key !== '/' || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
-      const searchId = { dashboard: 'programme-search', programme: 'scenario-search', planner: 'planner-search' }[this.currentView];
+      const searchId = { dashboard: 'programme-search', programme: 'scenario-search', planner: 'planner-search', reviews: 'review-search' }[this.currentView];
       const search = searchId && document.getElementById(searchId);
       if (search) {
         e.preventDefault();
@@ -282,7 +282,8 @@ const app = {
       : viewId.startsWith('scenario-form')
         ? (document.getElementById('form-scenario-id')?.value ? 'nav-btn-home' : 'nav-btn-new-scenario')
       : viewId === 'admin-users' ? 'nav-btn-admin-users'
-      : viewId === 'planner' ? 'nav-btn-planner' : null;
+      : viewId === 'planner' ? 'nav-btn-planner'
+      : viewId === 'reviews' ? 'nav-btn-reviews' : null;
     document.querySelectorAll('header nav button').forEach(btn => {
       const on = btn.id === activeNavId;
       btn.classList.toggle('active', on);
@@ -311,6 +312,8 @@ const app = {
       components.renderProgrammeView();
     } else if (viewId === 'planner') {
       components.openPlanner();
+    } else if (viewId === 'reviews') {
+      components.loadReviews();
     } else if (viewId === 'admin-users') {
       components.renderAdminUsersView();
     } else if (viewId === 'recycle-bin') {
@@ -330,6 +333,7 @@ const app = {
   //   #/scenarios/<id>           a scenario, ?view=brief|full|files
   //   #/scenarios/<id>/edit      the editor
   //   #/scenarios/new            a new scenario
+  //   #/reviews                  the review schedule, ?status= ?q= ?programme=
   //   #/organiser  #/users  #/recycle-bin
 
   parseRoute(hash) {
@@ -343,6 +347,7 @@ const app = {
     if (parts[0] === 'scenarios' && parts[1] && parts[2] === 'edit') return { name: 'edit', id: parts[1] };
     if (parts[0] === 'scenarios' && parts[1]) return { name: 'scenario', id: parts[1], view: params.get('view') };
     if (parts[0] === 'organiser') return { name: 'planner' };
+    if (parts[0] === 'reviews') return { name: 'reviews', status: params.get('status') || 'all', q, programme: params.get('programme') || 'all' };
     if (parts[0] === 'users') return { name: 'admin-users' };
     if (parts[0] === 'recycle-bin') return { name: 'recycle-bin' };
     return { name: 'unknown' };
@@ -364,6 +369,15 @@ const app = {
         return id ? `#/scenarios/${encodeURIComponent(id)}/edit` : '#/scenarios/new';
       }
       case 'planner': return '#/organiser';
+      case 'reviews': {
+        const st = components.reviewsState();
+        const params = new URLSearchParams();
+        if (st.status !== 'all') params.set('status', st.status);
+        if (st.programme !== 'all') params.set('programme', st.programme);
+        if (st.q) params.set('q', st.q);
+        const query = params.toString();
+        return query ? `#/reviews?${query}` : '#/reviews';
+      }
       case 'admin-users': return '#/users';
       case 'recycle-bin': return '#/recycle-bin';
       default: return null;
@@ -428,6 +442,17 @@ const app = {
         case 'planner':
           this.navigate('planner');
           break;
+        case 'reviews': {
+          const st = components.reviewsState();
+          const statuses = ['all', ...simRules.REVIEW_BUCKETS.map(b => b.value)];
+          st.status = statuses.includes(route.status) ? route.status : 'all';
+          st.programme = route.programme;
+          st.q = route.q;
+          const input = document.getElementById('review-search');
+          if (input) input.value = route.q;
+          this.navigate('reviews');
+          break;
+        }
         default:
           this.showNotFound('There’s no page at that address.');
       }
@@ -453,6 +478,7 @@ const app = {
       dashboard: 'Programmes',
       programme: text('#catalog-title'),
       planner: 'Organiser',
+      reviews: 'Reviews',
       'admin-users': 'Users',
       'recycle-bin': 'Recycle bin',
       'scenario-form': text('#editor-title'),
@@ -536,13 +562,13 @@ const app = {
       document.getElementById('confirm-cancel-btn').textContent = cancelText;
       document.getElementById('confirm-accept-btn').textContent = confirmText;
 
-      // Focus goes back to whatever opened the dialog.
-      const returnFocus = document.activeElement;
+      // Focus stays in the dialog and goes back to whatever opened it.
+      components.openModalShell();
       const close = (result) => {
         modal.style.display = 'none';
         modal.onclick = null;
         document.removeEventListener('keydown', onKey);
-        if (returnFocus?.isConnected) returnFocus.focus?.();
+        components.closeModalShell();
         resolve(result);
       };
       const onKey = (e) => {

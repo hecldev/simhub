@@ -14,6 +14,7 @@
     "test:ui": "node test-ui-save.js",
     "test:ux": "node test-ui-ux.js",
     "test:editor": "node test-ui-editor.js",
+    "test:reviews": "node test-ui-reviews.js",
     "screenshots": "node capture-screenshots.js"
   },
   "keywords": [

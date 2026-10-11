@@ -321,10 +321,35 @@ const api = {
     });
   },
 
-  async duplicateScenario(id, programmeId = null) {
+  // options: { title, code, includeFiles, resetReview }
+  async duplicateScenario(id, programmeId = null, options = {}) {
     return this.request(`/api/scenarios/${id}/duplicate`, {
       method: 'POST',
-      body: JSON.stringify({ programmeId })
+      body: JSON.stringify({ programmeId, ...options })
+    });
+  },
+
+  // --- Reviews API ---
+  // review: { date, reviewer, outcome, notes, nextReviewDue }
+  async recordReview(ids, review) {
+    return this.request('/api/scenarios/reviews', {
+      method: 'POST',
+      body: JSON.stringify({ ids, ...review })
+    });
+  },
+
+  async rescheduleReviews(ids, nextReviewDue, reason = '') {
+    return this.request('/api/scenarios/reschedule', {
+      method: 'POST',
+      body: JSON.stringify({ ids, nextReviewDue, reason })
+    });
+  },
+
+  // changes: [{ id, title?, code? }]
+  async renameScenarios(changes) {
+    return this.request('/api/scenarios/rename', {
+      method: 'POST',
+      body: JSON.stringify({ changes })
     });
   },
 

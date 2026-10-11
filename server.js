@@ -854,6 +854,11 @@ app.get('/api/scenarios', authenticate, (req, res) => {
           version: data.version,
           lastReviewed: data.lastReviewed,
           nextReviewDue: data.nextReviewDue || '',
+          lastReviewedBy: rules.lastReviewer(data),
+          createdAt: data.createdAt || null,
+          written: rules.writtenDate(data),
+          reviewCount: reviewEntries(data).filter(e => e.type === 'review').length,
+          lastReview: lastLoggedReview(data),
           targetLearners: data.overview?.targetLearners || '',
           modality: data.overview?.modality || '',
           duration: data.overview?.duration || 0,
@@ -971,6 +976,8 @@ app.post('/api/scenarios', authenticate, (req, res) => {
     scenario.review = approvedReview(null, req.user);
   }
 
+  scenario.createdAt = new Date().toISOString();
+
   // Generate ID if not provided; validate any client-supplied id.
   if (!scenario.id) {
     // Two creates in the same millisecond must not collide.
@@ -1020,7 +1027,10 @@ app.put('/api/scenarios/:id', authenticate, requireScenarioAccess, (req, res) =>
   scenario.id = scenarioId; // Ensure ID matches
   const errors = checkScenario(scenario);
   if (errors.length) return validationFailure(res, errors);
-  if (existing.review) scenario.review = existing.review; // server-owned; survives every edit
+  // Server-owned; they survive every edit.
+  if (existing.review) scenario.review = existing.review;
+  if (existing.createdAt) scenario.createdAt = existing.createdAt;
+  if (Array.isArray(existing.reviewLog)) scenario.reviewLog = existing.reviewLog;
 
   // The editor can mark a draft ready as it saves (the same transition as
   // Approve). Approved and older scenarios stay in use whatever saveAs says:
@@ -1037,6 +1047,18 @@ app.put('/api/scenarios/:id', authenticate, requireScenarioAccess, (req, res) =>
   }
   rules.normaliseScenarioDates(scenario);
   rules.normaliseAspih(scenario);
+  // A new last-reviewed date typed in the editor goes into the review history.
+  const reviewedIso = rules.readDate(scenario.lastReviewed);
+  if (reviewedIso.state === 'ok' && reviewedIso.iso !== rules.normaliseDate(existing.lastReviewed)) {
+    appendReviewLog(scenario, req.user, {
+      type: 'review',
+      via: 'editor',
+      date: reviewedIso.iso,
+      reviewer: String(scenario.lastReviewedBy || '').trim(),
+      previousDue: rules.normaliseDate(existing.nextReviewDue),
+      nextReviewDue: rules.normaliseDate(scenario.nextReviewDue)
+    });
+  }
 
   try {
     writeJsonAtomic(filePath, scenario);
@@ -1112,9 +1134,19 @@ app.post('/api/scenarios/:id/approve', authenticate, requireScenarioAccess, (req
   }
 });
 
-// Duplicate a scenario as a new, independent one, attached files included.
-// The copy can go straight into a programme.
-app.post('/api/scenarios/:id/duplicate', authenticate, requireAdmin, (req, res) => {
+// Duplicate a scenario as a new, independent one. Options (all optional):
+//   title, code      the copy's names (default "<title> (copy)", "<code>-COPY")
+//   programmeId      a programme to put it in
+//   includeFiles     copy attached files too (default true)
+//   resetReview      clear review dates, reviewer and sign-off, so the copy
+//                    is reviewed in its own right (default false)
+// Admins can copy anything. Editors can copy what they can see into one of
+// their own programmes.
+app.post('/api/scenarios/:id/duplicate', authenticate, (req, res) => {
+  const liveUser = getLiveUser(req);
+  if (!liveUser || (liveUser.role !== 'Admin' && liveUser.role !== 'Editor')) {
+    return res.status(403).json({ error: 'Forbidden. You do not have permission to copy scenarios.' });
+  }
   const sourceId = req.params.id;
   if (!isValidId(sourceId)) {
     return res.status(400).json({ error: 'Invalid scenario id.' });
@@ -1123,26 +1155,48 @@ app.post('/api/scenarios/:id/duplicate', authenticate, requireAdmin, (req, res) 
   if (!fs.existsSync(sourcePath)) {
     return res.status(404).json({ error: 'Scenario not found' });
   }
-  const programmeId = req.body.programmeId || null;
-  if (programmeId && (!isValidId(programmeId) || !existingProgrammeIds().has(programmeId))) {
-    return res.status(404).json({ error: 'Programme not found' });
-  }
   const original = readJsonSafe(sourcePath);
   if (!original) {
     return res.status(500).json({ error: 'Failed to read scenario file' });
   }
+  if (isDraft(original) && !userCanEditScenario(liveUser, sourceId)) {
+    return res.status(404).json({ error: 'Scenario not found' });
+  }
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const programmeId = body.programmeId || null;
+  if (programmeId && (!isValidId(programmeId) || !existingProgrammeIds().has(programmeId))) {
+    return res.status(404).json({ error: 'Programme not found' });
+  }
+  if (liveUser.role === 'Editor' && (!programmeId || !editorProgrammeIds(liveUser).includes(programmeId))) {
+    return res.status(403).json({ error: 'Choose one of your programmes for the copy.' });
+  }
+  const name = (value, fallback, label) => {
+    if (value === undefined || value === null) return { value: fallback };
+    const text = String(value).replace(/\s+/g, ' ').trim();
+    if (!text) return { error: `${label} can't be blank.` };
+    if (text.length > 500) return { error: `${label} can be up to 500 characters.` };
+    return { value: text };
+  };
+  const title = name(body.title, `${original.title} (copy)`, 'Title');
+  const code = name(body.code, `${original.code}-COPY`, 'Code');
+  if (title.error || code.error) return res.status(400).json({ error: title.error || code.error });
 
-  const now = new Date();
-  const today = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
   const copy = JSON.parse(JSON.stringify(original));
   copy.id = `scenario_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-  copy.title = `${original.title} (copy)`;
-  copy.code = `${original.code}-COPY`;
+  copy.title = title.value;
+  copy.code = code.value;
+  copy.createdAt = new Date().toISOString();
+  delete copy.reviewLog;
+  delete copy.deletedAt;
+  if (body.resetReview === true) {
+    for (const key of ['lastReviewed', 'lastReviewedBy', 'nextReviewDue', 'clinicalReviewer', 'educationalReviewer']) copy[key] = '';
+  }
   copy.versionHistory = [
     ...(Array.isArray(original.versionHistory) ? original.versionHistory : []),
-    { version: original.version || '1.0', date: today, author: req.user.name || req.user.email, change: `Duplicated from ${original.code}.` }
+    { version: original.version || '1.0', date: todayIso(), author: req.user.name || req.user.email, change: `Duplicated from ${original.code}.` }
   ];
 
+  const includeFiles = body.includeFiles !== false;
   const sourceFiles = scenarioFilesDir(sourceId);
   const copyFiles = scenarioFilesDir(copy.id);
   // A copy of a draft is still a draft, intended for the chosen programme.
@@ -1153,13 +1207,164 @@ app.post('/api/scenarios/:id/duplicate', authenticate, requireAdmin, (req, res) 
   }
   try {
     writeJsonAtomic(path.join(SCENARIOS_DIR, `${copy.id}.json`), copy);
-    if (fs.existsSync(sourceFiles)) fs.cpSync(sourceFiles, copyFiles, { recursive: true });
+    if (includeFiles && fs.existsSync(sourceFiles)) fs.cpSync(sourceFiles, copyFiles, { recursive: true });
     if (programmeId && !isDraft(copy)) addScenarioToProgramme(programmeId, copy.id);
     res.status(201).json(copy);
   } catch (err) {
     fs.rmSync(path.join(SCENARIOS_DIR, `${copy.id}.json`), { force: true });
     fs.rmSync(copyFiles, { recursive: true, force: true });
     res.status(500).json({ error: 'Failed to duplicate scenario: ' + err.message });
+  }
+});
+
+
+// --- SCENARIO REVIEWS AND BULK CHANGES ---
+// The Reviews page records reviews, moves due dates and renames scenarios,
+// one or many at a time. Each request is all-or-nothing: every scenario is
+// checked (exists, and this person may edit it) before any is written.
+
+const BULK_SCENARIO_LIMIT = 500;
+const REVIEW_LOG_LIMIT = 500;
+
+function reviewEntries(scenario) {
+  return Array.isArray(scenario && scenario.reviewLog) ? scenario.reviewLog.filter(e => e && typeof e === 'object') : [];
+}
+
+// The newest recorded review, for the list: { date, outcome, reviewer }.
+function lastLoggedReview(scenario) {
+  const reviews = reviewEntries(scenario).filter(e => e.type === 'review');
+  const last = reviews[reviews.length - 1];
+  return last ? { date: last.date || '', outcome: last.outcome || '', reviewer: last.reviewer || '' } : null;
+}
+
+function appendReviewLog(scenario, user, entry) {
+  const log = reviewEntries(scenario);
+  log.push({
+    id: `rev_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`,
+    ...entry,
+    recordedBy: user.name || user.email,
+    recordedByEmail: user.email,
+    recordedAt: new Date().toISOString()
+  });
+  scenario.reviewLog = log.slice(-REVIEW_LOG_LIMIT);
+}
+
+// Load every scenario named in `ids` that this person may edit, answering
+// the request itself (and returning null) when any can't be used.
+function loadEditableScenarios(req, res, ids) {
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > BULK_SCENARIO_LIMIT) {
+    res.status(400).json({ error: `Choose between 1 and ${BULK_SCENARIO_LIMIT} scenarios.` });
+    return null;
+  }
+  const liveUser = getLiveUser(req);
+  const unique = [...new Set(ids.map(String))];
+  const found = [];
+  for (const id of unique) {
+    const scenario = readScenario(id);
+    if (!scenario) {
+      res.status(404).json({ error: 'One or more scenarios no longer exist. Refresh the page and try again.', id });
+      return null;
+    }
+    if (!userCanEditScenario(liveUser, id)) {
+      res.status(403).json({ error: `You can't change “${scenario.title}”. Editors can change scenarios in their own programmes only.`, id });
+      return null;
+    }
+    found.push({ id, scenario, filePath: path.join(SCENARIOS_DIR, `${id}.json`) });
+  }
+  return found;
+}
+
+function writeScenarios(items) {
+  items.forEach(({ filePath, scenario }) => writeJsonAtomic(filePath, scenario));
+}
+
+// Record a review: sets the last reviewed date, who reviewed it and the next
+// due date, and adds it to each scenario's review history.
+// Body: { ids, date, reviewer, outcome?, notes?, nextReviewDue }
+app.post('/api/scenarios/reviews', authenticate, (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  if (rules.reviewRecordProblems(body).length) return validationFailure(res, rules.reviewRecordProblems(body));
+  const items = loadEditableScenarios(req, res, body.ids);
+  if (!items) return;
+  const problems = rules.reviewRecordProblems(body, todayIso(), items.map(i => i.scenario));
+  if (problems.length) return validationFailure(res, problems);
+
+  const date = rules.normaliseDate(body.date);
+  const nextReviewDue = rules.normaliseDate(body.nextReviewDue);
+  const reviewer = String(body.reviewer).trim();
+  const outcome = body.outcome || '';
+  const notes = String(body.notes || '').trim();
+  try {
+    items.forEach(({ scenario }) => {
+      const previousDue = rules.normaliseDate(scenario.nextReviewDue);
+      scenario.lastReviewed = date;
+      scenario.lastReviewedBy = reviewer;
+      scenario.nextReviewDue = nextReviewDue;
+      appendReviewLog(scenario, req.user, { type: 'review', via: 'reviews', date, reviewer, outcome, notes, previousDue, nextReviewDue });
+    });
+    writeScenarios(items);
+    res.json({ success: true, updated: items.length, scenarios: items.map(i => i.scenario) });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to record the review: ' + err.message });
+  }
+});
+
+// Move review due dates without recording a review (for example, a review
+// postponed while guidelines change). Body: { ids, nextReviewDue, reason? }
+app.post('/api/scenarios/reschedule', authenticate, (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  if (rules.rescheduleProblems(body).length) return validationFailure(res, rules.rescheduleProblems(body));
+  const items = loadEditableScenarios(req, res, body.ids);
+  if (!items) return;
+  // The new date must also be on or after each scenario's last review.
+  const problems = rules.rescheduleProblems(body, todayIso(), items.map(i => i.scenario));
+  if (problems.length) return validationFailure(res, problems);
+
+  const nextReviewDue = rules.normaliseDate(body.nextReviewDue);
+  const reason = String(body.reason || '').trim();
+  try {
+    items.forEach(({ scenario }) => {
+      const previousDue = rules.normaliseDate(scenario.nextReviewDue);
+      scenario.nextReviewDue = nextReviewDue;
+      appendReviewLog(scenario, req.user, { type: 'rescheduled', via: 'reviews', date: todayIso(), reason, previousDue, nextReviewDue });
+    });
+    writeScenarios(items);
+    res.json({ success: true, updated: items.length, scenarios: items.map(i => i.scenario) });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to change the due dates: ' + err.message });
+  }
+});
+
+// Rename scenarios. Body: { changes: [{ id, title?, code? }] }. Values are
+// trimmed, with runs of spaces collapsed; blanks are refused.
+app.post('/api/scenarios/rename', authenticate, (req, res) => {
+  const changes = req.body && Array.isArray(req.body.changes) ? req.body.changes : null;
+  if (!changes) return res.status(400).json({ error: 'Send the renames as { changes: [{ id, title, code }] }.' });
+  const byId = new Map();
+  for (const change of changes) {
+    if (!change || typeof change !== 'object' || !isValidId(String(change.id))) {
+      return res.status(400).json({ error: 'Each change needs a valid scenario id.' });
+    }
+    const fields = {};
+    for (const key of ['title', 'code']) {
+      if (change[key] === undefined) continue;
+      if (typeof change[key] !== 'string') return res.status(400).json({ error: `The new ${key} must be text.`, id: change.id });
+      const value = change[key].replace(/\s+/g, ' ').trim();
+      if (!value) return res.status(400).json({ error: `${key === 'code' ? 'Code' : 'Title'} can't be blank.`, id: change.id });
+      if (value.length > 500) return res.status(400).json({ error: `${key === 'code' ? 'Code' : 'Title'} can be up to 500 characters.`, id: change.id });
+      fields[key] = value;
+    }
+    if (!Object.keys(fields).length) return res.status(400).json({ error: 'Each change needs a new title or code.', id: change.id });
+    byId.set(String(change.id), { ...(byId.get(String(change.id)) || {}), ...fields });
+  }
+  const items = loadEditableScenarios(req, res, [...byId.keys()]);
+  if (!items) return;
+  try {
+    items.forEach(({ id, scenario }) => Object.assign(scenario, byId.get(id)));
+    writeScenarios(items);
+    res.json({ success: true, updated: items.length, scenarios: items.map(({ scenario }) => ({ id: scenario.id, code: scenario.code, title: scenario.title })) });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to rename: ' + err.message });
   }
 });
 

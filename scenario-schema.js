@@ -5,8 +5,9 @@
 // AI agents can see the exact shape (every field carries a description written
 // for that reader), and it backs POST /api/scenarios/validate.
 //
-// Server-owned fields (`review`, `deletedAt`) are not part of the schema: the
-// server strips them from requests and manages them itself.
+// Server-owned fields (`review`, `deletedAt`, `createdAt`, `reviewLog`) are
+// not part of the schema: the server strips them from requests and manages
+// them itself.
 
 const LONG_TEXT = 20000;
 const SHORT_TEXT = 500;
@@ -38,6 +39,7 @@ const SCENARIO_SCHEMA = {
     title: shortText('Scenario title, e.g. "Diabetic Ketoacidosis (Alex Morgan)".'),
     version: shortText('Version label, e.g. "1.0".'),
     lastReviewed: shortText('Date last reviewed, YYYY-MM-DD (DD/MM/YYYY is also accepted and stored as YYYY-MM-DD). Must be a real date.'),
+    lastReviewedBy: shortText('Who carried out the last review (name and role). Set automatically when a review is recorded on the Reviews page.'),
     nextReviewDue: shortText('Date the next review is due, YYYY-MM-DD (DD/MM/YYYY also accepted). Must be on or after lastReviewed.'),
     authors: shortText('Author names and roles.'),
     clinicalReviewer: shortText('Clinical sign-off reviewer and date. Leave empty for drafts; a clinician fills this in.'),
@@ -218,7 +220,9 @@ const SCENARIO_SCHEMA = {
 
 // Fields the server owns. They are stripped from requests before validation
 // and never taken from a client.
-const SERVER_OWNED_FIELDS = ['review', 'deletedAt'];
+// createdAt is when the scenario was first saved in SimHub; reviewLog is its
+// review history (reviews recorded and due dates moved), oldest first.
+const SERVER_OWNED_FIELDS = ['review', 'deletedAt', 'createdAt', 'reviewLog'];
 
 function typeOf(value) {
   if (value === null) return 'null';

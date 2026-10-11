@@ -88,7 +88,7 @@ const tour = {
         view: 'dashboard',
         target: () => [...document.querySelectorAll('.nav-links .nav-button')].filter(b => b.style.display !== 'none'),
         title: 'Find your way around',
-        body: `<p>The top bar is on every page. <strong>Programmes</strong> is your home page, and the <strong>Organiser</strong> shows the whole curriculum at once.</p>`
+        body: `<p>The top bar is on every page. <strong>Programmes</strong> is your home page, the <strong>Organiser</strong> shows the whole curriculum at once, and <strong>Reviews</strong> keeps track of when each scenario is due for review.</p>`
       },
       {
         id: 'search',
@@ -155,6 +155,14 @@ const tour = {
         title: 'See the whole curriculum',
         body: `<p><strong>Board</strong> shows each programme as a column of scenario cards. <strong>Matrix</strong> lays scenarios against programmes, so overlaps stand out.</p>`
           + (isAdmin && desktop ? `<p>Drag a card to move it to another programme. Hold <kbd>${copyKey}</kbd> as you drop to copy it instead.</p>` : '')
+      },
+      {
+        id: 'reviews',
+        view: 'reviews',
+        target: () => document.getElementById('reviews-tiles'),
+        title: 'Keep scenarios up to date',
+        body: `<p><strong>Reviews</strong> shows when each scenario was written, when it was last reviewed and by whom, and when it’s next due. Overdue and due-soon scenarios are highlighted; choose a figure to see just those.</p>`
+          + (isAdmin || api.isEditor() ? `<p>Record a review, move a due date, rename or copy scenarios from each row’s <strong>⋯</strong> menu, or tick several to do it in bulk.</p>` : '')
       },
       canCreate && {
         id: 'new-scenario',

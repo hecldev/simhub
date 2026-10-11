@@ -74,6 +74,7 @@ Before pushing your changes, run our built-in test suites to make sure nothing i
     npm run test:ui
     npm run test:ux
     npm run test:editor
+    npm run test:reviews
     ```
     Run the API and UI suites against a disposable copy of `data/`: they create and delete their own records.
 
