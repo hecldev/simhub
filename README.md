@@ -41,11 +41,12 @@ team considerably shorter.
 
 ### What SimHub is not (yet)
 
-Honesty helps you evaluate. SimHub does not currently do manikin or hardware
-control, audiovisual capture or video-assisted debriefing, learner-facing
-accounts or assessment scoring, or LMS integration. SimHub also has no live run
-screen: it prepares and documents your *scenarios* and their debriefs — it does
-not replace your AV system or your manikin software.
+Honesty helps you evaluate. SimHub does not control manikins live, and does
+not do audiovisual capture or video-assisted debriefing, learner-facing
+accounts or assessment scoring, or LMS integration. SimHub has no live run
+screen: it prepares and documents your *scenarios* and their debriefs, and
+exports them as files your manikin software runs (Laerdal LLEAP themes today).
+It does not replace your AV system or your manikin software.
 
 ## What it does
 
@@ -114,6 +115,45 @@ until a clinician reviews it and chooses **Approve for use**.
 **Files** — Attach PDFs and images (handouts, ECGs, X-rays, photos of the set-up)
 to each scenario and view them in place. Editors can upload by drag and drop,
 rename, copy or move files to another scenario, and delete them.
+
+**Program the manikin** — Each phase of a scenario is also a patient state for
+the manikin. Choose the simulator (SimMan 3G, 3G Mystic, 3G Trauma, Essential,
+Essential Bleeding, SimMan ALS, SimJunior, SimBaby, SimNewB, SimMom or
+MamaAnne, as LLEAP names them). Heart rate, respiratory rate, SpO₂, BP and
+temperature come from the phase's observations (entered once); a **Manikin**
+panel in each phase adds everything else that simulator supports, with LLEAP's
+own option names: all its heart rhythms, extrasystoles and PEA; EtCO₂ and
+cyanosis; lung compliance, airway resistance and pneumothorax; tongue oedema,
+tongue fallback, pharyngeal swelling, laryngospasm, trismus and neck
+movement; pupils, light reaction, eyelids, blinking and convulsions; bleeding
+ports, sweating, secretions and urine; heart, lung and bowel sounds;
+peripheral temperature, CVP, ICP, PAP, wedge pressure and cardiac output;
+how long the manikin takes to reach the values (at once, or over 30 s to 15
+min); and notes for the operator. Values are checked as LLEAP checks them,
+including limits that depend on the rhythm (complete heart block 10–50 bpm;
+in VF the heart rate is set to 0). Anything left blank carries over from the
+previous phase, so each state is complete and the operator can jump to any
+phase. The scenario page's **Manikin** tab shows every phase side by side, says
+plainly what needs fixing before export ("Phase 2: BP “low” isn't a reading the
+manikin can use"), and **exports a Laerdal LLEAP theme** (`.thx`) for Manual
+mode, laid out like LLEAP's own themes: one frame per phase (the first starts
+the manikin from its defaults), the patient and learner brief, objectives,
+equipment, and the scenario's PDFs and images as learner documents. Files are
+named `<code> - <title>.thx`, so a newer export replaces the old one in the
+LLEAP themes folder.
+
+**Versions and bulk export** — Changing a scenario's version number keeps a
+read-only copy of the version before it. The Manikin tab lists earlier
+versions, compares their manikin settings with the current one, and exports any
+of them. **Export for LLEAP** on a programme (or the whole library), or for a
+selection on the Reviews page, downloads one ZIP of themes with a
+`manifest.csv` of files, versions and anything skipped (with the reason).
+
+**Import from LLEAP** — **Import LLEAP themes** turns existing `.thx` files
+(including those made with iRIS) into draft scenarios: patient, learner brief,
+objectives, equipment, phases with their observations and manikin settings, and
+the learner documents as attached files, ready for review. Settings SimHub
+doesn't support yet are listed rather than silently dropped.
 
 **Debrief** — Each scenario carries a debrief plan based on the
 [PEARLS](https://debrief2learn.org/pearls-debriefing-tool/) framework:
@@ -274,6 +314,7 @@ simhub/
 │   ├── programmes/            # Programme tracks
 │   ├── recycle_bin/           # Soft-deleted scenarios
 │   ├── files/                 # Attached PDFs and images, one folder per scenario
+│   ├── versions/              # Earlier versions of each scenario (read-only)
 │   ├── api_keys.json          # API keys (hashed), for scripts and AI assistants
 │   ├── categories.json        # Programme categories (name, colour, order)
 │   ├── users.json             # Faculty accounts (hashed credentials)
@@ -283,8 +324,16 @@ simhub/
 │   ├── css/style.css          # Component and layout styles
 │   ├── js/                    # SPA logic (api / components / app), plus rules.js:
 │   │                          #   the date, timing, readiness and search rules
-│   │                          #   shared by the editor, the server and the tests
+│   │                          #   shared by the editor, the server and the tests,
+│   │                          #   manikin.js: brand-neutral manikin rules, and
+│   │                          #   manikin-catalog.js: models and settings (generated)
 │   └── index.html             # Application shell
+├── exporters/                 # Manikin file formats (no dependencies)
+│   ├── zip.js, xml.js         #   minimal ZIP and XML readers/writers
+│   └── laerdal-lleap/         #   LLEAP theme (.thx) export and import; template/
+│                              #   holds Laerdal's standard files, copied unchanged;
+│                              #   catalog.json maps settings to Laerdal ids per model;
+│                              #   tools/build-catalog.js regenerates it from LLEAP
 ├── mcp/                       # MCP server for AI assistants (separate package)
 ├── design.md                  # Design system: tokens, type, components, a11y rules
 ├── Dockerfile                 # Production container image
@@ -295,6 +344,8 @@ simhub/
 ├── server.js                  # Express application server
 ├── test-qa.js                 # API integration tests
 ├── test-unit.js               # Unit tests for public/js/rules.js
+├── test-manikin.js            # Unit tests for manikin settings and the LLEAP exporter
+├── test-ui-manikin.js         # Puppeteer UI tests: Manikin panel and tab, export, versions
 ├── test-ui-save.js            # Puppeteer UI test: wizard save flow
 ├── test-ui-ux.js              # Puppeteer UI tests: search, validation, unsaved changes, routes, layout
 └── test-ui-editor.js          # Puppeteer UI tests: editor steps, completion, timing, drafts, review, phases, ASPiH
@@ -308,17 +359,36 @@ names and details, plus the files themselves.
 ### Tests
 
 ```bash
-npm run test:unit     # Unit tests for the shared rules (dates, review status, timings, allergies, readiness, sections, ASPiH states, phases, starting points, search); no server needed
-npm run test          # API integration suite (auth, roles, CRUD, schema, validation rules, readiness, API keys, drafts, categories, organiser, files, backups)
+npm run test:unit     # Unit tests for the shared rules (dates, review status, timings, allergies, readiness, sections, ASPiH states, phases, starting points, search) and manikin export (observations, carry-forward, export checks, ZIP/XML, LLEAP theme export and import); no server needed
+npm run test          # API integration suite (auth, roles, CRUD, schema, validation rules, readiness, API keys, drafts, categories, organiser, files, backups, versions, LLEAP export and import)
 npm run test:ui       # Puppeteer end-to-end: full scenario wizard save flow
 npm run test:ux       # Puppeteer: library search, field validation, unsaved changes, missing data, routes, layout widths
 npm run test:editor   # Puppeteer: editor navigation and focus, completion links, timing, drafts, review, phase cards, ASPiH, older records, phone layout
+npm run test:manikin  # Puppeteer: Manikin panel, Manikin tab, LLEAP export downloads, versions, bulk export, import, phone layout
 npm run screenshots   # regenerate the README screenshots
 ```
 
 The UI tests and screenshots need Google Chrome installed in a standard
 location. The API and UI suites create and delete their own records, so run
 them against a disposable copy of `data/`, not a live library.
+
+### Manikin catalogue
+
+Which simulators SimHub offers, which settings each supports and their values
+and ranges come from Laerdal's own capability data, which LLEAP installs. The
+generated files (`public/js/manikin-catalog.js` and
+`exporters/laerdal-lleap/catalog.json`) are committed; the current ones come
+from LLEAP 9.0.4. After an LLEAP upgrade, regenerate them from the folder that
+holds `InstructorApplication.exe` (or a copy of its
+`ManikinCapabilitiesHelperCsNet.dll` and `UnifiedTranslation.dll`):
+
+```bash
+npm run manikin:catalog -- "/path/to/InstructorApplication"
+```
+
+The tool reads those two files without running anything. The mapping from
+SimHub settings to Laerdal responses is the short `SPEC` list in
+`exporters/laerdal-lleap/tools/build-catalog.js`.
 
 ## Security
 
@@ -335,8 +405,8 @@ recreate it, or update the image, without losing anything.
 
 - **From the app**: Admins get one-click **Export** (downloads the whole
   scenario library as a single JSON file) and **Import** from the dashboard
-  sidebar. The export holds scenario text only, not attached files; back up
-  the volume (below) to keep those.
+  sidebar. The export holds scenario text only, not attached files or earlier
+  versions; back up the volume (below) to keep those.
 - **At the infrastructure level**:
 
   ```bash
@@ -345,7 +415,8 @@ recreate it, or update the image, without losing anything.
   ```
 
 Deleted scenarios go to a recycle bin, where an Admin can restore them (with
-their files) or erase them permanently (which also deletes their files). Any scenario can also be exported as a print-styled PDF.
+their files) or erase them permanently (which also deletes their files and
+earlier versions). Any scenario can also be exported as a print-styled PDF.
 
 ## Contributing
 

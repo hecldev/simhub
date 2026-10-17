@@ -14,6 +14,9 @@ node_modules/
 *.md
 LICENSE
 test-qa.js
+test-manikin.js
+test-unit.js
+test-ui-*.js
 test-ui-save.js
 capture-screenshots.js
 dev-helpers.js
@@ -26,9 +29,14 @@ Dockerfile
 .dockerignore
 docker-compose.yml
 
+# Local sample manikin files
+LEEAP files/
+showcase/
+
 # OS noise
 .DS_Store
 Thumbs.db
 
 # The MCP server runs on users' machines, not in the container
 mcp/
+test-fixtures/

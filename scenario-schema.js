@@ -9,6 +9,8 @@
 // not part of the schema: the server strips them from requests and manages
 // them itself.
 
+const manikin = require('./public/js/manikin.js');
+
 const LONG_TEXT = 20000;
 const SHORT_TEXT = 500;
 const MAX_ITEMS = 100;
@@ -164,8 +166,26 @@ const SCENARIO_SCHEMA = {
       cues: list('Cues and rescue prompts for faculty.', obj('One cue.', {
         condition: text('When to use it, e.g. "If learners do not apply oxygen by 6 minutes".'),
         cue: text('What faculty or confederates do or say.')
-      }), 50)
+      }), 50),
+      manikin: obj('Manikin programming for this phase, exported as one patient state the operator can apply (e.g. a frame in a Laerdal LLEAP theme). HR, RR, SpO2, BP and temperature are read from `vitals`; set the rest here. Anything left out carries forward from the previous phase.', {
+        trendSeconds: { type: 'integer', minimum: 0, maximum: manikin.MAX_TREND_SECONDS, description: 'Seconds the manikin takes to move to these values when the phase is applied; 0 changes them at once.' },
+        notes: text('Notes for the manikin operator, shown with the state in the manikin software.', 4000),
+        settings: obj('Manikin values not covered by `vitals`. Which ones a simulator supports, and its values and ranges, depend on `manikin.model`; values it lacks are reported when exporting.', Object.fromEntries(manikin.SETTINGS.map(p => {
+          const kind = manikin.kindOf(p.key);
+          if (kind === 'toggle') return [p.key, { type: 'boolean', description: `${p.label}: true for on, false for off.` }];
+          if (kind === 'choice') {
+            const choices = manikin.allChoices(p.key);
+            return [p.key, { type: 'string', enum: choices.map(c => c.value), description: `${p.label}: ${choices.map(c => `"${c.value}" (${c.label})`).join(', ')}.` }];
+          }
+          const range = manikin.overallRange(p.key) || {};
+          return [p.key, { type: 'number', minimum: range.min, maximum: range.max, description: `${p.label}${p.unit ? ` in ${p.unit}` : ''}${p.hint ? ` (${p.hint})` : ''}.` }];
+        })))
+      })
     }), 20),
+
+    manikin: obj('Which simulator the scenario is programmed for. Used when exporting to manikin software.', {
+      model: { type: 'string', enum: manikin.MODELS.map(m => m.key), description: `Target simulator: ${manikin.MODELS.map(m => `"${m.key}" (${m.label})`).join(', ')}.` }
+    }),
 
     prebrief: obj('Prebrief plan.', {
       lead: shortText('Who leads the prebrief.'),

@@ -748,6 +748,10 @@ const components = {
       editBtn.style.display = prog && api.isAdmin() ? '' : 'none';
       editBtn.onclick = () => this.openProgrammeModal(prog.id);
     }
+    const importBtn = document.getElementById('btn-import-lleap');
+    if (importBtn) importBtn.style.display = api.canCreateScenarios() ? '' : 'none';
+    const exportBtn = document.getElementById('btn-export-lleap');
+    if (exportBtn) exportBtn.disabled = scenarios.length === 0;
 
     this.renderScenariosList(scenarios);
   },
@@ -1297,6 +1301,7 @@ const components = {
                 <p class="phase-trigger">Trigger: <strong>${p.trigger || 'Not entered'}</strong></p>
 
                 ${vitalsRow(p.vitals)}
+                ${this.mkDocLine(p, simManikin.settings(raw).model)}
 
                 <div class="split-2">
                   <div class="card-inset">
@@ -1524,7 +1529,11 @@ const components = {
         <div class="detail-panel" id="detail-panel-files" role="tabpanel" aria-labelledby="detail-tab-files" hidden>
           <div class="files-wrap" id="files-root"></div>
         </div>
+        <div class="detail-panel" id="detail-panel-manikin" role="tabpanel" aria-labelledby="detail-tab-manikin" hidden>
+          <div class="mk-wrap" id="manikin-root"></div>
+        </div>
       `;
+      this.renderManikinPanel(raw);
 
       // TOC entries carry their group's colour key on the left rule.
       const sections = container.querySelectorAll('#detail-panel-full .doc-section');
@@ -1582,7 +1591,7 @@ const components = {
       // remembered preference).
       const sameScenario = this.files?.scenarioId === id;
       this.setDetailView(this.DETAIL_VIEWS.includes(view) ? view
-        : this.detailView === 'files' && !sameScenario
+        : ['files', 'manikin'].includes(this.detailView) && !sameScenario
           ? this.savedDetailView()
           : (this.detailView || this.savedDetailView()));
       this.loadScenarioFiles(id, canEdit);
@@ -1807,7 +1816,7 @@ const components = {
   // Brief / Full document / Files switch on the scenario page. The last
   // document view is a per-browser convenience (Files is never the default),
   // so storage failures fall back to the brief.
-  DETAIL_VIEWS: ['brief', 'full', 'files'],
+  DETAIL_VIEWS: ['brief', 'full', 'files', 'manikin'],
 
   savedDetailView() {
     try { return localStorage.getItem('simhub.detailView') === 'full' ? 'full' : 'brief'; } catch { return 'brief'; }
@@ -1828,15 +1837,17 @@ const components = {
     });
     // Only a choice the reader makes is remembered (Brief stays the default
     // until they pick Full document themselves).
-    if (remember && this.detailView !== 'files') {
+    if (remember && ['brief', 'full'].includes(this.detailView)) {
       try { localStorage.setItem('simhub.detailView', this.detailView); } catch { /* per-browser only */ }
     }
     if (app.currentView === 'scenario-detail') app.syncUrl('scenario-detail');
-    // Export PDF exports the open document view; there is nothing to export from Files.
+    // Export PDF exports the open document view; there is nothing to export
+    // from Files or Manikin (which has its own Export for LLEAP).
     const pdfBtn = document.getElementById('btn-export-pdf');
     if (pdfBtn) {
-      pdfBtn.disabled = this.detailView === 'files';
-      pdfBtn.title = this.detailView === 'files' ? 'Open Brief or Full document to download a PDF' : '';
+      const noPdf = !['brief', 'full'].includes(this.detailView);
+      pdfBtn.disabled = noPdf;
+      pdfBtn.title = noPdf ? 'Open Brief or Full document to download a PDF' : '';
     }
   },
 
@@ -2662,6 +2673,7 @@ const components = {
             ${vital('gcs', 'GCS / AVPU', '', 'A / 15', 'vital-gcs')}
           </div>
         </fieldset>
+        ${this.phaseManikinHtml(p, uid)}
         <div class="phase-sub${hasPres ? '' : ' is-empty'}" data-sub="pres">
           <h5 class="block-title">Patient presentation</h5>
           <div class="phase-pres-fields"${hasPres ? '' : ' hidden'}>
@@ -2713,6 +2725,11 @@ const components = {
     (p.cues || []).forEach(x => this.addPhaseSubRow(card, 'cue', x));
     if (after) after.after(card);
     else list.appendChild(card);
+    // The Manikin panel says what the observations will set, as they're typed.
+    const refresh = (e) => { if (e.target.closest('.phase-vitals, .phase-manikin')) this.refreshPhaseManikin(card); };
+    card.addEventListener('input', refresh);
+    card.addEventListener('change', refresh);
+    this.refreshPhaseManikin(card);
     this.setPhaseExpanded(card, expanded);
     this.renumberPhases();
     if (focus) card.querySelector('.phase-name-input').focus();
@@ -2775,7 +2792,8 @@ const components = {
       },
       investigations: rows('.phase-investigations-repeater', ['name', 'inv-name'], ['result', 'inv-result']),
       expectedActions: rows('.phase-actions-repeater', ['role', 'act-role'], ['action', 'act-desc']),
-      cues: rows('.phase-cues-repeater', ['condition', 'cue-cond'], ['cue', 'cue-prompt'])
+      cues: rows('.phase-cues-repeater', ['condition', 'cue-cond'], ['cue', 'cue-prompt']),
+      manikin: this.collectPhaseManikin(card)
     };
   },
 
@@ -3493,6 +3511,7 @@ const components = {
       <!-- STEP 5: PROGRESSION -->
       <div id="tab-progression" class="form-tab-group" hidden>
         ${stepHead('tab-progression')}
+        ${this.manikinModelHtml(s)}
         <div class="phase-list-head">
           <p class="section-help">Phases run in this order. Open a phase to edit it; use the arrows to reorder.</p>
           <div class="phase-list-tools" id="phase-list-tools" hidden>
@@ -3810,6 +3829,7 @@ const components = {
         equipment, medications
       },
       progression,
+      manikin: { model: value('form-manikin-model') || simManikin.DEFAULT_MODEL },
       prebrief: {
         lead: value('form-prebrief-lead'),
         duration: minutes('form-prebrief-duration'),

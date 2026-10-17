@@ -198,9 +198,17 @@
           <button class="btn btn-ghost" onclick="app.navigate('dashboard')">
             <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Programmes
           </button>
-          <button class="btn btn-secondary" id="btn-edit-programme" style="display: none;">
-            <i class="fa-solid fa-pen" aria-hidden="true"></i> Edit programme
-          </button>
+          <div class="page-actions">
+            <button class="btn btn-ghost" id="btn-import-lleap" style="display: none;" onclick="components.openLleapImport(components.activeProgrammeId)">
+              <i class="fa-solid fa-file-import" aria-hidden="true"></i> Import LLEAP themes
+            </button>
+            <button class="btn btn-secondary" id="btn-export-lleap" onclick="components.exportProgrammeForLleap()">
+              <i class="fa-solid fa-file-export" aria-hidden="true"></i> Export for LLEAP
+            </button>
+            <button class="btn btn-secondary" id="btn-edit-programme" style="display: none;">
+              <i class="fa-solid fa-pen" aria-hidden="true"></i> Edit programme
+            </button>
+          </div>
         </div>
 
         <div class="scenario-catalog-header">
@@ -446,6 +454,9 @@
             <button class="view-switch-btn" role="tab" id="detail-tab-files" data-view="files" aria-controls="detail-panel-files">
               <i class="fa-solid fa-paperclip" aria-hidden="true"></i> Files <span class="tab-count" id="detail-files-count" hidden></span>
             </button>
+            <button class="view-switch-btn" role="tab" id="detail-tab-manikin" data-view="manikin" aria-controls="detail-panel-manikin">
+              <i class="fa-solid fa-heart-pulse" aria-hidden="true"></i> Manikin
+            </button>
           </div>
           <div class="page-actions">
             <!-- Visibility is owned per-scenario by viewScenarioDetail (Admins
@@ -567,6 +578,9 @@
   <script src="js/vitals.js"></script>
   <script src="js/components.js"></script>
   <script src="js/reviews.js"></script>
+  <script src="js/manikin-catalog.js"></script>
+  <script src="js/manikin.js"></script>
+  <script src="js/manikin-ui.js"></script>
   <script src="js/tour.js"></script>
   <script src="js/app.js"></script>
 </body>

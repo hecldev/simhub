@@ -108,9 +108,10 @@ const SCENARIOS_DIR = path.join(DATA_DIR, 'scenarios');
 const PROGRAMMES_DIR = path.join(DATA_DIR, 'programmes');
 const RECYCLE_BIN_DIR = path.join(DATA_DIR, 'recycle_bin');
 const FILES_DIR = path.join(DATA_DIR, 'files'); // one folder per scenario
+const VERSIONS_DIR = path.join(DATA_DIR, 'versions'); // one folder per scenario
 
 // Ensure directories exist
-[DATA_DIR, SCENARIOS_DIR, PROGRAMMES_DIR, RECYCLE_BIN_DIR, FILES_DIR].forEach(dir => {
+[DATA_DIR, SCENARIOS_DIR, PROGRAMMES_DIR, RECYCLE_BIN_DIR, FILES_DIR, VERSIONS_DIR].forEach(dir => {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
@@ -1061,6 +1062,7 @@ app.put('/api/scenarios/:id', authenticate, requireScenarioAccess, (req, res) =>
   }
 
   try {
+    snapshotIfVersionChanged(existing, scenario, req.user);
     writeJsonAtomic(filePath, scenario);
     if (joinProgramme && existingProgrammeIds().has(joinProgramme)) addScenarioToProgramme(joinProgramme, scenarioId);
     res.json(scenario);
@@ -1217,6 +1219,94 @@ app.post('/api/scenarios/:id/duplicate', authenticate, (req, res) => {
   }
 });
 
+
+// --- SCENARIO VERSIONS ---
+// When a scenario's version label changes, the content it had under the old
+// label is frozen as a snapshot: data/versions/<scenarioId>/<seq>.json. The
+// live scenario file is always the current version; snapshots are read-only
+// and can be viewed, compared and exported (e.g. to rerun an older theme).
+// Attached files are not versioned: every export uses the current files.
+
+function versionsDir(scenarioId) {
+  return path.join(VERSIONS_DIR, scenarioId);
+}
+
+function listSnapshots(scenarioId) {
+  const dir = versionsDir(scenarioId);
+  if (!isValidId(scenarioId) || !fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir)
+    .filter(f => /^\d+\.json$/.test(f))
+    .map(f => readJsonSafe(path.join(dir, f)))
+    .filter(s => s && Number.isInteger(s.seq) && s.scenario)
+    .sort((a, b) => a.seq - b.seq);
+}
+
+function readSnapshot(scenarioId, seq) {
+  if (!isValidId(scenarioId) || !/^\d{1,6}$/.test(String(seq))) return null;
+  const file = path.join(versionsDir(scenarioId), `${Number(seq)}.json`);
+  return fs.existsSync(file) ? readJsonSafe(file) : null;
+}
+
+function versionLabel(scenario) {
+  return String(scenario?.version ?? '').trim();
+}
+
+// Freeze `previous` if `next` carries a different version label.
+function snapshotIfVersionChanged(previous, next, user) {
+  const before = versionLabel(previous);
+  if (!before || before === versionLabel(next)) return null;
+  const dir = versionsDir(previous.id);
+  fs.mkdirSync(dir, { recursive: true });
+  const seq = listSnapshots(previous.id).reduce((max, s) => Math.max(max, s.seq), 0) + 1;
+  const snapshot = {
+    seq,
+    version: before,
+    frozenAt: new Date().toISOString(),
+    frozenBy: user.name || user.email,
+    supersededBy: versionLabel(next),
+    scenario: previous
+  };
+  writeJsonAtomic(path.join(dir, `${seq}.json`), snapshot);
+  return snapshot;
+}
+
+function publicSnapshot(s) {
+  return { seq: s.seq, version: s.version, frozenAt: s.frozenAt, frozenBy: s.frozenBy, supersededBy: s.supersededBy || '' };
+}
+
+// The scenario a read or export refers to: the live one, or a snapshot when
+// `seq` is given. Answers 404 itself and returns null.
+function resolveScenarioVersion(req, res, seq) {
+  const scenario = readScenario(req.params.id);
+  if (!scenario || (isDraft(scenario) && !userCanEditScenario(getLiveUser(req), scenario.id))) {
+    res.status(404).json({ error: 'Scenario not found' });
+    return null;
+  }
+  if (seq === undefined || seq === null || seq === '' || seq === 'current') return scenario;
+  const snap = readSnapshot(scenario.id, seq);
+  if (!snap) {
+    res.status(404).json({ error: 'That version was not found.' });
+    return null;
+  }
+  return { ...snap.scenario, id: scenario.id };
+}
+
+app.get('/api/scenarios/:id/versions', authenticate, (req, res) => {
+  const scenario = resolveScenarioVersion(req, res);
+  if (!scenario) return;
+  res.json({
+    current: { version: versionLabel(scenario) },
+    snapshots: listSnapshots(scenario.id).map(publicSnapshot).reverse()
+  });
+});
+
+app.get('/api/scenarios/:id/versions/:seq', authenticate, (req, res) => {
+  const scenario = resolveScenarioVersion(req, res);
+  if (!scenario) return;
+  const snap = readSnapshot(scenario.id, req.params.seq);
+  if (!snap) return res.status(404).json({ error: 'That version was not found.' });
+  res.json({ ...publicSnapshot(snap), scenario: { ...snap.scenario, id: scenario.id } });
+});
 
 // --- SCENARIO REVIEWS AND BULK CHANGES ---
 // The Reviews page records reviews, moves due dates and renames scenarios,
@@ -1644,6 +1734,191 @@ app.post('/api/scenarios/:id/files/:fileId/transfer', authenticate, (req, res) =
   }
 });
 
+
+// --- MANIKIN EXPORT AND IMPORT ---
+// Scenarios export as files the manikin software runs: for Laerdal, LLEAP
+// theme files (.thx) for Manual mode. One scenario downloads as its .thx;
+// several download as one ZIP of .thx files with a manifest.csv. Anyone who
+// can view a scenario can export it. Importing a .thx creates a draft.
+
+const lleap = require('./exporters/laerdal-lleap');
+const { createZip } = require('./exporters/zip');
+const MAX_BULK_EXPORT = 200;
+const MAX_BULK_BYTES = 1024 * 1024 * 1024;
+const MAX_IMPORT_BYTES = 200 * 1024 * 1024;
+
+// The scenario's attached files with their content, for the Labs folder.
+function scenarioAttachments(scenarioId) {
+  return readManifest(scenarioId)
+    .map(file => {
+      const blob = fileBlobPath(scenarioId, file);
+      return fs.existsSync(blob) ? { name: file.name, type: file.type, data: fs.readFileSync(blob) } : null;
+    })
+    .filter(Boolean);
+}
+
+function exportMeta(req, scenario, seq) {
+  return {
+    exportedAt: new Date(),
+    exportedBy: req.user.name || req.user.email,
+    versionLabel: versionLabel(scenario),
+    frozen: seq !== undefined && seq !== '' && seq !== 'current'
+  };
+}
+
+function attachmentHeader(name) {
+  const ascii = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+}
+
+app.get('/api/scenarios/:id/export/lleap', authenticate, (req, res) => {
+  const seq = req.query.version;
+  const scenario = resolveScenarioVersion(req, res, seq);
+  if (!scenario) return;
+  try {
+    const theme = lleap.buildTheme(scenario, scenarioAttachments(scenario.id), exportMeta(req, scenario, seq));
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', attachmentHeader(theme.fileName));
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Export-Warnings', String(theme.problems.length + (theme.skippedFiles.length ? 1 : 0)));
+    res.send(theme.buffer);
+  } catch (err) {
+    if (err.problems) return res.status(409).json({ error: err.message, problems: err.problems });
+    res.status(500).json({ error: 'Failed to build the theme: ' + err.message });
+  }
+});
+
+const csvCell = (v) => {
+  const s = String(v ?? '');
+  // Neutralise spreadsheet formulas; quote everything.
+  return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
+};
+
+// Body: { scenarioIds: [id], versions?: { [id]: seq } }. Scenarios that can't
+// be exported are listed in the manifest, not silently dropped.
+app.post('/api/export/lleap', authenticate, (req, res) => {
+  const ids = Array.isArray(req.body?.scenarioIds) ? [...new Set(req.body.scenarioIds.map(String))] : [];
+  const versions = req.body?.versions && typeof req.body.versions === 'object' ? req.body.versions : {};
+  if (!ids.length) return res.status(400).json({ error: 'Choose at least one scenario to export.' });
+  if (ids.length > MAX_BULK_EXPORT) return res.status(400).json({ error: `Export up to ${MAX_BULK_EXPORT} scenarios at a time.` });
+
+  const liveUser = getLiveUser(req);
+  const entries = [];
+  const rows = [['File', 'Code', 'Title', 'Version', 'Phases', 'Exported', 'Notes']];
+  const used = new Set();
+  let total = 0;
+  const now = new Date();
+  for (const id of ids) {
+    const live = readScenario(id);
+    if (!live || (isDraft(live) && !userCanEditScenario(liveUser, id))) {
+      rows.push(['', '', '', '', '', 'No', `Scenario ${id} was not found.`]);
+      continue;
+    }
+    const seq = versions[id];
+    const snap = seq !== undefined && seq !== 'current' ? readSnapshot(id, seq) : null;
+    if (seq !== undefined && seq !== 'current' && !snap) {
+      rows.push(['', live.code, live.title, '', '', 'No', 'That version was not found.']);
+      continue;
+    }
+    const scenario = snap ? { ...snap.scenario, id } : live;
+    try {
+      const theme = lleap.buildTheme(scenario, scenarioAttachments(id), { ...exportMeta(req, scenario, seq), exportedAt: now });
+      let name = theme.fileName;
+      for (let n = 2; used.has(name.toLowerCase()); n++) name = theme.fileName.replace(/\.thx$/, ` (${n}).thx`);
+      used.add(name.toLowerCase());
+      total += theme.buffer.length;
+      if (total > MAX_BULK_BYTES) return res.status(413).json({ error: 'The export is over 1 GB. Export fewer scenarios at a time.' });
+      entries.push({ name, data: theme.buffer, date: now, store: true });
+      const notes = theme.problems.map(p => p.message);
+      if (theme.skippedFiles.length) notes.push(`Not included (LLEAP shows only PDF, PNG and JPEG): ${theme.skippedFiles.join(', ')}`);
+      rows.push([name, scenario.code, scenario.title, versionLabel(scenario), (scenario.progression || []).length, 'Yes', notes.join(' ')]);
+    } catch (err) {
+      rows.push(['', scenario.code, scenario.title, versionLabel(scenario), (scenario.progression || []).length, 'No', (err.problems || [{ message: err.message }]).filter(p => p.level !== 'warning').map(p => p.message).join(' ')]);
+    }
+  }
+  if (!entries.length) {
+    return res.status(409).json({ error: 'None of the chosen scenarios could be exported.', rows: rows.slice(1) });
+  }
+  // UTF-8 BOM so Excel reads names with accents correctly.
+  entries.push({ name: 'manifest.csv', data: '\ufeff' + rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n', date: now });
+  const stamp = todayIso();
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', attachmentHeader(`SimHub LLEAP themes ${stamp}.zip`));
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('X-Export-Count', String(entries.length - 1));
+  res.setHeader('X-Export-Skipped', String(rows.length - 1 - (entries.length - 1)));
+  res.send(createZip(entries));
+});
+
+const rawImport = express.raw({ type: () => true, limit: MAX_IMPORT_BYTES });
+
+// Body: the .thx bytes. Headers: X-File-Name (URI-encoded), and
+// X-Programme-Id for the programme the draft is meant for (required for
+// Editors). The new scenario is always a draft.
+app.post('/api/import/lleap', authenticate, (req, res, next) => {
+  const liveUser = getLiveUser(req);
+  if (!liveUser || (liveUser.role !== 'Admin' && liveUser.role !== 'Editor')) {
+    return res.status(403).json({ error: 'Forbidden. You do not have permission to create scenarios.' });
+  }
+  const programmeId = String(req.get('X-Programme-Id') || '');
+  if (liveUser.role === 'Editor' && !editorProgrammeIds(liveUser).includes(programmeId)) {
+    return res.status(403).json({ error: 'Select one of your allocated programmes for the imported scenario.' });
+  }
+  if (programmeId && !existingProgrammeIds().has(programmeId)) {
+    return res.status(404).json({ error: 'Programme not found.' });
+  }
+  rawImport(req, res, (err) => {
+    if (err) {
+      return res.status(err.type === 'entity.too.large' ? 413 : 400).json({ error: err.type === 'entity.too.large' ? 'Theme files can be up to 200 MB.' : 'Could not read the uploaded file.' });
+    }
+    next();
+  });
+}, (req, res) => {
+  let fileName = '';
+  try { fileName = decodeURIComponent(req.get('X-File-Name') || ''); } catch { fileName = ''; }
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'The uploaded file is empty.' });
+
+  let imported;
+  try {
+    imported = lleap.importTheme(req.body, fileName || 'Imported theme.thx');
+  } catch (err) {
+    return res.status(422).json({ error: err.message });
+  }
+  const { scenario, attachments, notes } = imported;
+  const errors = checkScenario(scenario);
+  if (errors.length) return validationFailure(res, errors);
+
+  const programmeId = String(req.get('X-Programme-Id') || '') || null;
+  scenario.id = `scenario_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  scenario.review = { ...editorDraftReview(req.user, programmeId), createdVia: 'import', importedFrom: fileName.slice(0, 200) };
+  scenario.createdAt = new Date().toISOString();
+  scenario.versionHistory = [{ version: scenario.version, date: todayIso(), author: req.user.name || req.user.email, change: `Imported from LLEAP theme “${fileName || 'theme'}”.` }];
+
+  const files = [];
+  for (const a of attachments) {
+    const kind = FILE_TYPES.find(t => t.test(a.data));
+    if (!kind) { notes.push(`“${a.name}” wasn't imported: SimHub stores PDF, PNG, JPEG, GIF and WebP files only.`); continue; }
+    if (a.data.length > MAX_FILE_BYTES) { notes.push(`“${a.name}” wasn't imported: files can be up to 25 MB.`); continue; }
+    if (files.length >= MAX_FILES_PER_SCENARIO) { notes.push(`Only the first ${MAX_FILES_PER_SCENARIO} files were imported.`); break; }
+    files.push({
+      file: { id: newFileId(), name: cleanFileName(a.name, kind.ext), type: kind.mime, ext: kind.ext, size: a.data.length, uploadedAt: new Date().toISOString(), uploadedBy: req.user.name || req.user.email },
+      data: a.data
+    });
+  }
+
+  try {
+    if (files.length) {
+      fs.mkdirSync(scenarioFilesDir(scenario.id), { recursive: true });
+      files.forEach(f => fs.writeFileSync(fileBlobPath(scenario.id, f.file), f.data));
+      writeManifest(scenario.id, files.map(f => f.file));
+    }
+    writeJsonAtomic(path.join(SCENARIOS_DIR, `${scenario.id}.json`), scenario);
+    res.status(201).json({ scenario: { id: scenario.id, code: scenario.code, title: scenario.title }, files: files.length, notes });
+  } catch (err) {
+    fs.rmSync(scenarioFilesDir(scenario.id), { recursive: true, force: true });
+    res.status(500).json({ error: 'Failed to save the imported scenario: ' + err.message });
+  }
+});
 
 // --- PROGRAMME CATEGORIES ---
 // Admin-managed groups for programmes, shown as coloured tabs on the
@@ -2370,8 +2645,9 @@ app.delete('/api/recycle-bin/:id', authenticate, requireAdmin, (req, res) => {
 
   try {
     fs.unlinkSync(binPath);
-    // Erasing a scenario erases its files too.
+    // Erasing a scenario erases its files and earlier versions too.
     fs.rmSync(scenarioFilesDir(scenarioId), { recursive: true, force: true });
+    fs.rmSync(versionsDir(scenarioId), { recursive: true, force: true });
     res.json({ success: true, permanentlyDeleted: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to permanently delete scenario: ' + err.message });

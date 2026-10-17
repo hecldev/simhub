@@ -1,0 +1,3 @@
+<?xml version="1.0"?>
+<!--Created by Liquid XML Data Binding Libraries (www.liquid-technologies.com) for Laerdal Medical AS -->
+<ScenarioFileLib:CtgPatterns xmlns:xs="http://www.w3.org/2001/XMLSchema-instance" xmlns:ScenarioFileLib="http://www.laerdal.com/Scenario" xmlns:DrugFileLib="http://www.laerdal.com/DrugFile" xmlns:ManikinCapabilitiesLib="http://www.laerdal.com/ManikinCapabilities"/>
