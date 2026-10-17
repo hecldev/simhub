@@ -14,9 +14,18 @@ The assistant reads SimHub's scenario template, writes the scenario, checks it,
 and saves it as a **draft**. Nothing an assistant creates is usable until a
 clinician reviews it in SimHub and chooses **Approve for use**.
 
+## Where your data goes
+
+When an assistant uses these tools, **the scenarios it reads and writes pass
+through the AI provider behind that assistant** (for Claude, Anthropic), under
+that provider's terms. Check that the provider and plan meet your
+organisation's requirements before connecting one, keep scenarios free of
+identifiable patient information, and give the key to the least-privileged
+user that will do. See [Where SimHub data goes](../docs/data-flows.md).
+
 ## What you need
 
-- Node.js 18 or later on the computer running the assistant.
+- Node.js 22 or later on the computer running the assistant.
 - A SimHub **API key**. An Admin creates it under **Users → API keys**. The key
   acts as one user, with that user's role:
   - **Admin** keys can draft into any programme.

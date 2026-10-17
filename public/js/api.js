@@ -1,22 +1,34 @@
+// Earlier releases kept the session token in localStorage, where any script
+// on the page could read it. Clear what they left behind.
+try { localStorage.removeItem('simhub_token'); localStorage.removeItem('simhub_user'); } catch { /* storage blocked */ }
+
 const api = {
-  token: localStorage.getItem('simhub_token') || null,
-  // Corrupted storage must not throw at script load and brick the whole app.
-  user: (() => {
-    try { return JSON.parse(localStorage.getItem('simhub_user')) || null; }
-    catch { return null; }
-  })(),
+  // The session lives in an HttpOnly cookie that page scripts can't read.
+  // The page holds only the CSRF token that must accompany every change,
+  // in memory, fetched afresh from /api/me on each load.
+  csrfToken: null,
+  user: null,
+  // { idleTimeoutMs, expiresAt } for the session-time notice.
+  session: null,
+
+  // Headers every same-origin call carries: identify the web client (so
+  // sign-in answers with a cookie) and, for changes, the CSRF token.
+  authHeaders(method = 'GET') {
+    const headers = { 'X-SimHub-Client': 'web' };
+    if (this.csrfToken && !['GET', 'HEAD'].includes(String(method).toUpperCase())) {
+      headers['X-CSRF-Token'] = this.csrfToken;
+    }
+    return headers;
+  },
 
   async request(url, options = {}) {
     const headers = {
       'Content-Type': 'application/json',
+      ...this.authHeaders(options.method),
       ...options.headers
     };
 
-    if (this.token) {
-      headers['Authorization'] = `Bearer ${this.token}`;
-    }
-
-    const response = await fetch(url, { ...options, headers });
+    const response = await fetch(url, { ...options, headers, credentials: 'same-origin' });
 
     if (!response.ok) {
       const errData = await response.json().catch(() => ({}));
@@ -27,12 +39,14 @@ const api = {
       error.status = response.status;
       if (Array.isArray(errData.errors)) error.errors = errData.errors;
       if (Array.isArray(errData.missing)) error.missing = errData.missing;
+      if (errData.field) error.field = errData.field;
+      if (errData.restart) error.restart = true;
       throw error;
     }
     
     // Every signed-in request renews the session on the server; remember
     // when, across tabs, so the app can warn before it runs out.
-    if (this.token) {
+    if (this.user) {
       try { localStorage.setItem('simhub_activity', String(Date.now())); } catch { /* storage blocked */ }
     }
 
@@ -41,54 +55,110 @@ const api = {
     return text ? JSON.parse(text) : {};
   },
 
+  // A finished sign-in (password, MFA step, or first-time setup).
+  applySignIn(data) {
+    this.csrfToken = data.csrfToken || null;
+    this.session = data.session || null;
+    this.user = data.user;
+    return data.user;
+  },
+
+  // Resolves to the signed-in user, or to { mfaRequired, mfaToken } when the
+  // account needs its second step.
   async login(email, password) {
-    try {
-      const data = await this.request('/api/login', {
-        method: 'POST',
-        body: JSON.stringify({ email, password })
-      });
-      
-      this.token = data.token;
-      this.user = data.user;
-      
-      localStorage.setItem('simhub_token', this.token);
-      localStorage.setItem('simhub_user', JSON.stringify(this.user));
-      
-      return data.user;
-    } catch (err) {
-      console.error('Login error:', err);
-      throw err;
-    }
+    const data = await this.request('/api/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password })
+    });
+    if (data.mfaRequired) return { mfaRequired: true, mfaToken: data.mfaToken };
+    return this.applySignIn(data);
+  },
+
+  // Second step: { code } from the authenticator app, or { recoveryCode }.
+  async loginMfa(mfaToken, { code, recoveryCode }) {
+    const data = await this.request('/api/login/mfa', {
+      method: 'POST',
+      body: JSON.stringify({ mfaToken, code, recoveryCode })
+    });
+    return this.applySignIn(data);
+  },
+
+  clearSignIn() {
+    this.csrfToken = null;
+    this.session = null;
+    this.user = null;
   },
 
   async logout() {
     try {
-      if (this.token) {
+      if (this.user) {
         await this.request('/api/logout', { method: 'POST' }).catch(() => {});
       }
     } finally {
-      this.token = null;
-      this.user = null;
-      localStorage.removeItem('simhub_token');
-      localStorage.removeItem('simhub_user');
+      this.clearSignIn();
     }
   },
 
   async checkAuth() {
-    if (!this.token) return null;
     try {
       const data = await this.request('/api/me');
-      this.user = data.user;
-      localStorage.setItem('simhub_user', JSON.stringify(this.user));
-      return this.user;
+      return this.applySignIn(data);
     } catch (err) {
-      console.warn('Token expired or invalid');
-      await this.logout();
+      this.clearSignIn();
       return null;
     }
   },
 
+  // --- First-time setup ---
+  async getSetupStatus() {
+    return this.request('/api/setup');
+  },
+
+  async completeSetup({ code, name, email, password }) {
+    const data = await this.request('/api/setup', {
+      method: 'POST',
+      body: JSON.stringify({ code, name, email, password })
+    });
+    return this.applySignIn(data);
+  },
+
+  // --- Two-step sign-in (TOTP) ---
+  async getMfaStatus() {
+    return this.request('/api/me/mfa');
+  },
+
+  async startMfaSetup() {
+    return this.request('/api/me/mfa/setup', { method: 'POST' });
+  },
+
+  async enableMfa(code) {
+    return this.request('/api/me/mfa/enable', { method: 'POST', body: JSON.stringify({ code }) });
+  },
+
+  async disableMfa(password) {
+    return this.request('/api/me/mfa/disable', { method: 'POST', body: JSON.stringify({ password }) });
+  },
+
+  async regenerateRecoveryCodes(password) {
+    return this.request('/api/me/mfa/recovery-codes', { method: 'POST', body: JSON.stringify({ password }) });
+  },
+
+  async resetUserMfa(email) {
+    return this.request(`/api/users/${encodeURIComponent(email)}/mfa/reset`, { method: 'POST' });
+  },
+
+  // --- Audit log (Admins) ---
+  async getAudit(params = {}) {
+    const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null));
+    return this.request(`/api/audit?${q}`);
+  },
+
+  async verifyAudit() {
+    return this.request('/api/audit/verify');
+  },
+
   isAdmin() {
+
     return this.user && this.user.role === 'Admin';
   },
 
@@ -121,10 +191,7 @@ const api = {
       method: 'PUT',
       body: JSON.stringify({ seen: true })
     });
-    if (this.user) {
-      this.user.tourCompletedAt = data.tourCompletedAt;
-      localStorage.setItem('simhub_user', JSON.stringify(this.user));
-    }
+    if (this.user) this.user.tourCompletedAt = data.tourCompletedAt;
     return data;
   },
 
@@ -242,11 +309,7 @@ const api = {
 
   // --- Backup API ---
   async exportBackup() {
-    const response = await fetch('/api/backup/export', {
-      headers: {
-        'Authorization': `Bearer ${this.token}`
-      }
-    });
+    const response = await fetch('/api/backup/export', { headers: this.authHeaders(), credentials: 'same-origin' });
 
     if (!response.ok) {
       const errData = await response.json().catch(() => ({}));
@@ -364,11 +427,10 @@ const api = {
     return this.request(`/api/scenarios/${scenarioId}/files`);
   },
 
-  // File bytes as a Blob. Fetched with the bearer token, then shown through a
-  // blob URL, so files are never reachable by a bare link.
+  // File bytes as a Blob, shown through a blob URL.
   async getFileBlob(scenarioId, fileId) {
     const response = await fetch(`/api/scenarios/${scenarioId}/files/${fileId}`, {
-      headers: { 'Authorization': `Bearer ${this.token}` }
+      headers: this.authHeaders(), credentials: 'same-origin'
     });
     if (!response.ok) {
       const errData = await response.json().catch(() => ({}));
@@ -424,7 +486,8 @@ const api = {
   async download(url, options = {}) {
     const response = await fetch(url, {
       ...options,
-      headers: { 'Authorization': `Bearer ${this.token}`, ...(options.headers || {}) }
+      credentials: 'same-origin',
+      headers: { ...this.authHeaders(options.method), ...(options.headers || {}) }
     });
     if (!response.ok) {
       const errData = await response.json().catch(() => ({}));

@@ -41,13 +41,32 @@ async function postJson(url, body, token = null) {
   return { status: res.status, body: parsed };
 }
 
-// Seeded and admin-provisioned accounts start on a provisional password, and
-// the server blocks every endpoint except the rotation flow until it is
-// changed. For dev/test runs, rotate to a throwaway password and straight
-// back: the account keeps its documented password but becomes fully usable.
+// SimHub ships no default accounts. Test runs start the server with
+// SIMHUB_ADMIN_EMAIL / SIMHUB_ADMIN_PASSWORD set to the admin below (see
+// `npm run dev`), and these helpers create the other test accounts through
+// the admin API the first time they're needed.
+const TEST_ADMIN = { email: 'admin@simhub.local', password: 'admin123' };
+const TEST_ACCOUNTS = {
+  'faculty@simhub.local': { name: 'Clinical Faculty', role: 'Read-Only' }
+};
+
+async function createTestAccount(baseUrl, email, password) {
+  const spec = TEST_ACCOUNTS[email];
+  if (!spec) return false;
+  const admin = await ensureRotatedLogin(baseUrl, TEST_ADMIN.email, TEST_ADMIN.password);
+  if (admin.status !== 200) return false;
+  const res = await postJson(`${baseUrl}/api/users`, { email, password, ...spec }, admin.body.token);
+  return res.status === 201;
+}
+
+// Admin-provisioned accounts start on a provisional password, and the
+// server blocks every endpoint except the rotation flow until it is changed.
+// For dev/test runs, rotate to a throwaway password and straight back: the
+// account keeps its documented password but becomes fully usable.
 async function ensureRotatedLogin(baseUrl, email, password) {
   const login = () => postJson(`${baseUrl}/api/login`, { email, password });
-  const first = await login();
+  let first = await login();
+  if (first.status === 401 && await createTestAccount(baseUrl, email, password)) first = await login();
   if (first.status !== 200 || !first.body?.user?.mustChangePassword) return first;
 
   const temp = `Rotate!${Date.now()}`;
@@ -67,4 +86,20 @@ async function skipTour(baseUrl, token) {
   });
 }
 
-module.exports = { getChromePath, postJson, ensureRotatedLogin, skipTour };
+// Sign a Puppeteer page in the way the web app does: with the HttpOnly
+// session cookie a web sign-in returns. (A bearer token from postJson can't
+// be used as a cookie: the server only accepts a token in the form it was
+// issued.)
+async function signInPage(page, baseUrl, email, password) {
+  const res = await fetch(`${baseUrl}/api/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-SimHub-Client': 'web' },
+    body: JSON.stringify({ email, password })
+  });
+  const cookie = res.headers.getSetCookie().map(c => c.split(';')[0]).find(c => /simhub_session=/.test(c));
+  if (!cookie) throw new Error(`Browser sign-in failed for ${email}: HTTP ${res.status}`);
+  const eq = cookie.indexOf('=');
+  await page.setCookie({ name: cookie.slice(0, eq), value: cookie.slice(eq + 1), url: baseUrl, httpOnly: true, sameSite: 'Strict' });
+}
+
+module.exports = { getChromePath, postJson, ensureRotatedLogin, skipTour, signInPage };

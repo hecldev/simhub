@@ -235,7 +235,7 @@ Object.assign(components, {
           </table>` : ''}
         </section>`).join('') : '<p class="mk-check is-ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> The manikin settings are the same in both versions.</p>'}
       <div class="modal-actions">
-        <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Close</button>
+        <button type="button" class="btn btn-secondary" data-click="components.closeModal">Close</button>
         <button type="button" class="btn btn-primary" id="mk-compare-export"><i class="fa-solid fa-file-export" aria-hidden="true"></i> Export version ${esc(snap.version)}</button>
       </div>`;
     document.getElementById('mk-compare-export').addEventListener('click', (e) => this.exportForLleap(id, seq, e.currentTarget));
@@ -258,7 +258,7 @@ Object.assign(components, {
     card.innerHTML = `
       ${this.modalHeader(title || `Export ${scenarios.length} scenario${scenarios.length === 1 ? '' : 's'} for LLEAP`)}
       <p class="modal-lede">Checking each scenario…</p>
-      <div class="modal-actions"><button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button></div>`;
+      <div class="modal-actions"><button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button></div>`;
     this.showModal();
 
     const checked = await Promise.all(scenarios.map(async (s) => {
@@ -291,7 +291,7 @@ Object.assign(components, {
         : 'None of these scenarios can be exported yet. Fix the problems listed, then try again.'}</p>
       <ul class="mk-bulk-list">${[...blocked, ...ready].map(row).join('')}</ul>
       <div class="modal-actions">
-        <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+        <button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button>
         ${ready.length ? `<button type="button" class="btn btn-primary" id="mk-bulk-go"><i class="fa-solid fa-file-zipper" aria-hidden="true"></i> Download ${ready.length} theme${ready.length === 1 ? '' : 's'}</button>` : ''}
       </div>`;
     document.getElementById('mk-bulk-go')?.addEventListener('click', async (e) => {
@@ -347,7 +347,7 @@ Object.assign(components, {
         </div>
         <div id="mk-import-results" aria-live="polite"></div>
         <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" onclick="components.closeModal()" id="mk-import-cancel">Cancel</button>
+          <button type="button" class="btn btn-secondary" data-click="components.closeModal" id="mk-import-cancel">Cancel</button>
           <button type="submit" class="btn btn-primary" id="mk-import-go"><i class="fa-solid fa-file-import" aria-hidden="true"></i> Import</button>
         </div>
       </form>`;
@@ -381,7 +381,7 @@ Object.assign(components, {
         <ul class="mk-bulk-list">${results.map(r => `
           <li class="mk-bulk-row">
             <span class="mk-bulk-name">${esc(r.file.name)}</span>
-            ${r.ok ? `<span class="mk-bulk-status is-ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Draft “${esc(r.scenario.code)}” created with ${r.files} file${r.files === 1 ? '' : 's'}. <a href="#/scenarios/${encodeURIComponent(r.scenario.id)}" onclick="components.closeModal()">Open</a></span>
+            ${r.ok ? `<span class="mk-bulk-status is-ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Draft “${esc(r.scenario.code)}” created with ${r.files} file${r.files === 1 ? '' : 's'}. <a href="#/scenarios/${encodeURIComponent(r.scenario.id)}" data-click="components.closeModal">Open</a></span>
               ${r.notes?.length ? `<ul class="mk-notes-list">${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}`
               : `<span class="mk-bulk-status is-error"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ${esc(r.error)}</span>`}
           </li>`).join('')}
@@ -592,7 +592,7 @@ Object.assign(components, {
     return `
         <div class="mk-model">
           <label for="form-manikin-model">Simulator</label>
-          <select id="form-manikin-model" onchange="components.onManikinModelChange()" aria-describedby="form-manikin-model-help">
+          <select id="form-manikin-model" data-change="components.onManikinModelChange" aria-describedby="form-manikin-model-help">
             ${simManikin.MODELS.map(m => `<option value="${esc(m.key)}" ${m.key === model ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}
           </select>
           <p class="sr-only" id="form-manikin-model-help">${esc(this.manikinModelHelp(model))}</p>

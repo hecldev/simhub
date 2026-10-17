@@ -14,7 +14,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { readZip } = require('./exporters/zip');
-const { getChromePath, ensureRotatedLogin, skipTour } = require('./dev-helpers');
+const { getChromePath, ensureRotatedLogin, skipTour, signInPage } = require('./dev-helpers');
 
 const PORT = process.env.PORT || 3000;
 const URL = `http://localhost:${PORT}`;
@@ -86,7 +86,7 @@ async function run() {
 
   try {
     await page.goto(URL, { waitUntil: 'networkidle2' });
-    await page.evaluate((t, u) => { localStorage.setItem('simhub_token', t); localStorage.setItem('simhub_user', JSON.stringify(u)); }, token, login.body.user);
+    await signInPage(page, URL, 'admin@simhub.local', 'admin123');
     await page.reload({ waitUntil: 'networkidle2' });
     await page.waitForSelector('#view-dashboard.active');
 

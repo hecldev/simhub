@@ -1,0 +1,46 @@
+# SimHub behind Caddy: automatic HTTPS, HTTP→HTTPS redirect, HTTP/2 and 3.
+#
+# SIMHUB_DOMAIN (set in .env) is the name people type, e.g. simhub.trust.nhs.uk.
+#   - A public DNS name reachable on ports 80/443: Caddy gets and renews a
+#     Let's Encrypt certificate by itself.
+#   - An internal-only name: put your organisation's certificate and key in
+#     ./certs and swap the `tls` line below for
+#         tls /certs/simhub.crt /certs/simhub.key
+#     (or `tls internal` for a test box, which browsers won't trust).
+
+{
+	# Contact for certificate expiry notices.
+	email {$SIMHUB_ACME_EMAIL}
+	# No admin API listening.
+	admin off
+}
+
+{$SIMHUB_DOMAIN} {
+	encode zstd gzip
+
+	# Modern TLS only.
+	tls {
+		protocols tls1.2 tls1.3
+	}
+
+	# SimHub sets its own security headers (CSP, HSTS, frame and referrer
+	# policies); Caddy only removes what reveals the server software.
+	header -Server
+
+	# Bulk backup imports can be large; everything else is far smaller.
+	request_body {
+		max_size 60MB
+	}
+
+	reverse_proxy simhub:3000 {
+		# Caddy overwrites, never appends to, these headers, so a client can't
+		# spoof its address or claim HTTPS. SimHub trusts exactly one hop.
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

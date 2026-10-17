@@ -1,28 +1,47 @@
 # SimHub — lightweight production image.
 #
 # The app has no build step and a single runtime dependency (Express), so a
-# plain Alpine Node base keeps the final image small (~60 MB). Everything
-# mutable lives under /app/data, which should be mounted as a volume.
+# plain Alpine Node base keeps the final image small. Everything mutable lives
+# under /app/data, which should be mounted as a volume.
+#
+# Runtime: Node.js 24, the Active LTS line (supported until April 2028). See
+# SECURITY.md for how base-image and Node updates are kept within their
+# patch deadlines; Dependabot proposes new base images weekly.
 
-FROM node:20-alpine
+# --- Dependencies -----------------------------------------------------------
+FROM node:24-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+# --ignore-scripts: no install-time code from dependencies runs in the build.
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+
+# --- Runtime ----------------------------------------------------------------
+FROM node:24-alpine
 
 ENV NODE_ENV=production
 WORKDIR /app
 
-# Install production dependencies first so this layer only rebuilds when the
-# dependency manifest changes, not on every source edit.
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+# Take the latest Alpine security fixes, and remove the package managers:
+# nothing installs packages at runtime, so npm, corepack and yarn would only
+# add code (and CVEs) an attacker could use.
+RUN apk upgrade --no-cache \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+           /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
-# Application source (`.dockerignore` excludes tests, docs, git metadata and
-# any local data directory).
-COPY server.js seed.js scenario-schema.js ./
+# Application code is owned by root and read-only to the app user, so a
+# compromised process can't rewrite the server. `.dockerignore` excludes
+# tests, docs, git metadata, dev scripts and any local data directory.
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json server.js seed.js scenario-schema.js ./
+COPY lib ./lib
+COPY scripts ./scripts
 COPY public ./public
 COPY exporters ./exporters
 
-# Persistent flat-file storage. Pre-create it owned by the unprivileged
-# `node` user so named volumes inherit sane ownership on first use.
-RUN mkdir -p data && chown -R node:node /app
+# Persistent flat-file storage: the only writable path. Pre-create it owned by
+# the unprivileged `node` user, owner-only, so named volumes inherit it.
+RUN mkdir -p data && chown node:node data && chmod 700 data
 USER node
 VOLUME ["/app/data"]
 

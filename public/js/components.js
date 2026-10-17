@@ -167,7 +167,7 @@ const components = {
     const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
     // The review tile opens the Reviews page, filtered to what needs doing.
-    const reviewLink = (status, label) => `<button type="button" class="stat-link" onclick="components.openReviews('${status}')">${label} <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>`;
+    const reviewLink = (status, label) => `<button type="button" class="stat-link" data-click="components.openReviews" data-arg="${status}">${label} <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>`;
     let reviewTile;
     if (due > 0) {
       reviewTile = `
@@ -338,10 +338,10 @@ const components = {
       const more = scenarios.length - shown.length;
       const adminButtons = api.isAdmin() ? `
             <div class="programme-card-tools">
-              <button class="icon-btn" onclick="components.openProgrammeModal('${esc(p.id)}')" aria-label="Edit ${esc(p.name)}" title="Edit programme">
+              <button class="icon-btn" data-click="components.openProgrammeModal" data-arg="${esc(p.id)}" aria-label="Edit ${esc(p.name)}" title="Edit programme">
                 <i class="fa-solid fa-pen" aria-hidden="true"></i>
               </button>
-              <button class="icon-btn danger" onclick="components.deleteProgramme('${esc(p.id)}')" aria-label="Delete ${esc(p.name)}" title="Delete programme">
+              <button class="icon-btn danger" data-click="components.deleteProgramme" data-arg="${esc(p.id)}" aria-label="Delete ${esc(p.name)}" title="Delete programme">
                 <i class="fa-solid fa-trash" aria-hidden="true"></i>
               </button>
             </div>` : '';
@@ -349,7 +349,7 @@ const components = {
       return `
         <article class="panel programme-card ${category ? `has-category cat-${esc(category.color)}` : ''}">
           <div class="programme-card-head">
-            <h3><button class="card-link" onclick="components.openProgramme('${esc(p.id)}')">${q ? this.highlight(p.name, q) : esc(p.name)}</button></h3>
+            <h3><button class="card-link" data-click="components.openProgramme" data-arg="${esc(p.id)}">${q ? this.highlight(p.name, q) : esc(p.name)}</button></h3>
             <span class="badge badge-neutral">${scenarios.length} scenario${scenarios.length === 1 ? '' : 's'}</span>
           </div>
           <p class="programme-card-desc">${p.description ? (q ? this.highlight(p.description, q) : esc(p.description)) : 'No description provided.'}</p>
@@ -427,7 +427,7 @@ const components = {
           <div class="empty-icon" aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></div>
           <h3>Nothing matches “${esc(rawQ)}”</h3>
           <p>${searched}</p>
-          <button type="button" class="btn btn-secondary" onclick="components.clearSearch('programme-search')"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Clear search</button>
+          <button type="button" class="btn btn-secondary" data-click="components.clearSearch" data-arg="programme-search"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Clear search</button>
         </div>` : `<p class="search-note">${searched}</p>`}`;
 
       grid.querySelectorAll('[data-open-scenario]').forEach(b => b.addEventListener('click', () => this.viewScenarioDetail(b.dataset.openScenario)));
@@ -471,7 +471,7 @@ const components = {
     const allCard = `
         <article class="panel programme-card programme-card-all">
           <div class="programme-card-head">
-            <h3><button class="card-link" onclick="components.openProgramme(null)">All scenarios</button></h3>
+            <h3><button class="card-link" data-click="components.openProgramme">All scenarios</button></h3>
             <span class="badge badge-neutral">${this.allScenarios.length} scenario${this.allScenarios.length === 1 ? '' : 's'}</span>
           </div>
           <p class="programme-card-desc">Every scenario in the library${unassigned ? `, including ${unassigned} not yet in a programme` : ''}.</p>
@@ -487,7 +487,7 @@ const components = {
           <div class="empty-icon" aria-hidden="true"><i class="fa-solid fa-folder-open"></i></div>
           <h3>No programmes in ${esc(activeCat ? activeCat.name : 'this category')} yet</h3>
           <p>${api.isAdmin() ? 'Choose this category when you create or edit a programme.' : 'Programmes an administrator adds to this category appear here.'}</p>
-          ${api.isAdmin() ? '<button class="btn btn-primary" onclick="components.openProgrammeModal()"><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New programme</button>' : ''}
+          ${api.isAdmin() ? '<button class="btn btn-primary" data-click="components.openProgrammeModal"><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New programme</button>' : ''}
         </div>`;
     } else if (this.allProgrammes.length === 0) {
       lead = `
@@ -495,7 +495,7 @@ const components = {
           <div class="empty-icon" aria-hidden="true"><i class="fa-solid fa-graduation-cap"></i></div>
           <h3>No programmes yet</h3>
           <p>${api.isAdmin() ? 'Group scenarios into a teaching track to see it here.' : 'An administrator can group scenarios into programmes.'}</p>
-          ${api.isAdmin() ? '<button class="btn btn-primary" onclick="components.openProgrammeModal()"><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New programme</button>' : ''}
+          ${api.isAdmin() ? '<button class="btn btn-primary" data-click="components.openProgrammeModal"><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New programme</button>' : ''}
         </div>`;
     }
 
@@ -679,7 +679,7 @@ const components = {
       </ul>` : '<p class="empty-note">No categories yet.</p>'}
       <div class="modal-actions">
         <button type="button" class="btn btn-secondary" id="cat-manage-new"><i class="fa-solid fa-plus" aria-hidden="true"></i> New category</button>
-        <button type="button" class="btn btn-primary" onclick="components.closeModal()">Done</button>
+        <button type="button" class="btn btn-primary" data-click="components.closeModal">Done</button>
       </div>`;
     const back = () => this.openManageCategories();
     document.getElementById('cat-manage-new').addEventListener('click', () => this.openCategoryModal(null, back));
@@ -725,6 +725,21 @@ const components = {
     const search = document.getElementById('scenario-search');
     if (search) search.value = q;
     app.navigate('programme');
+  },
+
+  // From a programme's search: run the same search across every programme.
+  searchWholeLibrary() {
+    this.openProgramme(null, { q: document.getElementById('scenario-search')?.value || '' });
+  },
+
+  // Import a LLEAP theme into the programme on screen.
+  openLleapImportHere() {
+    this.openLleapImport(this.activeProgrammeId);
+  },
+
+  toggleRealCaseNotes(on) {
+    const wrapper = document.getElementById('real-case-notes-wrapper');
+    if (wrapper) wrapper.hidden = !on;
   },
 
   // Kept for callers that still filter by programme.
@@ -780,7 +795,7 @@ const components = {
 
     if (filtered.length === 0) {
       const emptyCta = api.canCreateScenarios() && !searchQuery
-        ? `<button class="btn btn-primary" onclick="app.navigate('scenario-form-new')"><i class="fa-solid fa-plus" aria-hidden="true"></i> New scenario</button>`
+        ? `<button class="btn btn-primary" data-click="app.navigate" data-arg="scenario-form-new"><i class="fa-solid fa-plus" aria-hidden="true"></i> New scenario</button>`
         : '';
       container.innerHTML = `
         <div class="empty-state">
@@ -789,8 +804,8 @@ const components = {
           <p>${searchQuery
             ? `Searched the codes, titles, summaries and target learners of ${this.activeProgrammeId ? 'the scenarios in this programme' : 'every scenario in the library'}.`
             : (this.activeProgrammeId ? 'Assign scenarios to this programme to see them here.' : 'Scenarios you create will appear here.')}</p>
-          ${searchQuery ? `<button type="button" class="btn btn-secondary" onclick="components.clearSearch('scenario-search')"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Clear search</button>` : ''}
-          ${searchQuery && this.activeProgrammeId ? `<button type="button" class="btn btn-ghost" onclick="components.openProgramme(null, { q: document.getElementById('scenario-search').value })">Search the whole library</button>` : ''}
+          ${searchQuery ? `<button type="button" class="btn btn-secondary" data-click="components.clearSearch" data-arg="scenario-search"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Clear search</button>` : ''}
+          ${searchQuery && this.activeProgrammeId ? `<button type="button" class="btn btn-ghost" data-click="components.searchWholeLibrary">Search the whole library</button>` : ''}
           ${emptyCta}
         </div>
       `;
@@ -806,7 +821,7 @@ const components = {
               ? '<span class="badge badge-warning"><i class="fa-solid fa-file-circle-exclamation" aria-hidden="true"></i> Draft</span>'
               : `<span class="scenario-modality" title="${esc(s.modality)}">${esc(s.modality)}</span>`}
           </div>
-          <h3><button class="card-link" onclick="components.viewScenarioDetail('${esc(s.id)}')">${searchQuery ? this.highlight(s.title, searchQuery) : esc(s.title)}</button></h3>
+          <h3><button class="card-link" data-click="components.viewScenarioDetail" data-arg="${esc(s.id)}">${searchQuery ? this.highlight(s.title, searchQuery) : esc(s.title)}</button></h3>
           <p class="scenario-summary-text">${s.summary ? (searchQuery ? this.highlight(s.summary, searchQuery) : esc(s.summary)) : 'No summary provided.'}</p>
         </div>
 
@@ -894,7 +909,7 @@ const components = {
         </fieldset>
 
         <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+          <button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button>
           <button type="submit" class="btn btn-primary">Save programme</button>
         </div>
       </form>
@@ -915,7 +930,7 @@ const components = {
       <div class="modal-head">
         <h2 class="modal-title" id="modal-title">${esc(title)}</h2>
         ${closable ? `
-        <button type="button" class="icon-btn" onclick="components.closeModal()" aria-label="Close">
+        <button type="button" class="icon-btn" data-click="components.closeModal" aria-label="Close">
           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>` : ''}
       </div>`;
@@ -3157,12 +3172,12 @@ const components = {
           </div>
         </fieldset>
         <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+          <button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button>
           <button type="submit" class="btn btn-primary" id="copy-pick-submit" disabled>Copy this scenario</button>
         </div>
       </form>` : `
       <p class="empty-note">There are no scenarios to copy yet.</p>
-      <div class="modal-actions"><button type="button" class="btn btn-secondary" onclick="components.closeModal()">Close</button></div>`}`;
+      <div class="modal-actions"><button type="button" class="btn btn-secondary" data-click="components.closeModal">Close</button></div>`}`;
     const form = document.getElementById('copy-pick-form');
     if (form) {
       form.addEventListener('change', () => { document.getElementById('copy-pick-submit').disabled = !form.querySelector('input[type="radio"]:checked'); });
@@ -3578,7 +3593,7 @@ const components = {
           <label for="form-patAllergies">Allergies &amp; reactions</label>
           <input type="text" id="form-patAllergies" value="${esc(s.patientInfo?.background?.allergies || '')}" placeholder="e.g. Penicillin (anaphylaxis)" aria-describedby="form-patAllergies-help" ${allergyState === 'none' ? 'readonly' : ''}>
           <label class="check-row allergy-confirm">
-            <input type="checkbox" id="form-patNKA" ${allergyState === 'none' ? 'checked' : ''} onchange="components.toggleNoKnownAllergies(this.checked)">
+            <input type="checkbox" id="form-patNKA" ${allergyState === 'none' ? 'checked' : ''} data-change="components.toggleNoKnownAllergies" data-pass="checked">
             <span>No known allergies (confirmed)</span>
           </label>
           <p class="form-help" id="form-patAllergies-help">Leave blank if allergies haven’t been checked yet: the brief will say “Not entered”, not “No known allergies”.</p>
@@ -3751,7 +3766,7 @@ const components = {
         <p class="form-help" id="signoff-help">Filled in by the reviewer once they’ve checked the scenario.</p>
         <div class="option-card">
           <label class="check-row">
-            <input type="checkbox" id="form-basedOnRealCase" ${s.basedOnRealCase ? 'checked' : ''} onchange="document.getElementById('real-case-notes-wrapper').hidden = !this.checked">
+            <input type="checkbox" id="form-basedOnRealCase" ${s.basedOnRealCase ? 'checked' : ''} data-change="components.toggleRealCaseNotes" data-pass="checked">
             <span>Based on a real clinical case</span>
           </label>
           <div id="real-case-notes-wrapper" class="form-group" ${s.basedOnRealCase ? '' : 'hidden'}>
@@ -4136,6 +4151,155 @@ const components = {
       app.showToast('Failed to load users: ' + err.message, 'error');
     }
     this.renderApiKeys();
+    this.renderAuditLog();
+  },
+
+  // --- AUDIT LOG ---
+
+  AUDIT_LABELS: {
+    'auth.login': 'Signed in',
+    'auth.login_failed': 'Sign-in failed',
+    'auth.login_throttled': 'Sign-in blocked (too many attempts)',
+    'auth.logout': 'Signed out',
+    'auth.mfa_failed': 'Wrong two-step code',
+    'auth.mfa_recovery_code_used': 'Used a recovery code',
+    'auth.password_change': 'Changed own password',
+    'mfa.enable': 'Turned on two-step sign-in',
+    'mfa.disable': 'Turned off two-step sign-in',
+    'mfa.reset_by_admin': 'Reset someone’s two-step sign-in',
+    'mfa.recovery_codes_regenerated': 'Made new recovery codes',
+    'setup.admin_provisioned': 'First administrator created',
+    'setup.code_rejected': 'Wrong setup code',
+    'user.create': 'Created an account',
+    'user.update': 'Changed an account',
+    'user.role_change': 'Changed a role',
+    'user.delete': 'Deleted an account',
+    'user.bulk_create': 'Bulk-created accounts',
+    'user.bulk_delete': 'Bulk-deleted accounts',
+    'user.bulk_disable': 'Disabled accounts',
+    'user.bulk_enable': 'Enabled accounts',
+    'user.bulk_set_role': 'Bulk-changed roles',
+    'apikey.create': 'Created an API key',
+    'apikey.revoke': 'Revoked an API key',
+    'apikey.rejected': 'Invalid API key used',
+    'apikey.endpoint_denied': 'API key refused',
+    'authz.admin_denied': 'Admin-only action refused',
+    'export.lleap': 'Exported a LLEAP theme',
+    'export.lleap_bulk': 'Exported LLEAP themes',
+    'import.lleap': 'Imported a LLEAP theme',
+    'backup.export': 'Downloaded a backup',
+    'backup.import': 'Restored from a backup',
+    'scenario.delete': 'Moved a scenario to the recycle bin',
+    'scenario.restore': 'Restored a scenario',
+    'scenario.purge': 'Permanently deleted a scenario',
+    'programme.delete': 'Deleted a programme',
+    'category.delete': 'Deleted a category',
+    'file.delete': 'Deleted a file',
+    'security.csrf_rejected': 'Unverified request blocked',
+    'security.cross_origin_blocked': 'Cross-site request blocked',
+    'security.csp_violation': 'Blocked content on a page',
+    'system.start': 'Server started',
+    'system.stop': 'Server stopped',
+    'system.default_password_locked': 'Default-password account locked',
+    'system.users_file_rejected': 'Accounts file rejected at start-up',
+    'audit.verified': 'Checked audit log integrity'
+  },
+
+  auditState: { entries: [], next: null, wired: false, timer: null },
+
+  wireAuditPanel() {
+    const st = this.auditState;
+    if (st.wired) return;
+    st.wired = true;
+    const reload = () => this.renderAuditLog();
+    document.getElementById('audit-event')?.addEventListener('change', reload);
+    document.getElementById('audit-outcome')?.addEventListener('change', reload);
+    document.getElementById('audit-actor')?.addEventListener('input', () => {
+      clearTimeout(st.timer);
+      st.timer = setTimeout(reload, 300);
+    });
+    document.getElementById('audit-more')?.addEventListener('click', () => this.renderAuditLog({ more: true }));
+    document.getElementById('audit-verify')?.addEventListener('click', () => this.verifyAuditLog());
+  },
+
+  async renderAuditLog({ more = false } = {}) {
+    const tbody = document.getElementById('audit-tbody');
+    if (!tbody) return;
+    this.wireAuditPanel();
+    const st = this.auditState;
+    try {
+      const data = await api.getAudit({
+        limit: 50,
+        event: document.getElementById('audit-event').value,
+        outcome: document.getElementById('audit-outcome').value,
+        actor: document.getElementById('audit-actor').value.trim(),
+        before: more ? st.next : null
+      });
+      st.entries = more ? st.entries.concat(data.entries) : data.entries;
+      st.next = data.next;
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="4" class="table-empty">${esc('Couldn’t load the audit log: ' + err.message)}</td></tr>`;
+      return;
+    }
+    document.getElementById('audit-more').hidden = !st.next;
+    if (!st.entries.length) {
+      tbody.innerHTML = '<tr><td colspan="4" class="table-empty">No entries match.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = st.entries.map(e => {
+      const who = e.actor?.email
+        ? `${e.actor.email}${e.actor.type === 'api-key' ? ' (API key)' : ''}`
+        : e.actor?.type === 'system' ? 'SimHub' : 'Not signed in';
+      const outcomeBadge = e.outcome === 'success' ? '' : `<span class="badge ${e.outcome === 'denied' ? 'badge-warning' : 'badge-danger'}">${e.outcome === 'denied' ? 'Refused' : 'Failed'}</span> `;
+      return `
+        <tr>
+          <td class="nowrap" title="${esc(this.fullTimestamp(e.ts))}">${esc(this.formatDate(e.ts))} ${esc(new Date(e.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</td>
+          <td>${outcomeBadge}${esc(this.AUDIT_LABELS[e.event] || e.event)}</td>
+          <td class="mono">${esc(who)}${e.ip ? `<div class="cell-muted">${esc(e.ip)}</div>` : ''}</td>
+          <td class="audit-details">${esc(this.auditSummary(e))}</td>
+        </tr>`;
+    }).join('');
+  },
+
+  // One line saying what the entry touched, from its target and details.
+  auditSummary(e) {
+    const parts = [];
+    const t = e.target || {};
+    if (t.email) parts.push(t.email);
+    if (t.emails) parts.push(`${t.emails.length} account${t.emails.length === 1 ? '' : 's'}: ${t.emails.slice(0, 3).join(', ')}${t.emails.length > 3 ? '…' : ''}`);
+    if (t.code || t.title) parts.push([t.code, t.title].filter(Boolean).join(' '));
+    if (t.scenarioIds && !t.code) parts.push(`${t.scenarioIds.length} scenario${t.scenarioIds.length === 1 ? '' : 's'}`);
+    if (t.name) parts.push(t.name);
+    const d = e.details || {};
+    if (d.changed) parts.push(`changed ${d.changed.join(', ')}`);
+    if (d.before?.role && d.after?.role) parts.push(`${d.before.role} → ${d.after.role}`);
+    if (d.reason) parts.push(String(d.reason).replace(/-/g, ' '));
+    if (d.role && !d.before) parts.push(d.role);
+    if (d.name && !t.name) parts.push(d.name);
+    if (d.method && e.event === 'auth.login') parts.push(String(d.method).replace(/\+/g, ' + '));
+    if (d.path) parts.push(`${d.method ? d.method + ' ' : ''}${d.path}`);
+    if (d.directive) parts.push(`${d.directive} blocked ${d.blockedUri || ''}`.trim());
+    if (d.origin) parts.push(`from ${d.origin}`);
+    return parts.join(' · ');
+  },
+
+  async verifyAuditLog() {
+    try {
+      const r = await api.verifyAudit();
+      if (r.ok) {
+        app.showToast(`Audit log intact: ${r.entries} entries in ${r.files} file${r.files === 1 ? '' : 's'}, unbroken chain.`, 'success');
+      } else {
+        await app.confirm({
+          title: 'The audit log has been altered',
+          message: `${r.problems.length} problem${r.problems.length === 1 ? '' : 's'} found. The first: ${r.problems[0]}. Keep a copy of the data/audit folder and compare it with your central log store.`,
+          confirmText: 'OK',
+          cancelText: 'Close'
+        });
+      }
+      this.renderAuditLog();
+    } catch (err) {
+      app.showToast(err.message, 'error');
+    }
   },
 
   // --- API KEYS ---
@@ -4158,7 +4322,7 @@ const components = {
             <span class="empty-icon" aria-hidden="true"><i class="fa-solid fa-key"></i></span>
             <p class="table-empty-title">No API keys yet</p>
             <p>Create a key to let an AI assistant or script read and draft scenarios as one of your users.</p>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="components.openApiKeyModal()"><i class="fa-solid fa-plus" aria-hidden="true"></i> New API key</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-click="components.openApiKeyModal"><i class="fa-solid fa-plus" aria-hidden="true"></i> New API key</button>
           </div>
         </td></tr>`;
       return;
@@ -4209,7 +4373,7 @@ const components = {
           </select>
         </div>
         <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+          <button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button>
           <button type="submit" class="btn btn-primary">Create key</button>
         </div>
       </form>`;
@@ -4252,7 +4416,7 @@ const components = {
         <button type="button" class="btn btn-secondary btn-sm" data-copy="api-key-config"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
       </div>
       <div class="modal-actions">
-        <button type="button" class="btn btn-primary" onclick="components.closeModal()">Done</button>
+        <button type="button" class="btn btn-primary" data-click="components.closeModal">Done</button>
       </div>`;
     document.getElementById('api-key-value').textContent = created.key;
     document.getElementById('api-key-config').textContent = config;
@@ -4403,6 +4567,8 @@ const components = {
               <span class="user-avatar ${this.avatarClass(u.name || u.email)}" aria-hidden="true">${esc(this.initials(u.name))}</span>
               <span class="user-name">${esc(u.name)}</span>${isSelf ? '<span class="you">(you)</span>' : ''}
               ${u.disabled ? '<span class="badge badge-disabled" title="This account cannot sign in until re-enabled."><i class="fa-solid fa-user-slash" aria-hidden="true"></i> Disabled</span>' : ''}
+              ${u.lockedDefault ? '<span class="badge badge-warning" title="Still on the default password from an earlier release, so it can’t sign in. Edit the account to set a new password."><i class="fa-solid fa-lock" aria-hidden="true"></i> Default password</span>' : ''}
+              ${u.mfaEnabled ? '<span class="badge badge-success" title="Signs in with a password and an authenticator app."><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Two-step</span>' : ''}
             </div>
           </td>
           <td class="mono">${esc(u.email)}</td>
@@ -4413,6 +4579,9 @@ const components = {
             <button class="icon-btn" data-action="edit-user" data-email="${esc(u.email)}" title="Edit account" aria-label="Edit ${esc(u.name)}">
               <i class="fa-solid fa-pen" aria-hidden="true"></i>
             </button>
+            ${u.mfaEnabled && !isSelf ? `<button class="icon-btn" data-action="reset-mfa" data-email="${esc(u.email)}" title="Reset two-step sign-in (lost phone)" aria-label="Reset two-step sign-in for ${esc(u.name)}">
+              <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
+            </button>` : ''}
             <button class="icon-btn danger" data-action="delete-user" data-email="${esc(u.email)}"
               ${isSelf ? 'disabled' : ''} title="${isSelf ? 'You cannot delete yourself.' : 'Delete account'}" aria-label="Delete ${esc(u.name)}">
               <i class="fa-solid fa-trash" aria-hidden="true"></i>
@@ -4430,6 +4599,8 @@ const components = {
       btn.addEventListener('click', () => this.openUserModal(btn.dataset.email)));
     tbody.querySelectorAll('[data-action="delete-user"]').forEach(btn =>
       btn.addEventListener('click', () => this.deleteUser(btn.dataset.email)));
+    tbody.querySelectorAll('[data-action="reset-mfa"]').forEach(btn =>
+      btn.addEventListener('click', () => this.resetUserMfa(btn.dataset.email)));
 
     // Header select-all applies to visible, selectable rows
     const selectAll = document.getElementById('user-select-all');
@@ -4594,7 +4765,7 @@ const components = {
           </p>
         </div>
         <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+          <button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button>
           <button type="submit" class="btn btn-primary">Create accounts</button>
         </div>
       </form>
@@ -4663,7 +4834,7 @@ const components = {
           <button type="button" class="btn btn-secondary" id="bulk-creds-download">
             <i class="fa-solid fa-download" aria-hidden="true"></i> Download credentials (CSV)
           </button>` : ''}
-        <button type="button" class="btn btn-primary" onclick="components.closeModal()">Done</button>
+        <button type="button" class="btn btn-primary" data-click="components.closeModal">Done</button>
       </div>
     `;
 
@@ -4734,7 +4905,7 @@ const components = {
         </div>
         <div class="form-group">
           <label for="user-role">Role</label>
-          <select id="user-role" required ${isSelf ? 'disabled aria-describedby="user-role-help"' : ''} onchange="components.toggleProgrammeAllocation()">
+          <select id="user-role" required ${isSelf ? 'disabled aria-describedby="user-role-help"' : ''} data-change="components.toggleProgrammeAllocation">
             <option value="Admin" ${existing && existing.role === 'Admin' ? 'selected' : ''}>Admin — full read/write access</option>
             <option value="Editor" ${isEditor ? 'selected' : ''}>Editor — edits scenarios in allocated programmes</option>
             <option value="Read-Only" ${existing && existing.role === 'Read-Only' ? 'selected' : ''}>Read-Only — view and export scenarios</option>
@@ -4748,7 +4919,7 @@ const components = {
         </fieldset>
 
         <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+          <button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button>
           <button type="submit" class="btn btn-primary">${existing ? 'Save changes' : 'Add user'}</button>
         </div>
       </form>
@@ -4827,7 +4998,7 @@ const components = {
         </div>
 
         <div class="modal-actions">
-          ${forced ? '' : '<button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>'}
+          ${forced ? '' : '<button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button>'}
           <button type="submit" class="btn btn-primary">${forced ? 'Set password and continue' : 'Update password'}</button>
         </div>
       </form>
@@ -4882,15 +5053,154 @@ const components = {
       // API, so boot the app now (onLoginSuccess deferred it).
       if (this._forcedPasswordChange) {
         this._forcedPasswordChange = false;
-        if (api.user) {
-          api.user.mustChangePassword = false;
-          localStorage.setItem('simhub_user', JSON.stringify(api.user));
-        }
+        if (api.user) api.user.mustChangePassword = false;
+        // Policy may also require two-step sign-in before the app opens.
+        if (api.user?.mfaEnrolRequired) { this.openMfaModal({ forced: true }); return; }
         app.boot();
       }
     } catch (err) {
       app.showToast(err.message, 'error');
     }
+  },
+
+  // --- Two-step sign-in (TOTP) ---
+  // From the account menu, or forced (locked, no way out but enrolling) when
+  // policy requires it at sign-in. Steps: status → scan → recovery codes.
+  async openMfaModal({ forced = false } = {}) {
+    app.closeUserMenu?.();
+    this._mfaForced = forced;
+    if (forced) return this.startMfaEnrolment();
+    let status;
+    try { status = await api.getMfaStatus(); } catch (err) { app.showToast(err.message, 'error'); return; }
+    const card = document.getElementById('modal-card');
+    const since = status.enabledAt ? new Date(status.enabledAt).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+    card.innerHTML = `
+      ${this.modalHeader('Two-step sign-in')}
+      ${status.enabled ? `
+        <p><span class="badge badge-success"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> On</span> since ${esc(since)}. Signing in needs your password and a code from your authenticator app.</p>
+        <p class="form-help${status.recoveryCodesLeft <= 3 ? ' is-warning' : ''}">${status.recoveryCodesLeft} recovery code${status.recoveryCodesLeft === 1 ? '' : 's'} left.</p>
+        <form id="mfa-manage-form">
+          <div class="form-group">
+            <label for="mfa-manage-password">Your password</label>
+            <input type="password" id="mfa-manage-password" autocomplete="current-password" required>
+          </div>
+          <div class="modal-actions">
+            ${status.required ? '' : '<button type="button" class="btn btn-secondary" id="mfa-turn-off">Turn off</button>'}
+            <button type="submit" class="btn btn-primary">Make new recovery codes</button>
+          </div>
+        </form>
+        ${status.required ? '<p class="form-help">Your organisation requires two-step sign-in, so it can’t be turned off. To move it to a new phone, ask an administrator to reset it.</p>' : ''}`
+      : `
+        <p>Add a second step to signing in: after your password, SimHub asks for a 6-digit code from an authenticator app on your phone (such as Microsoft Authenticator, Google Authenticator or 1Password). Someone who learns your password still can’t get in.</p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-click="components.closeModal">Not now</button>
+          <button type="button" class="btn btn-primary" id="mfa-start">Set up</button>
+        </div>`}
+    `;
+    document.getElementById('mfa-start')?.addEventListener('click', () => this.startMfaEnrolment());
+    document.getElementById('mfa-manage-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const { recoveryCodes } = await api.regenerateRecoveryCodes(document.getElementById('mfa-manage-password').value);
+        this.showRecoveryCodes(recoveryCodes, 'Your old recovery codes no longer work.');
+      } catch (err) { app.showToast(err.message, 'error'); }
+    });
+    document.getElementById('mfa-turn-off')?.addEventListener('click', async () => {
+      const password = document.getElementById('mfa-manage-password');
+      if (!password.value) { password.focus(); app.showToast('Enter your password to turn off two-step sign-in.', 'error'); return; }
+      try {
+        await api.disableMfa(password.value);
+        if (api.user) api.user.mfaEnabled = false;
+        this.closeModal();
+        app.showToast('Two-step sign-in is off. Remove SimHub from your authenticator app.', 'success');
+      } catch (err) { app.showToast(err.message, 'error'); }
+    });
+    this.showModal(status.enabled ? 'mfa-manage-password' : 'mfa-start');
+  },
+
+  async startMfaEnrolment() {
+    let setup;
+    try { setup = await api.startMfaSetup(); } catch (err) { app.showToast(err.message, 'error'); return; }
+    const card = document.getElementById('modal-card');
+    // Drawn here from the otpauth address: the secret never leaves SimHub.
+    let qrSvg = '';
+    try {
+      const qr = qrcode(0, 'M');
+      qr.addData(setup.otpauthUri);
+      qr.make();
+      qrSvg = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true, alt: 'QR code for your authenticator app' });
+    } catch { /* the key below still works */ }
+    const grouped = setup.secret.match(/.{1,4}/g).join(' ');
+    card.innerHTML = `
+      ${this.modalHeader('Set up two-step sign-in', !this._mfaForced)}
+      ${this._mfaForced ? `<p class="modal-intro"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Your organisation requires two-step sign-in for your account. Set it up to continue.</p>` : ''}
+      <ol class="mfa-steps">
+        <li>In your authenticator app, add an account and scan this code.
+          ${qrSvg ? `<div class="mfa-qr">${qrSvg}</div>` : ''}
+          <p class="form-help">Can’t scan? Enter this key instead:</p>
+          <p class="mfa-key"><code class="mfa-secret" id="mfa-secret">${esc(grouped)}</code>
+          <button type="button" class="link-btn" id="mfa-copy-secret">Copy</button></p>
+        </li>
+        <li>
+          <form id="mfa-enable-form">
+            <div class="form-group">
+              <label for="mfa-enable-code">Enter the 6-digit code the app shows</label>
+              <input type="text" id="mfa-enable-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required spellcheck="false">
+            </div>
+            <div class="modal-actions">
+              ${this._mfaForced ? '<button type="button" class="btn btn-secondary" data-click="app.logout">Sign out</button>' : '<button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button>'}
+              <button type="submit" class="btn btn-primary">Turn on</button>
+            </div>
+          </form>
+        </li>
+      </ol>`;
+    document.getElementById('mfa-copy-secret').addEventListener('click', () => {
+      navigator.clipboard?.writeText(setup.secret)
+        .then(() => app.showToast('Key copied.', 'success'))
+        .catch(() => app.showToast('Select the key and copy it.', 'error'));
+    });
+    document.getElementById('mfa-enable-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const { recoveryCodes } = await api.enableMfa(document.getElementById('mfa-enable-code').value);
+        if (api.user) { api.user.mfaEnabled = true; api.user.mfaEnrolRequired = false; }
+        this.showRecoveryCodes(recoveryCodes, 'Two-step sign-in is on.');
+      } catch (err) {
+        app.showToast(err.message, 'error');
+        document.getElementById('mfa-enable-code').select();
+      }
+    });
+    this.showModal('mfa-enable-code', this._mfaForced);
+  },
+
+  // Shown once; only hashes are kept on the server.
+  showRecoveryCodes(codes, lead) {
+    const card = document.getElementById('modal-card');
+    const text = codes.join('\n');
+    card.innerHTML = `
+      ${this.modalHeader('Save your recovery codes', false)}
+      <p>${esc(lead)} If you lose your phone, each of these codes lets you sign in once. Keep them somewhere safe, such as a password manager. You won’t see them again.</p>
+      <pre class="mfa-codes" tabindex="0" aria-label="Recovery codes">${esc(text)}</pre>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" id="mfa-codes-copy"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
+        <button type="button" class="btn btn-secondary" id="mfa-codes-download"><i class="fa-solid fa-download" aria-hidden="true"></i> Download</button>
+        <button type="button" class="btn btn-primary" id="mfa-codes-done">I’ve saved them</button>
+      </div>`;
+    document.getElementById('mfa-codes-copy').addEventListener('click', () => {
+      navigator.clipboard?.writeText(text)
+        .then(() => app.showToast('Recovery codes copied.', 'success'))
+        .catch(() => app.showToast('Select the codes and copy them.', 'error'));
+    });
+    document.getElementById('mfa-codes-download').addEventListener('click', () => {
+      this.downloadFile(`SimHub recovery codes for ${api.user?.email || 'your account'}\n\n${text}\n`, 'simhub-recovery-codes.txt', 'text/plain');
+    });
+    document.getElementById('mfa-codes-done').addEventListener('click', () => {
+      const forced = this._mfaForced;
+      this._mfaForced = false;
+      this.closeModal();
+      if (forced) app.boot();
+    });
+    this.showModal('mfa-codes-done', true);
   },
 
   async saveUser(e, existingEmail) {
@@ -4912,7 +5222,6 @@ const components = {
 
         if (existingEmail.toLowerCase() === api.user.email.toLowerCase()) {
           api.user.name = name;
-          localStorage.setItem('simhub_user', JSON.stringify(api.user));
           document.getElementById('user-display-name').innerText = name;
         }
       } else {
@@ -4922,6 +5231,25 @@ const components = {
       }
       
       this.closeModal();
+      this.renderAdminUsersView();
+    } catch (err) {
+      app.showToast(err.message, 'error');
+    }
+  },
+
+  // For someone who has lost their phone and their recovery codes. Check
+  // who's asking before you do this: it's how an impostor would get in.
+  async resetUserMfa(email) {
+    const ok = await app.confirm({
+      title: 'Reset two-step sign-in?',
+      message: `${email} will be able to sign in with their password alone, and is signed out everywhere now. Only do this once you’re sure the request really comes from them.`,
+      confirmText: 'Reset',
+      danger: true
+    });
+    if (!ok) return;
+    try {
+      await api.resetUserMfa(email);
+      app.showToast('Two-step sign-in reset. They can set it up again from their account menu.', 'success');
       this.renderAdminUsersView();
     } catch (err) {
       app.showToast(err.message, 'error');
@@ -4993,10 +5321,10 @@ const components = {
             </div>
 
             <div class="scenario-actions">
-              <button class="btn btn-secondary btn-grow" onclick="components.restoreScenario('${esc(s.id)}')">
+              <button class="btn btn-secondary btn-grow" data-click="components.restoreScenario" data-arg="${esc(s.id)}">
                 <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Restore
               </button>
-              <button class="btn btn-danger" onclick="components.permanentlyDeleteScenario('${esc(s.id)}')">
+              <button class="btn btn-danger" data-click="components.permanentlyDeleteScenario" data-arg="${esc(s.id)}">
                 Erase
               </button>
             </div>
@@ -5695,12 +6023,12 @@ const components = {
           </div>
         </fieldset>
         <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+          <button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button>
           <button type="submit" class="btn btn-primary" id="planner-add-submit" disabled>Add scenarios</button>
         </div>
       </form>` : `
       <p class="empty-note">Every scenario is already in this programme.</p>
-      <div class="modal-actions"><button type="button" class="btn btn-secondary" onclick="components.closeModal()">Close</button></div>`}`;
+      <div class="modal-actions"><button type="button" class="btn btn-secondary" data-click="components.closeModal">Close</button></div>`}`;
     card.querySelector('.modal-intro').textContent = `Choose scenarios to add to ${prog.name}.`;
 
     const form = document.getElementById('planner-add-form');
@@ -5763,12 +6091,12 @@ const components = {
           </span>
         </label>` : ''}
         <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+          <button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button>
           <button type="submit" class="btn btn-primary">${mode === 'move' ? 'Move' : fromNone ? 'Add' : 'Copy'}</button>
         </div>
       </form>` : `
       <p class="empty-note">There are no other programmes yet.</p>
-      <div class="modal-actions"><button type="button" class="btn btn-secondary" onclick="components.closeModal()">Close</button></div>`}`;
+      <div class="modal-actions"><button type="button" class="btn btn-secondary" data-click="components.closeModal">Close</button></div>`}`;
     card.querySelector('.modal-intro').textContent = mode === 'move'
       ? `Choose where to move ${what}. ${sids.length === 1 ? 'It' : 'They'} will leave this programme.`
       : `Choose where to ${fromNone ? 'add' : 'copy'} ${what}.`;
@@ -6129,7 +6457,7 @@ const components = {
           ${ext ? `<p class="form-help">The ${esc(ext)} extension is kept so the file opens correctly.</p>` : ''}
         </div>
         <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+          <button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button>
           <button type="submit" class="btn btn-primary">Save name</button>
         </div>
       </form>`;
@@ -6183,13 +6511,13 @@ const components = {
           <div class="programme-scenarios-select">${options}</div>
         </fieldset>
         <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+          <button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button>
           <button type="submit" class="btn btn-primary">${verb} file</button>
         </div>
       </form>` : `
       <p class="empty-note">There are no other scenarios you can edit.</p>
       <div class="modal-actions">
-        <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Close</button>
+        <button type="button" class="btn btn-secondary" data-click="components.closeModal">Close</button>
       </div>`}`;
     card.querySelector('.modal-intro').textContent =
       `Choose where to ${mode} “${file.name}”.${mode === 'move' ? ' It will be removed from this scenario.' : ''}`;

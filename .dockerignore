@@ -13,11 +13,8 @@ node_modules/
 # Docs, tests and dev-only scripts (not needed at runtime)
 *.md
 LICENSE
-test-qa.js
-test-manikin.js
-test-unit.js
-test-ui-*.js
-test-ui-save.js
+test-*.js
+scripts/dev-server.js
 capture-screenshots.js
 dev-helpers.js
 scenario_template.md
@@ -28,6 +25,9 @@ public/screenshots/
 Dockerfile
 .dockerignore
 docker-compose.yml
+compose*.yaml
+deploy/
+docs/
 
 # Local sample manikin files
 LEEAP files/

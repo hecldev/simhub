@@ -3687,6 +3687,21 @@ textarea.auto-grow[rows="4"] { min-height: 116px; }
 .modal-title { font-size: var(--text-xl); font-weight: 700; letter-spacing: -0.025em; }
 .modal-head .icon-btn { background: var(--color-paper-2); }
 .modal-head .icon-btn:hover { background: var(--color-paper-3); }
+/* Two-step sign-in set-up */
+.mfa-steps { padding-left: 1.25rem; display: grid; gap: var(--space-md); margin-bottom: var(--space-sm); }
+.mfa-qr { width: 184px; margin: var(--space-xs) 0; padding: 8px; background: #fff; border-radius: var(--radius-sm); border: 1px solid var(--color-rule); }
+.mfa-qr svg { display: block; width: 100%; height: auto; }
+.mfa-key { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs); margin-top: var(--space-3xs); }
+.mfa-secret { font-family: var(--font-mono); font-size: var(--text-sm); letter-spacing: 0.04em; user-select: all; }
+.mfa-codes { font-family: var(--font-mono); font-size: var(--text-base, 1rem); line-height: 1.8; columns: 2; padding: var(--space-sm) var(--space-md); background: var(--color-paper-3); border-radius: var(--radius-sm); margin: var(--space-sm) 0; white-space: pre; }
+
+/* Audit log */
+.audit-panel { margin-top: var(--space-xl); }
+.audit-toolbar { flex-wrap: wrap; }
+.audit-table td { vertical-align: top; }
+.audit-details { font-size: var(--text-sm); color: var(--color-ink-2); overflow-wrap: anywhere; }
+.audit-more { display: flex; justify-content: center; padding: var(--space-xs); }
+
 .modal-intro { font-size: var(--text-sm); color: var(--color-ink-2); margin-bottom: var(--space-sm); }
 .modal-intro i { color: var(--color-warning); margin-right: 4px; }
 .modal-actions {
@@ -4021,6 +4036,8 @@ textarea.auto-grow[rows="4"] { min-height: 116px; }
 .login-heading { font-size: var(--text-xl); font-weight: 700; letter-spacing: -0.025em; }
 .login-sub { font-size: var(--text-sm); color: var(--color-ink-2); margin: var(--space-3xs) 0 var(--space-lg); }
 .login-card .btn { margin-top: var(--space-xs); }
+.login-alt-actions { display: flex; justify-content: space-between; gap: var(--space-xs); margin-top: var(--space-sm); }
+.login-sub code { font-family: var(--font-mono); font-size: 0.95em; }
 .login-foot {
   margin-top: var(--space-md);
   font-size: var(--text-xs);

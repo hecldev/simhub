@@ -11,6 +11,10 @@ const app = {
     if (loginForm) {
       loginForm.addEventListener('submit', (e) => this.handleLogin(e));
     }
+    document.getElementById('mfa-form')?.addEventListener('submit', (e) => this.handleMfa(e));
+    document.getElementById('mfa-use-recovery')?.addEventListener('click', () => this.toggleRecoveryCode());
+    document.getElementById('mfa-back')?.addEventListener('click', () => this.showSignInStep('password'));
+    document.getElementById('setup-form')?.addEventListener('submit', (e) => this.handleSetup(e));
 
     // 3. "/" focuses the search on the programme dashboard or a programme's
     // list. A single-key shortcut, so it can be turned off in the account
@@ -89,6 +93,15 @@ const app = {
 
   // --- USER CHIP DROPDOWN ---
 
+  replayTour() {
+    this.closeUserMenu();
+    tour.replay();
+  },
+
+  scrollToTop() {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  },
+
   toggleUserMenu(event) {
     // Stop the click from reaching the document handler that closes the menu.
     if (event) event.stopPropagation();
@@ -147,40 +160,127 @@ const app = {
       const user = await api.checkAuth();
       if (user) {
         this.onLoginSuccess(user);
-      } else {
-        this.showLoginScreen();
+        return;
       }
+      // No session: a server without an administrator yet shows setup.
+      const { setupRequired } = await api.getSetupStatus().catch(() => ({}));
+      this.showLoginScreen();
+      if (setupRequired) this.showSignInStep('setup');
     } catch (err) {
       this.showLoginScreen();
     }
   },
 
+  // The sign-in card has three steps: 'password', 'mfa' and 'setup'.
+  showSignInStep(step) {
+    const forms = { password: 'login-form', mfa: 'mfa-form', setup: 'setup-form' };
+    for (const [name, id] of Object.entries(forms)) document.getElementById(id).hidden = name !== step;
+    const text = {
+      password: ['Sign in', 'Use your SimHub faculty account.'],
+      mfa: ['Two-step sign-in', 'Open your authenticator app and enter the code it shows for SimHub.'],
+      setup: ['Set up SimHub', 'Create the first administrator. You can add everyone else from the Users page afterwards.']
+    }[step];
+    document.getElementById('login-heading').textContent = text[0];
+    document.getElementById('login-sub').textContent = text[1];
+    document.getElementById('login-foot').hidden = step === 'setup';
+    if (step === 'mfa') {
+      this.toggleRecoveryCode(false);
+      document.getElementById('mfa-code').value = '';
+      document.getElementById('mfa-recovery').value = '';
+      this.showFormError('mfa-error', '', []);
+    }
+    if (step === 'password') this._mfaToken = null;
+    const first = { password: 'login-email', mfa: 'mfa-code', setup: 'setup-code' }[step];
+    document.getElementById(first)?.focus();
+  },
+
+  // A form error is said in the form, beside the fields it concerns, and
+  // stays until the next attempt.
+  showFormError(errorId, message, fieldIds) {
+    const error = document.getElementById(errorId);
+    const fields = fieldIds.map(id => document.getElementById(id)).filter(Boolean);
+    error.hidden = !message;
+    error.innerHTML = message ? '<i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ' : '';
+    if (message) error.append(message);
+    fields.forEach(f => {
+      if (message) { f.setAttribute('aria-invalid', 'true'); f.setAttribute('aria-describedby', errorId); }
+      else { f.removeAttribute('aria-invalid'); f.removeAttribute('aria-describedby'); }
+    });
+  },
+
   async handleLogin(e) {
     e.preventDefault();
     const email = document.getElementById('login-email').value;
-    const password = document.getElementById('login-password').value;
-
-    // A failed sign-in is said in the form, beside the fields it concerns,
-    // and stays until the next attempt.
-    const error = document.getElementById('login-error');
-    const fields = ['login-email', 'login-password'].map(id => document.getElementById(id));
-    const showError = (message) => {
-      error.hidden = !message;
-      error.innerHTML = message ? '<i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ' : '';
-      if (message) error.append(message);
-      fields.forEach(f => {
-        if (message) { f.setAttribute('aria-invalid', 'true'); f.setAttribute('aria-describedby', 'login-error'); }
-        else { f.removeAttribute('aria-invalid'); f.removeAttribute('aria-describedby'); }
-      });
-    };
-    showError('');
+    const passwordField = document.getElementById('login-password');
+    const fieldIds = ['login-email', 'login-password'];
+    this.showFormError('login-error', '', fieldIds);
     try {
-      const user = await api.login(email, password);
+      const result = await api.login(email, passwordField.value);
+      if (result.mfaRequired) {
+        this._mfaToken = result.mfaToken;
+        passwordField.value = '';
+        this.showSignInStep('mfa');
+        return;
+      }
       // Silent success: the dashboard greets the user by name.
-      this.onLoginSuccess(user);
+      this.onLoginSuccess(result);
     } catch (err) {
-      showError(err.message);
-      fields[1].focus();
+      this.showFormError('login-error', err.message, fieldIds);
+      passwordField.focus();
+    }
+  },
+
+  toggleRecoveryCode(force) {
+    const recovery = document.getElementById('mfa-recovery-group');
+    const show = typeof force === 'boolean' ? force : recovery.hidden;
+    recovery.hidden = !show;
+    document.getElementById('mfa-code-group').hidden = show;
+    document.getElementById('mfa-use-recovery').textContent = show ? 'Use the authenticator app' : 'Use a recovery code';
+    if (typeof force !== 'boolean') document.getElementById(show ? 'mfa-recovery' : 'mfa-code').focus();
+  },
+
+  async handleMfa(e) {
+    e.preventDefault();
+    const useRecovery = !document.getElementById('mfa-recovery-group').hidden;
+    const fieldId = useRecovery ? 'mfa-recovery' : 'mfa-code';
+    const value = document.getElementById(fieldId).value.trim();
+    this.showFormError('mfa-error', '', ['mfa-code', 'mfa-recovery']);
+    try {
+      const user = await api.loginMfa(this._mfaToken, useRecovery ? { recoveryCode: value } : { code: value });
+      this._mfaToken = null;
+      this.onLoginSuccess(user);
+      if (useRecovery) this.showToast('Recovery code used. Each code works once; make new ones under Two-step sign-in when you run low.', 'success');
+    } catch (err) {
+      if (err.restart) {
+        this.showSignInStep('password');
+        this.showFormError('login-error', err.message, ['login-email', 'login-password']);
+        return;
+      }
+      this.showFormError('mfa-error', err.message, [fieldId]);
+      document.getElementById(fieldId).select();
+    }
+  },
+
+  async handleSetup(e) {
+    e.preventDefault();
+    const val = (id) => document.getElementById(id).value;
+    const fieldIds = ['setup-code', 'setup-name', 'setup-email', 'setup-password', 'setup-confirm'];
+    this.showFormError('setup-error', '', fieldIds);
+    if (val('setup-password') !== val('setup-confirm')) {
+      this.showFormError('setup-error', 'The passwords don’t match.', ['setup-confirm']);
+      document.getElementById('setup-confirm').focus();
+      return;
+    }
+    try {
+      const user = await api.completeSetup({ code: val('setup-code'), name: val('setup-name'), email: val('setup-email'), password: val('setup-password') });
+      document.getElementById('setup-form').reset();
+      this.showSignInStep('password');
+      this.onLoginSuccess(user);
+      this.showToast('SimHub is set up. Add your colleagues from the Users page.', 'success');
+    } catch (err) {
+      const field = err.field ? `setup-${err.field}` : null;
+      this.showFormError('setup-error', err.message, field ? [field] : []);
+      if (field) document.getElementById(field)?.focus();
     }
   },
 
@@ -216,6 +316,11 @@ const app = {
       components.openChangePasswordModal(true);
       return;
     }
+    // Likewise when policy requires two-step sign-in and it isn't set up.
+    if (user.mfaEnrolRequired) {
+      components.openMfaModal({ forced: true });
+      return;
+    }
 
     this.boot();
   },
@@ -243,11 +348,23 @@ const app = {
   },
 
   // --- Session time limit (WCAG 2.2.1) ---
-  // The server ends a session after 8 hours without a request (server.js,
-  // SESSION_TTL_MS). Two minutes before that, a notice offers to stay
-  // signed in; one click renews the session, as often as needed.
-  SESSION_TTL_MS: 8 * 60 * 60 * 1000,
+  // The server ends a session after a spell without a request (8 hours by
+  // default), and in any case at a fixed time after sign-in (12 hours by
+  // default); /api/me reports both. Two minutes before the idle limit, a
+  // notice offers to stay signed in; one click renews the session, as often
+  // as needed. The fixed limit can't be extended, so its notice comes
+  // earlier and asks the user to save and sign in again.
   SESSION_WARN_MS: 2 * 60 * 1000,
+  SESSION_FIXED_WARN_MS: 10 * 60 * 1000,
+
+  idleLimitMs() {
+    return api.session?.idleTimeoutMs || 8 * 60 * 60 * 1000;
+  },
+
+  fixedEnd() {
+    const t = Date.parse(api.session?.expiresAt || '');
+    return Number.isFinite(t) ? t : Infinity;
+  },
 
   startSessionWatch() {
     try { localStorage.setItem('simhub_activity', String(Date.now())); } catch { /* storage blocked */ }
@@ -265,14 +382,17 @@ const app = {
   },
 
   checkSessionTime() {
-    const left = this.SESSION_TTL_MS - (Date.now() - this.lastActivity());
-    if (left > this.SESSION_WARN_MS) { this.hideSessionNotice(); return; }
-    this.showSessionNotice(left <= 0);
+    const idleLeft = this.idleLimitMs() - (Date.now() - this.lastActivity());
+    const fixedLeft = this.fixedEnd() - Date.now();
+    if (idleLeft <= 0 || fixedLeft <= 0) { this.showSessionNotice(true, fixedLeft <= 0 ? 'fixed' : 'idle'); return; }
+    if (fixedLeft <= this.SESSION_FIXED_WARN_MS && fixedLeft <= idleLeft) { this.showSessionNotice(false, 'fixed'); return; }
+    if (idleLeft <= this.SESSION_WARN_MS) { this.showSessionNotice(false, 'idle'); return; }
+    this.hideSessionNotice();
   },
 
-  showSessionNotice(ended) {
+  showSessionNotice(ended, reason = 'idle') {
     let box = document.getElementById('session-notice');
-    const state = ended ? 'ended' : 'warn';
+    const state = `${ended ? 'ended' : 'warn'}-${reason}`;
     if (box?.dataset.state === state) return;
     if (!box) {
       box = document.createElement('div');
@@ -284,14 +404,20 @@ const app = {
       this._sessionReturnFocus = document.activeElement;
     }
     box.dataset.state = state;
-    const at = new Date(this.lastActivity() + this.SESSION_TTL_MS).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const hours = Math.round(this.idleLimitMs() / 3600000);
+    const idleSpan = hours >= 1 ? `${hours} hour${hours === 1 ? '' : 's'}` : `${Math.round(this.idleLimitMs() / 60000)} minutes`;
+    const end = reason === 'fixed' ? this.fixedEnd() : this.lastActivity() + this.idleLimitMs();
+    const at = new Date(end).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     box.innerHTML = ended
-      ? `<p id="session-notice-text"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> You’ve been signed out after 8 hours without activity. Copy anything you haven’t saved, then sign in again.</p>
+      ? `<p id="session-notice-text"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ${reason === 'fixed' ? 'Your session has reached its time limit and you’ve been signed out.' : `You’ve been signed out after ${idleSpan} without activity.`} Copy anything you haven’t saved, then sign in again.</p>
          <button type="button" class="btn btn-primary btn-sm" id="session-signin">Sign in again</button>`
-      : `<p id="session-notice-text"><i class="fa-regular fa-clock" aria-hidden="true"></i> For your security, you’ll be signed out at ${at} because nothing has been saved or opened for nearly 8 hours.</p>
-         <button type="button" class="btn btn-primary btn-sm" id="session-stay">Stay signed in</button>`;
+      : reason === 'fixed'
+        ? `<p id="session-notice-text"><i class="fa-regular fa-clock" aria-hidden="true"></i> For your security, sessions last a fixed time. You’ll be signed out at ${at}: save your work, then sign in again to carry on.</p>
+           <button type="button" class="btn btn-primary btn-sm" id="session-signin">Sign in again now</button>`
+        : `<p id="session-notice-text"><i class="fa-regular fa-clock" aria-hidden="true"></i> For your security, you’ll be signed out at ${at} because nothing has been saved or opened for nearly ${idleSpan}.</p>
+           <button type="button" class="btn btn-primary btn-sm" id="session-stay">Stay signed in</button>`;
     document.getElementById('session-stay')?.addEventListener('click', () => this.staySignedIn());
-    document.getElementById('session-signin')?.addEventListener('click', () => location.reload());
+    document.getElementById('session-signin')?.addEventListener('click', () => this.signInAgain(ended));
     box.querySelector('button').focus();
   },
 
@@ -312,6 +438,15 @@ const app = {
     } catch {
       this.showSessionNotice(true);
     }
+  },
+
+  // From the session notice. A session that's still open is ended first, so
+  // the new sign-in starts a fresh fixed period.
+  async signInAgain(ended) {
+    if (!ended && this.currentView === 'scenario-form' && !(await components.confirmLeaveEditor())) return;
+    components.markEditorClean?.();
+    if (!ended) await api.logout();
+    location.reload();
   },
 
   showLoginScreen() {

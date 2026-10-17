@@ -14,7 +14,7 @@ const puppeteer = require('puppeteer-core');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { getChromePath, ensureRotatedLogin, skipTour } = require('./dev-helpers');
+const { getChromePath, ensureRotatedLogin, skipTour, signInPage } = require('./dev-helpers');
 const rules = require('./public/js/rules.js');
 
 const PORT = process.env.PORT || 3000;
@@ -106,13 +106,14 @@ async function run() {
       return !!item;
     }, label);
   };
-  const signIn = async (t, u) => {
+  const signIn = async (email, password) => {
+    await page.deleteCookie(...(await page.cookies(URL)));
+    await signInPage(page, URL, email, password);
     await page.goto(URL, { waitUntil: 'networkidle2' });
-    await page.evaluate((tok, usr) => { localStorage.setItem('simhub_token', tok); localStorage.setItem('simhub_user', JSON.stringify(usr)); }, t, u);
   };
 
   try {
-    await signIn(token, login.body.user);
+    await signIn('admin@simhub.local', 'admin123');
     await page.goto(`${URL}/#/reviews`, { waitUntil: 'networkidle2' });
     await page.reload({ waitUntil: 'networkidle2' });
     await page.waitForSelector('#view-reviews.active');
@@ -282,6 +283,9 @@ async function run() {
     await wait(500);
     check(/Reviews/.test(await page.$eval('#btn-detail-back-label', el => el.textContent)), 'The back button returns to Reviews');
     check(/by Dr Browser/.test(await page.$eval('#scenario-detail-content .doc-governance', el => el.innerText)), 'The document header says who last reviewed it');
+    // Menus close on scroll, so bring the button into view before opening it.
+    await page.$eval('#btn-detail-more', el => el.scrollIntoView({ block: 'center' }));
+    await wait(150);
     await page.click('#btn-detail-more');
     await page.waitForSelector('.popover-menu');
     const detailMenu = await page.$eval('.popover-menu', el => el.innerText);
@@ -538,7 +542,7 @@ async function run() {
 
     // --- 9. Read-Only view
     console.log('\nRead-Only');
-    await signIn(faculty.body.token, faculty.body.user);
+    await signIn('faculty@simhub.local', 'faculty123');
     await page.goto(`${URL}/#/reviews?q=RVUI`, { waitUntil: 'networkidle2' });
     await page.reload({ waitUntil: 'networkidle2' });
     await page.waitForSelector('#view-reviews.active');
@@ -568,7 +572,7 @@ async function run() {
     await api('POST', '/api/users', { email: 'rvui.editor@simhub.local', name: 'RVUI Editor', role: 'Editor', password: 'RvuiEditor123!', programmeIds: [PROG.id] }, token);
     const ed = await ensureRotatedLogin(URL, 'rvui.editor@simhub.local', 'RvuiEditor123!');
     await skipTour(URL, ed.body.token);
-    await signIn(ed.body.token, ed.body.user);
+    await signIn('rvui.editor@simhub.local', 'RvuiEditor123!');
     await page.goto(`${URL}/#/reviews?q=RVUI`, { waitUntil: 'networkidle2' });
     await page.reload({ waitUntil: 'networkidle2' });
     await page.waitForSelector('#view-reviews.active');
@@ -609,8 +613,8 @@ async function run() {
       class Fixed extends Real { constructor(...a) { super(...(a.length ? a : [at])); } static now() { return at; } }
       window.Date = Fixed;
     }, FIXED);
+    await signInPage(clockPage, URL, 'admin@simhub.local', 'admin123');
     await clockPage.goto(URL, { waitUntil: 'networkidle2' });
-    await clockPage.evaluate((t, u) => { localStorage.setItem('simhub_token', t); localStorage.setItem('simhub_user', JSON.stringify(u)); }, token, login.body.user);
     await clockPage.goto(`${URL}/#/reviews?q=RVUI%20Boundary`, { waitUntil: 'networkidle2' });
     await clockPage.reload({ waitUntil: 'networkidle2' });
     await clockPage.waitForSelector('#view-reviews.active');

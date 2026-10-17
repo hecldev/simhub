@@ -1,7 +1,14 @@
 # Builds the SimHub container and publishes it to GitHub Container Registry
 # (ghcr.io) on every push to main, and with a version tag when a release tag
-# (v*) is pushed. Pull requests build the image (a smoke check) but do not
-# publish it.
+# (v*) is pushed. Pull requests build and scan the image but don't publish.
+#
+# Nothing is published unless:
+#   1. every CI gate passes (tests, dependency audit, secret scan: ci.yml),
+#   2. Trivy finds no fixable HIGH or CRITICAL vulnerability in the image, and
+#   3. the built image starts, passes its health check and serves the
+#      expected security headers.
+# Published images carry an SBOM and SLSA provenance. Release tags also get a
+# GitHub release with the test, scan and restore-drill evidence attached.
 #
 # No secrets to configure: GITHUB_TOKEN is provided automatically.
 
@@ -14,33 +21,118 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 env:
   REGISTRY: ghcr.io
   # ghcr requires a lowercase image name
   IMAGE_NAME: ghcr.io/authortom/simhub
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   build-and-push:
+    needs: ci
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: write
-
+      id-token: write        # provenance attestation (public repos)
+      attestations: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Emulation + buildx enable multi-architecture images, so the same tag
       # runs on ordinary x86 servers and ARM boxes (Apple Silicon, Raspberry Pi).
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      # --- Gate: scan and smoke-test the image before anything is pushed ---
+      - name: Build image for scanning
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: simhub:candidate
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Vulnerability scan (fails on fixable HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: simhub:candidate
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+          output: trivy-image.txt
+
+      - name: Full vulnerability report (all severities, for the record)
+        if: always()
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: simhub:candidate
+          format: json
+          output: trivy-image.json
+          exit-code: "0"
+          skip-setup-trivy: true
+
+      - name: Configuration scan (Dockerfile and compose files)
+        if: always()
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          format: table
+          output: trivy-config.txt
+          exit-code: "0"
+          skip-setup-trivy: true
+
+      - name: Smoke test the image
+        run: |
+          docker run -d --name smoke -p 3000:3000 --read-only --tmpfs /tmp --cap-drop ALL \
+            -e SIMHUB_ADMIN_EMAIL=ci@example.org -e SIMHUB_ADMIN_PASSWORD=ci-smoke-test-pass \
+            simhub:candidate
+          for i in $(seq 1 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' smoke)" = healthy ] && break; sleep 1
+          done
+          docker inspect -f '{{.State.Health.Status}}' smoke | grep -qx healthy
+          curl -fsI http://localhost:3000/ | tee smoke-headers.txt
+          grep -qi "^content-security-policy: default-src 'self'; script-src 'self';" smoke-headers.txt
+          curl -fs -X POST http://localhost:3000/api/login -H 'Content-Type: application/json' \
+            -d '{"email":"ci@example.org","password":"ci-smoke-test-pass"}' | grep -q '"token"'
+          test "$(docker exec smoke id -u)" != "0"
+          if docker exec smoke sh -c 'command -v npm'; then echo "npm should not be in the runtime image"; exit 1; fi
+          docker logs smoke > smoke-container.log 2>&1
+          docker rm -f smoke
+
+      - name: Keep scan results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-scan
+          path: |
+            trivy-image.txt
+            trivy-image.json
+            trivy-config.txt
+            smoke-headers.txt
+            smoke-container.log
+          retention-days: 90
+
+      # --- Publish ---
       - name: Log in to GitHub Container Registry
         if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -51,7 +143,7 @@ jobs:
       # sha-<commit>  -> immutable reference for rollbacks
       - name: Extract image metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE_NAME }}
           tags: |
@@ -61,12 +153,59 @@ jobs:
             type=sha,prefix=sha-
 
       - name: Build and push
-        uses: docker/build-push-action@v6
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # BuildKit attaches an SBOM and SLSA provenance to the image itself.
+          sbom: true
+          provenance: mode=max
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: SBOM (SPDX) for the published image
+        if: github.event_name != 'pull_request'
+        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          image: ${{ env.IMAGE_NAME }}@${{ steps.push.outputs.digest }}
+          format: spdx-json
+          output-file: simhub-sbom.spdx.json
+          artifact-name: simhub-sbom.spdx.json
+          upload-artifact-retention: 90
+
+      # GitHub artifact attestations need a public repository (or Enterprise
+      # Cloud for private ones); BuildKit's provenance above covers the rest.
+      - name: Attest build provenance
+        if: github.event_name != 'pull_request' && !github.event.repository.private
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+  # Release tags: gather the evidence for this exact build into the release.
+  release-evidence:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: evidence
+      - name: Attach evidence to the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd evidence
+          zip -r "../simhub-${TAG}-release-evidence.zip" .
+          cd ..
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes --verify-tag
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber "simhub-${TAG}-release-evidence.zip"

@@ -35,9 +35,13 @@ paying for a commercial platform — here is what SimHub offers:
 | **If the vendor disappears** | Nothing changes — you have the code and the data | Migration project | — |
 
 Because your entire scenario library lives in plain, human-readable JSON files
-on your own hardware, there is **no vendor lock-in and nothing leaves your
-building** — which also makes conversations with your information governance
-team considerably shorter.
+on your own hardware, there is **no vendor lock-in**, and SimHub itself sends
+nothing elsewhere: the server makes no outbound connections and the web app
+loads nothing from third parties. The one exception is optional and under your
+control: if you connect an AI assistant through the [MCP server](mcp/README.md),
+the scenarios it reads go to that assistant's provider.
+[Where SimHub data goes](docs/data-flows.md) sets out every flow for your
+information governance team.
 
 ### What SimHub is not (yet)
 
@@ -188,12 +192,18 @@ cp .env.example .env    # then edit if you need TRUST_PROXY, a different port, e
 
 docker compose up -d                     # start (pulls the image)
 docker compose ps                        # confirm STATUS shows "(healthy)"
+docker compose logs simhub               # shows the one-time setup code
 docker compose exec simhub node seed.js  # optional: load the example scenario
 ```
 
-Open **`http://<server>:3000`** and sign in — see
+Open **`http://<server>:3000`** and create the first administrator — see
 [First sign-in](#first-sign-in) below. You do not need the source checked out on
 the server.
+
+That serves plain HTTP, which is fine on one trusted machine. For a server
+other people reach over a network, use the HTTPS deployment in
+[`deploy/`](deploy/compose.https.yaml) instead: see
+[Deploying SimHub securely](docs/deployment-hardening.md).
 
 Or without compose, in one command:
 
@@ -240,10 +250,11 @@ git clone https://github.com/authorTom/simhub.git
 cd simhub
 npm install
 npm run seed     # loads a complete worked example scenario
-npm start
+npm start        # prints a one-time setup code
 ```
 
-Open **<http://localhost:3000>**. The seeded example — a full Acute Pulmonary
+Open **<http://localhost:3000>** and create the first administrator with the
+setup code. The seeded example — a full Acute Pulmonary
 Embolism scenario ("Sam Phillips") mapped to an undergraduate curriculum — is a
 good way to explore every feature before writing your own.
 
@@ -252,17 +263,28 @@ good way to explore every feature before writing your own.
 
 ### First sign-in
 
-SimHub seeds two accounts so you can get in:
+SimHub ships with **no default accounts or passwords**. On first start it
+prints a one-time **setup code** in its log (`docker compose logs simhub`, or
+the terminal running `npm start`). Open SimHub, enter the code, and choose the
+first administrator's name, email and password. Only someone who can read the
+server's log can do this, so nobody else who reaches the site can claim it
+first. The code stops working once an administrator exists.
 
-| Role | Email | Initial password |
-| :--- | :--- | :--- |
-| **Admin** | `admin@simhub.local` | `admin123` |
-| **Read-Only faculty** | `faculty@simhub.local` | `faculty123` |
+To provision the administrator without the browser step (automated installs),
+set `SIMHUB_ADMIN_EMAIL` and `SIMHUB_ADMIN_PASSWORD_FILE` (a Docker secret) or
+`SIMHUB_ADMIN_PASSWORD` before the first start.
 
-These initial passwords are **provisional**: each account must set its own
-password at first sign-in before anything else works. The same applies to any
-account an Admin later creates or resets — so a default or temporary password
-can never quietly linger.
+Everyone else is added by an administrator on the **Users** page. Passwords an
+administrator sets are **provisional**: the owner must choose their own at
+first sign-in before anything else works. Anyone can turn on **two-step
+sign-in** (a code from an authenticator app) from the account menu, and
+`SIMHUB_REQUIRE_MFA` can make it compulsory.
+
+> **Upgrading from an earlier release?** If the old `admin@simhub.local` or
+> `faculty@simhub.local` account still has its published default password and
+> was never signed into, it is now locked. Sign in with another administrator
+> and set it a new password, or use the setup code SimHub prints when no
+> usable administrator is left.
 
 ### User roles
 
@@ -277,7 +299,16 @@ can never quietly linger.
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `PORT` | `3000` | Port the server listens on |
-| `TRUST_PROXY` | *(unset)* | Set to `1` behind a reverse proxy, so login rate-limiting sees real client addresses |
+| `TRUST_PROXY` | *(unset)* | Set to `1` behind a reverse proxy, so rate-limiting and the audit trail see real client addresses and HTTPS is recognised |
+| `SIMHUB_REQUIRE_HTTPS` | *(off)* | `1` refuses plain HTTP (GETs redirect to HTTPS) |
+| `SIMHUB_COOKIE_SECURE` | *(automatic)* | `1` always marks the session cookie `Secure` |
+| `SIMHUB_REQUIRE_MFA` | `off` | `admins` or `all` makes two-step sign-in compulsory |
+| `SIMHUB_SESSION_IDLE_HOURS` | `8` | Sign out after this long without activity |
+| `SIMHUB_SESSION_MAX_HOURS` | `12` | Sign out this long after sign-in, however active |
+| `SIMHUB_ADMIN_EMAIL`, `SIMHUB_ADMIN_PASSWORD(_FILE)` | *(unset)* | First administrator, instead of the setup code |
+| `SIMHUB_AUDIT_STDOUT` | `1` | `0` keeps audit entries out of stdout |
+| `SIMHUB_DATA_DIR` | `./data` | Where all data is kept |
+| `SIMHUB_BACKUP_KEY(_FILE)` | *(unset)* | Key for encrypted backups |
 
 Copy [`.env.example`](.env.example) to `.env` and adjust. Everything else —
 scenarios, programmes, users, roles — is managed inside the app.
@@ -288,14 +319,21 @@ For a single sim suite, the Docker quick start above (or `npm start` on any
 spare machine — modest hardware is fine) is genuinely enough. For a shared
 departmental installation:
 
-- **Put it behind HTTPS.** Run a reverse proxy (nginx, Caddy, IIS) in front of
-  SimHub and terminate TLS there. Sign-in uses bearer tokens and assumes an
-  encrypted transport.
+- **Put it behind HTTPS.** [`deploy/compose.https.yaml`](deploy/compose.https.yaml)
+  runs SimHub behind Caddy with automatic certificates and a locked-down
+  container; [Deploying SimHub securely](docs/deployment-hardening.md) covers
+  nginx and other proxies, and has a checklist.
 - **Set `TRUST_PROXY=1`** when behind a proxy. Leave it unset when clients
   connect directly.
-- **Protect the `data/` folder.** It holds password hashes and session tokens.
-  It is never served over the web, but restrict filesystem permissions to the
-  service account and include it in backups.
+- **Turn on two-step sign-in** for administrators at least
+  (`SIMHUB_REQUIRE_MFA=admins`).
+- **Ship the audit trail.** Audit entries are written to `data/audit/` and to
+  stdout; send container logs to your central log platform.
+- **Protect the `data/` folder.** It holds password hashes, two-step secrets
+  and session hashes. It is never served over the web; SimHub writes its
+  credential files owner-only. Encrypt the disk it lives on.
+- **One organisation per installation.** Programmes organise content; they
+  don't separate organisations from each other.
 - **Restarts are painless.** Active sign-ins persist across restarts and
   redeploys, so updating SimHub does not sign your faculty out mid-session.
 - **Monitoring.** `GET /api/health` is an unauthenticated liveness endpoint for
@@ -365,12 +403,24 @@ npm run test:ui       # Puppeteer end-to-end: full scenario wizard save flow
 npm run test:ux       # Puppeteer: library search, field validation, unsaved changes, missing data, routes, layout widths
 npm run test:editor   # Puppeteer: editor navigation and focus, completion links, timing, drafts, review, phase cards, ASPiH, older records, phone layout
 npm run test:manikin  # Puppeteer: Manikin panel, Manikin tab, LLEAP export downloads, versions, bulk export, import, phone layout
+npm run test:reviews  # Puppeteer: Reviews page, filters, bulk review and reschedule, CSV, roles
+npm run test:security # Starts its own servers: first-time setup, fail-closed accounts, cookie sessions and CSRF, cross-site blocking, session expiry, two-step sign-in, audit trail, CSP (with PDF export)
+npm run restore:drill -- --ephemeral-key   # backup, encrypted restore and boot on the restored copy
 npm run screenshots   # regenerate the README screenshots
+```
+
+The API and browser suites (except `test:security`, which runs its own
+servers) expect SimHub running with the test administrator:
+
+```bash
+SIMHUB_DATA_DIR=/tmp/simhub-test npm run dev   # admin@simhub.local / admin123, for tests only
 ```
 
 The UI tests and screenshots need Google Chrome installed in a standard
 location. The API and UI suites create and delete their own records, so run
-them against a disposable copy of `data/`, not a live library.
+them against a disposable data directory (as above), not a live library. CI
+runs all of them, plus dependency, secret and container scans, before any image
+is published.
 
 ### Manikin catalogue
 
@@ -392,27 +442,41 @@ SimHub settings to Laerdal responses is the short `SPEC` list in
 
 ## Security
 
-Built in already: salted scrypt password hashing, brute-force login throttling,
-8-hour sliding sessions with revocation on password change or account removal,
-server-side role enforcement, path-traversal and stored-XSS protections, and
-last-admin lockout guards.
+No default accounts (first-time setup needs a code from the server log),
+salted scrypt password hashing, brute-force throttling, optional or enforced
+two-step sign-in, HttpOnly cookie sessions with CSRF protection and both idle
+and absolute expiry, a strict Content Security Policy with no third-party
+assets, server-side role enforcement, a hash-chained audit trail, encrypted
+backups, and a server that refuses to start on a damaged accounts file.
+
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability, patch
+deadlines and known limitations, and [Deploying SimHub securely](docs/deployment-hardening.md)
+for running it in production.
 
 ## Backing up
 
-All scenarios, programmes, attached files, users and sessions are stored in the `simhub-data`
-named volume — **the container itself is disposable**. You can delete and
-recreate it, or update the image, without losing anything.
+All scenarios, programmes, attached files, users and the audit trail are stored
+in the `simhub-data` named volume — **the container itself is disposable**.
+You can delete and recreate it, or update the image, without losing anything.
 
-- **From the app**: Admins get one-click **Export** (downloads the whole
-  scenario library as a single JSON file) and **Import** from the dashboard
-  sidebar. The export holds scenario text only, not attached files or earlier
-  versions; back up the volume (below) to keep those.
-- **At the infrastructure level**:
+- **Encrypted backups**: `scripts/backup.js` writes the whole data directory
+  to one AES-256-GCM encrypted, checksummed file; `scripts/restore.js` checks
+  and restores it; `scripts/restore-drill.js` proves a restore works and times
+  it. Make a key with `node scripts/backup.js --generate-key` and keep it away
+  from the backups.
 
   ```bash
-  docker run --rm -v simhub-data:/data -v "$PWD":/backup alpine \
-    tar czf /backup/simhub-data-backup.tar.gz -C /data .
+  docker compose exec simhub node scripts/backup.js --out /backups --keep 30
   ```
+
+  [Backup and recovery](docs/backup-and-recovery.md) covers scheduling,
+  off-site copies, restoring, restore drills, recovery objectives and
+  encryption at rest.
+- **From the app**: Admins get one-click **Export** (downloads the whole
+  scenario library as a single JSON file) and **Import** from the dashboard
+  sidebar. The export holds scenario text only, not accounts, attached files
+  or earlier versions, and isn't encrypted, so it's a way to move scenarios,
+  not a backup.
 
 Deleted scenarios go to a recycle bin, where an Admin can restore them (with
 their files) or erase them permanently (which also deletes their files and

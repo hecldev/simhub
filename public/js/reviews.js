@@ -581,7 +581,7 @@ Object.assign(components, {
           <textarea id="rv-notes" rows="3" maxlength="${simRules.MAX_REVIEW_NOTES}" placeholder="What was checked or changed, e.g. “Updated to the 2026 sepsis guideline”"></textarea>
         </div>
         <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+          <button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button>
           <button type="submit" class="btn btn-primary" id="rv-review-submit">${single ? 'Record review' : `Record review for ${scenarios.length}`}</button>
         </div>
       </form>`;
@@ -698,7 +698,7 @@ Object.assign(components, {
           <textarea id="rv-reason" rows="2" maxlength="${simRules.MAX_REVIEW_NOTES}" placeholder="e.g. Waiting for the new national guideline"></textarea>
         </div>
         <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+          <button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button>
           <button type="submit" class="btn btn-primary" id="rv-reschedule-submit">Change due date</button>
         </div>
       </form>`;
@@ -815,7 +815,7 @@ Object.assign(components, {
         </section>
 
         <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+          <button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button>
           <button type="submit" class="btn btn-primary" id="rv-rename-submit">Rename</button>
         </div>
       </form>`;
@@ -970,7 +970,7 @@ Object.assign(components, {
           <p class="form-help">Clears the review dates, reviewer and clinical and educational sign-off, so the copy shows as needing review until someone checks it.</p>
         </div>
         <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+          <button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button>
           <button type="submit" class="btn btn-primary" id="rv-copy-submit">${single ? 'Create copy' : `Create ${scenarios.length} copies`}</button>
         </div>
       </form>`;
@@ -1084,7 +1084,7 @@ Object.assign(components, {
       ${log.length ? `<ol class="rv-timeline">${log.map(entryHtml).join('')}</ol>` : `
         <p class="empty-note">No reviews recorded in SimHub yet.${simRules.readDate(s.lastReviewed).state === 'ok' ? ` The last review (${fmt(s.lastReviewed)}) was entered before review history was kept.` : ''} Reviews recorded here, and new last-reviewed dates saved in the editor, are listed as they happen.</p>`}
       <div class="modal-actions">
-        <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Close</button>
+        <button type="button" class="btn btn-secondary" data-click="components.closeModal">Close</button>
         ${canEdit ? '<button type="button" class="btn btn-primary" id="rv-history-record"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i> Record review</button>' : ''}
       </div>`;
     document.getElementById('rv-history-record')?.addEventListener('click', () => {

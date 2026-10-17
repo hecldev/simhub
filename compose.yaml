@@ -1,6 +1,10 @@
 # SimHub -- departmental deployment.
 #
+# Plain HTTP on a trusted network. For anything reachable beyond that, use
+# deploy/compose.https.yaml (Caddy + automatic HTTPS) instead.
+#
 #   docker compose up -d                             start (pulls the published image)
+#   docker compose logs simhub                       first start: the one-time setup code
 #   docker compose pull && docker compose up -d      update to the latest image
 #   docker compose exec simhub node seed.js          load the example scenario
 #   docker compose ps                                check status (look for "healthy")
@@ -39,10 +43,14 @@ services:
       # Production defaults. Override in .env if needed.
       NODE_ENV: production
       # TRUST_PROXY: "1"   # set when behind a reverse proxy (see .env.example)
+      SIMHUB_REQUIRE_MFA: ${SIMHUB_REQUIRE_MFA:-off}
+      SIMHUB_ADMIN_EMAIL: ${SIMHUB_ADMIN_EMAIL:-}
+      SIMHUB_ADMIN_PASSWORD_FILE: ${SIMHUB_ADMIN_PASSWORD_FILE:-}
 
     volumes:
-      # All scenarios, programmes, users and sessions live here. A named volume
-      # survives image updates and rebuilds; back it up regularly.
+      # All scenarios, programmes, users, sessions and the audit trail live
+      # here. A named volume survives image updates and rebuilds; back it up
+      # with scripts/backup.js (see docs/backup-and-recovery.md).
       - simhub-data:/app/data
 
     healthcheck:
