@@ -196,6 +196,14 @@ const vitals = {
       };
       chart.addEventListener('pointerover', (e) => { const hit = e.target.closest('.trend-hit'); if (hit) show(hit); });
       chart.addEventListener('pointerleave', clear);
+      chart.clearTip = clear;
     });
+    // Escape hides any tooltip without moving the pointer (WCAG 1.4.13).
+    if (!this._escBound) {
+      this._escBound = true;
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') document.querySelectorAll('[data-trend]').forEach(c => c.clearTip?.());
+      });
+    }
   }
 };

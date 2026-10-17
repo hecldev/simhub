@@ -545,6 +545,9 @@ async function run() {
     await wait(600);
     check((await visibleIds()).length >= 5, 'Read-Only faculty can see the schedule');
     check((await page.$$('[data-review-select]')).length === 0, 'Read-Only faculty get no selection checkboxes');
+    // Menus close on scroll, so bring the row into view before opening one.
+    await page.$eval(`[data-review-menu="${F.over.id}"]`, el => el.scrollIntoView({ block: 'center' }));
+    await wait(150);
     await page.click(`[data-review-menu="${F.over.id}"]`);
     await page.waitForSelector('.popover-menu');
     const roMenu = await page.$eval('.popover-menu', el => el.innerText);
@@ -572,6 +575,8 @@ async function run() {
     await wait(600);
     const editable = await page.$$eval('[data-review-select]', els => els.map(e => e.dataset.reviewSelect));
     check(editable.includes(F.over.id) && !editable.includes(F.later.id) && !editable.includes(F.undated.id), 'An Editor can select only scenarios in their programmes');
+    await page.$eval(`[data-review-menu="${F.later.id}"]`, el => el.scrollIntoView({ block: 'center' }));
+    await wait(150);
     await page.click(`[data-review-menu="${F.later.id}"]`);
     await page.waitForSelector('.popover-menu');
     const edMenu = await page.$eval('.popover-menu', el => el.innerText);

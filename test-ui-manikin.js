@@ -97,7 +97,9 @@ async function run() {
     await page.evaluate(() => components.goToStep('tab-progression'));
     check(await page.$eval('#form-manikin-model', el => el.value) === 'SimMan3G', 'The Progression step has a Simulator choice, SimMan 3G by default');
     check(await page.evaluate(() => components.isEditorDirty()) === false, 'Opening a scenario without manikin settings leaves nothing unsaved');
-    await page.evaluate(() => components.phaseCards().forEach(c => components.setPhaseExpanded(c, true)));
+    await page.evaluate(() => { components.phaseCards()[0].querySelector('.phase-manikin').open = true; });
+    await wait(100);
+    check(await page.evaluate(() => components.phaseCards().every(c => c.querySelector('.phase-manikin').open)), 'Opening Manikin in one phase opens it in every phase');
     const [p1, p2] = await page.$$('#phases-repeater > .phase-editor');
     check(/HR 110 · BP 130\/80 · RR 24 · SpO₂ 94% · Temp 37/.test(await p1.$eval('.mk-readout', el => el.textContent)), 'The panel says what the observations will set');
     await p1.$eval('.phase-vital-bp', el => { el.value = '130'; el.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -109,6 +111,7 @@ async function run() {
     await p2.$eval('.phase-mk-trend', el => { el.value = '60'; el.dispatchEvent(new Event('change', { bubbles: true })); });
     await p2.$eval('.phase-mk-notes', el => { el.value = 'Start CPR prompt'; el.dispatchEvent(new Event('input', { bubbles: true })); });
     check(await page.evaluate(() => components.isEditorDirty()) === true, 'Changing a manikin setting counts as an unsaved change');
+    check(/1 more setting/.test(await p1.$eval('.phase-mk-summary', el => el.textContent)) && /VF|fibrillation/i.test(await p2.$eval('.phase-mk-summary', el => el.textContent)), 'The folded Manikin line says what each phase sets');
     await shot('manikin-editor.png', { fullPage: true });
     await tap('#btn-save-draft');
     await page.waitForFunction(() => /Saved at/.test(document.getElementById('editor-save-state').textContent), { timeout: 8000 });

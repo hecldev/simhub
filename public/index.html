@@ -50,6 +50,7 @@
             <label for="login-password">Password</label>
             <input type="password" id="login-password" required autocomplete="current-password">
           </div>
+          <p class="field-error login-error" id="login-error" role="alert" hidden></p>
           <button type="submit" class="btn btn-primary btn-lg btn-block">Sign in</button>
         </form>
         <p class="login-foot">Accounts are created by your SimHub administrator.</p>
@@ -59,6 +60,7 @@
 
   <!-- 2. APPLICATION SHELL -->
   <div id="app-shell" class="app-container" style="display: none;">
+    <a class="skip-link" href="#main-content" onclick="event.preventDefault(); app.skipToMain()">Skip to main content</a>
     <header class="app-header">
       <div class="logo-section">
         <span class="brand-mark" aria-hidden="true"><i class="fa-solid fa-heart-pulse"></i></span>
@@ -85,24 +87,28 @@
 
       <div class="user-profile">
         <div class="user-menu" id="user-menu">
-          <button class="user-chip-btn" id="user-chip" onclick="app.toggleUserMenu(event)" aria-haspopup="menu" aria-expanded="false" aria-controls="user-dropdown">
+          <button class="user-chip-btn" id="user-chip" onclick="app.toggleUserMenu(event)" aria-expanded="false" aria-controls="user-dropdown">
             <span class="user-avatar" id="user-avatar" aria-hidden="true">?</span>
             <span class="user-chip-name" id="user-display-name">Clinical Faculty</span>
             <span id="user-display-badge" class="badge badge-readonly">Read-Only</span>
             <i class="fa-solid fa-chevron-down user-chip-caret" aria-hidden="true"></i>
           </button>
-          <div class="user-dropdown" id="user-dropdown" role="menu" style="display: none;">
+          <div class="user-dropdown" id="user-dropdown" style="display: none;">
             <div class="user-dropdown-meta">
               <span class="user-dropdown-name" id="user-dropdown-name">Clinical Faculty</span>
               <span class="text-xs muted" id="user-dropdown-email"></span>
             </div>
-            <button class="user-dropdown-item" role="menuitem" onclick="app.closeUserMenu(); tour.replay()">
+            <button type="button" class="user-dropdown-item" onclick="app.closeUserMenu(); tour.replay()">
               <i class="fa-solid fa-compass" aria-hidden="true"></i> Take the tour
             </button>
-            <button class="user-dropdown-item" role="menuitem" onclick="app.openChangePassword()">
+            <button type="button" class="user-dropdown-item" aria-pressed="true" id="slash-shortcut-toggle" onclick="app.toggleSlashShortcut()">
+              <i class="fa-solid fa-keyboard" aria-hidden="true"></i> <span>Press <kbd>/</kbd> to search</span>
+              <i class="fa-solid fa-check user-dropdown-check" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="user-dropdown-item" onclick="app.openChangePassword()">
               <i class="fa-solid fa-key" aria-hidden="true"></i> Change password
             </button>
-            <button class="user-dropdown-item" role="menuitem" onclick="app.logout()">
+            <button type="button" class="user-dropdown-item" onclick="app.logout()">
               <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i> Sign out
             </button>
           </div>
@@ -110,7 +116,7 @@
       </div>
     </header>
 
-    <main>
+    <main id="main-content" tabindex="-1">
       <!-- VIEW: DASHBOARD (programmes) -->
       <section id="view-dashboard" class="view-section active">
         <div class="dashboard-grid">

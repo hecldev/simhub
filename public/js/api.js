@@ -30,6 +30,12 @@ const api = {
       throw error;
     }
     
+    // Every signed-in request renews the session on the server; remember
+    // when, across tabs, so the app can warn before it runs out.
+    if (this.token) {
+      try { localStorage.setItem('simhub_activity', String(Date.now())); } catch { /* storage blocked */ }
+    }
+
     // Express returns 204 or empty sometimes
     const text = await response.text();
     return text ? JSON.parse(text) : {};

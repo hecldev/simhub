@@ -4,6 +4,7 @@ const app = {
   init() {
     // 1. Check Authentication on Load
     this.checkSession();
+    components.watchScrollRegions();
 
     // 2. Setup Login Form Handler
     const loginForm = document.getElementById('login-form');
@@ -11,9 +12,13 @@ const app = {
       loginForm.addEventListener('submit', (e) => this.handleLogin(e));
     }
 
-    // 3. "/" focuses the search on the programme dashboard or a programme's list
+    // 3. "/" focuses the search on the programme dashboard or a programme's
+    // list. A single-key shortcut, so it can be turned off in the account
+    // menu (WCAG 2.1.4), e.g. by someone using speech input.
+    this.applySlashShortcut();
     document.addEventListener('keydown', (e) => {
-      if (e.key !== '/' || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+      if (e.key !== '/' || !this.slashShortcutOn() || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.target.isContentEditable) return;
       const searchId = { dashboard: 'programme-search', programme: 'scenario-search', planner: 'planner-search', reviews: 'review-search' }[this.currentView];
       const search = searchId && document.getElementById(searchId);
       if (search) {
@@ -27,8 +32,17 @@ const app = {
       const menu = document.getElementById('user-menu');
       if (menu && !menu.contains(e.target)) this.closeUserMenu();
     });
+    // The account panel is a disclosure: Escape closes it (focus back on its
+    // button), and so does moving focus out of it.
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') this.closeUserMenu();
+      if (e.key !== 'Escape') return;
+      const inside = document.getElementById('user-menu')?.contains(document.activeElement);
+      const open = document.getElementById('user-dropdown')?.style.display === 'block';
+      this.closeUserMenu();
+      if (open && inside) document.getElementById('user-chip')?.focus();
+    });
+    document.getElementById('user-menu')?.addEventListener('focusout', (e) => {
+      if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) this.closeUserMenu();
     });
 
     // 5. Escape or a backdrop click dismisses an open (non-forced) modal.
@@ -106,6 +120,23 @@ const app = {
     }
   },
 
+  slashShortcutOn() {
+    try { return localStorage.getItem('simhub_slash_shortcut') !== 'off'; } catch { return true; }
+  },
+
+  applySlashShortcut() {
+    const on = this.slashShortcutOn();
+    document.body.classList.toggle('no-slash-shortcut', !on);
+    document.getElementById('slash-shortcut-toggle')?.setAttribute('aria-pressed', String(on));
+  },
+
+  toggleSlashShortcut() {
+    const on = !this.slashShortcutOn();
+    try { localStorage.setItem('simhub_slash_shortcut', on ? 'on' : 'off'); } catch { /* storage blocked */ }
+    this.applySlashShortcut();
+    this.showToast(on ? 'Pressing / now jumps to search.' : 'The / shortcut is off.', 'success');
+  },
+
   openChangePassword() {
     this.closeUserMenu();
     components.openChangePasswordModal();
@@ -129,12 +160,27 @@ const app = {
     const email = document.getElementById('login-email').value;
     const password = document.getElementById('login-password').value;
 
+    // A failed sign-in is said in the form, beside the fields it concerns,
+    // and stays until the next attempt.
+    const error = document.getElementById('login-error');
+    const fields = ['login-email', 'login-password'].map(id => document.getElementById(id));
+    const showError = (message) => {
+      error.hidden = !message;
+      error.innerHTML = message ? '<i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ' : '';
+      if (message) error.append(message);
+      fields.forEach(f => {
+        if (message) { f.setAttribute('aria-invalid', 'true'); f.setAttribute('aria-describedby', 'login-error'); }
+        else { f.removeAttribute('aria-invalid'); f.removeAttribute('aria-describedby'); }
+      });
+    };
+    showError('');
     try {
       const user = await api.login(email, password);
       // Silent success: the dashboard greets the user by name.
       this.onLoginSuccess(user);
     } catch (err) {
-      this.showToast(err.message, 'error');
+      showError(err.message);
+      fields[1].focus();
     }
   },
 
@@ -142,9 +188,12 @@ const app = {
     // Hide login screen
     document.getElementById('login-screen').style.display = 'none';
     document.getElementById('app-shell').style.display = 'grid';
+    this.startSessionWatch();
 
     // Populate user details in Header
     document.getElementById('user-display-name').innerText = user.name;
+    // Named as it reads (name and role) even when narrow screens hide both.
+    document.getElementById('user-chip').setAttribute('aria-label', `${user.name} ${user.role}, account menu`);
     document.getElementById('user-dropdown-name').innerText = user.name;
     document.getElementById('user-dropdown-email').innerText = user.email || '';
     const avatar = document.getElementById('user-avatar');
@@ -184,7 +233,89 @@ const app = {
     tour.offer();
   },
 
+  // "Skip to main content": focus the open page's heading (or main). The
+  // link handles this itself because addresses are hash routes.
+  skipToMain() {
+    const target = document.querySelector('main > .view-section.active h1') || document.getElementById('main-content');
+    if (!target.hasAttribute('tabindex')) target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'start' });
+  },
+
+  // --- Session time limit (WCAG 2.2.1) ---
+  // The server ends a session after 8 hours without a request (server.js,
+  // SESSION_TTL_MS). Two minutes before that, a notice offers to stay
+  // signed in; one click renews the session, as often as needed.
+  SESSION_TTL_MS: 8 * 60 * 60 * 1000,
+  SESSION_WARN_MS: 2 * 60 * 1000,
+
+  startSessionWatch() {
+    try { localStorage.setItem('simhub_activity', String(Date.now())); } catch { /* storage blocked */ }
+    clearInterval(this._sessionTimer);
+    this._sessionTimer = setInterval(() => this.checkSessionTime(), 15000);
+  },
+
+  stopSessionWatch() {
+    clearInterval(this._sessionTimer);
+    this.hideSessionNotice();
+  },
+
+  lastActivity() {
+    try { return Number(localStorage.getItem('simhub_activity')) || Date.now(); } catch { return Date.now(); }
+  },
+
+  checkSessionTime() {
+    const left = this.SESSION_TTL_MS - (Date.now() - this.lastActivity());
+    if (left > this.SESSION_WARN_MS) { this.hideSessionNotice(); return; }
+    this.showSessionNotice(left <= 0);
+  },
+
+  showSessionNotice(ended) {
+    let box = document.getElementById('session-notice');
+    const state = ended ? 'ended' : 'warn';
+    if (box?.dataset.state === state) return;
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'session-notice';
+      box.className = 'session-notice';
+      box.setAttribute('role', 'alertdialog');
+      box.setAttribute('aria-labelledby', 'session-notice-text');
+      document.body.appendChild(box);
+      this._sessionReturnFocus = document.activeElement;
+    }
+    box.dataset.state = state;
+    const at = new Date(this.lastActivity() + this.SESSION_TTL_MS).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    box.innerHTML = ended
+      ? `<p id="session-notice-text"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> You’ve been signed out after 8 hours without activity. Copy anything you haven’t saved, then sign in again.</p>
+         <button type="button" class="btn btn-primary btn-sm" id="session-signin">Sign in again</button>`
+      : `<p id="session-notice-text"><i class="fa-regular fa-clock" aria-hidden="true"></i> For your security, you’ll be signed out at ${at} because nothing has been saved or opened for nearly 8 hours.</p>
+         <button type="button" class="btn btn-primary btn-sm" id="session-stay">Stay signed in</button>`;
+    document.getElementById('session-stay')?.addEventListener('click', () => this.staySignedIn());
+    document.getElementById('session-signin')?.addEventListener('click', () => location.reload());
+    box.querySelector('button').focus();
+  },
+
+  hideSessionNotice() {
+    const box = document.getElementById('session-notice');
+    if (!box) return;
+    const hadFocus = box.contains(document.activeElement);
+    box.remove();
+    if (hadFocus) components.restoreFocus(this._sessionReturnFocus);
+    this._sessionReturnFocus = null;
+  },
+
+  async staySignedIn() {
+    try {
+      await api.request('/api/me');
+      this.hideSessionNotice();
+      this.showToast('You’re still signed in.', 'success');
+    } catch {
+      this.showSessionNotice(true);
+    }
+  },
+
   showLoginScreen() {
+    this.stopSessionWatch();
     this.routeReady = false;
     document.getElementById('login-screen').style.display = 'flex';
     document.getElementById('app-shell').style.display = 'none';
@@ -271,6 +402,7 @@ const app = {
       return false;
     }
 
+    if (viewId !== this.currentView) this.clearActionToasts();
     this.currentView = viewId;
     const backToTop = document.getElementById('btn-back-to-top');
     if (backToTop) backToTop.hidden = true;
@@ -510,28 +642,50 @@ const app = {
     text.textContent = message;
     toast.append(icon, text);
 
+    // A toast with an action (Undo, Open) has no time limit: it stays until
+    // it's used, dismissed (its × or Escape) or the page changes, so anyone
+    // can reach it, however long that takes (WCAG 2.2.1). Plain messages
+    // fade after `duration`; the live region has already announced them.
+    const opener = document.activeElement;
     let closed = false;
     const close = () => {
       if (closed) return;
       closed = true;
+      const hadFocus = toast.contains(document.activeElement);
       toast.classList.add('toast-leaving');
       toast.addEventListener('animationend', () => toast.remove(), { once: true });
       setTimeout(() => toast.remove(), 300); // fallback (reduced motion)
+      if (hadFocus) components.restoreFocus(opener);
     };
+    toast.close = close;
     if (action) {
+      toast.classList.add('is-sticky');
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'toast-action';
       btn.textContent = action.label;
       btn.addEventListener('click', () => { close(); action.onClick(); });
-      toast.appendChild(btn);
+      const dismiss = document.createElement('button');
+      dismiss.type = 'button';
+      dismiss.className = 'toast-dismiss';
+      dismiss.setAttribute('aria-label', 'Dismiss');
+      dismiss.title = 'Dismiss';
+      dismiss.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
+      dismiss.addEventListener('click', close);
+      toast.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+      toast.append(btn, dismiss);
     }
     container.appendChild(toast);
 
     // Keep the stack tidy if messages arrive in bursts.
     while (container.children.length > 4) container.firstElementChild.remove();
 
-    setTimeout(close, duration);
+    if (!action) setTimeout(close, duration);
+  },
+
+  // A new page makes any Undo or Open offer out of date.
+  clearActionToasts() {
+    document.querySelectorAll('#toast-container .toast.is-sticky').forEach(t => t.close?.());
   },
 
   // --- CONFIRMATION DIALOG ---

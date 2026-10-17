@@ -4,6 +4,27 @@ All notable changes to SimHub are documented in this file, newest first.
 
 ---
 
+## [2026-10-17] - WCAG 2.2 AA
+
+*   **No Time Limits on Undo**: A notification with **Undo** or **Open** no longer disappears after a few seconds. It stays until you use it, dismiss it (its new × button, or Escape) or move to another page, so anyone can reach it however long it takes. Plain messages still fade.
+*   **Stay Signed In**: Two minutes before a session ends (after 8 hours without activity), a notice says when and offers **Stay signed in**. If the session does end, it says so instead of saves failing quietly.
+*   **Skip to Main Content**: The first Tab on every page offers a link that jumps past the top bar to the page's heading.
+*   **Clearer Keyboard Focus**: Text fields and search boxes show focus with a stronger 2px teal edge, and items in ⋯ menus now show a focus ring rather than only a faint background.
+*   **Focus Never Hidden**: In the Progression step, fields reached with Tab or Shift+Tab land below the pinned phase header, never under it.
+*   **Sign-in Errors in the Form**: A failed sign-in is now explained under the fields, stays until the next try, and is tied to both fields for screen readers, instead of a notification that faded.
+*   **“/” Shortcut Can Be Turned Off**: The account panel has **Press / to search**; turning it off stops the key jumping to search (useful with speech input) and hides the “/” hints.
+*   **Account Panel**: It's now announced as what it is (a button that shows a panel of actions) rather than as a menu that arrow keys didn't move through. Its button is named for screen readers on phones, where the name and role are hidden. Escape returns focus to it, and tabbing away closes it.
+*   **Wide Tables on Phones**: Tables that scroll sideways (faculty roles, ASPiH mapping, version and review history, the Manikin tab's settings table) can now be focused and scrolled with the keyboard. The Manikin tab and the organiser board no longer widen the page on a 320px screen.
+*   **Vitals Chart Tooltip**: Escape closes it.
+*   **Tests**: Two Reviews browser tests now bring a row into view before opening its menu, as the others do, so they no longer fail intermittently when the row sits at the bottom edge of the window.
+
+## [2026-10-17] - Simpler Progression Step
+
+*   **One Phase at a Time**: The Progression step now shows a row of phase tabs (P1 · duration, the name and its target observations) above a single phase, instead of a list of cards that each opened in place. Choose a tab, or use the arrow keys, to switch phases; **Add phase** ends the row. Expand all / Collapse all are gone.
+*   **A Natural Order**: Each phase reads top to bottom as basics (name, duration, entry trigger), **Patient** (observations and presentation), **Learners** (investigations, expected actions, rescue prompts), then **Manikin**. The foot of each phase offers **Previous phase** and **Next phase** by name, or **Add another phase** on the last one. The phase's name, position ("Phase 2 of 3") and tools (move earlier or later, duplicate, delete) stay pinned under the top bar while you scroll.
+*   **Manikin Folded Away**: Manikin settings sit at the end of each phase behind one line saying what the phase sets ("Sinus Rhythm · 2 more settings") or what needs fixing; a phase tab shows a warning icon when its settings have a problem. Opening Manikin in one phase opens it in all of them. The **Simulator** choice is now a compact select beside the phase tabs.
+*   **Less Repetition**: Investigation, action and prompt rows show their labels once, on the first row (screen readers still hear every label; phones still show them on every row), and unused blocks are just their **Add …** prompts side by side.
+
 ## [2026-10-16] - Manikin Programming and LLEAP Export
 
 *   **Manikin Settings per Phase**: Each phase in Scenario progression is now also a patient state for the manikin. HR, RR, SpO₂, BP and temperature are read from the phase's observations, so nothing is typed twice. A new **Manikin** panel in each phase adds the heart rhythm, EtCO₂ and how long the manikin takes to reach the values (at once, or over 30 seconds to 15 minutes), with **More settings** grouped as Heart, Breathing, Airway, Eyes and neurology, Bleeding, sweat and secretions, Sounds, Temperature and Invasive monitoring, and operator notes. Switches offer Unchanged / On / Off; blank settings carry over from the previous phase. As you type, the panel says what the observations will set, or what can't be used ("BP “95” has no diastolic").

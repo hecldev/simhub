@@ -995,6 +995,42 @@ const components = {
     this.restoreFocus(state.returnFocus, state.key);
   },
 
+  // Tables that scroll sideways (on narrow screens) can be scrolled from
+  // the keyboard only if they can take focus (WCAG 2.1.1). One that
+  // overflows becomes a focusable region named after its heading; one that
+  // fits stays out of the tab order. Re-checked whenever it changes size.
+  watchScrollRegions() {
+    const SEL = '.table-scroll, .mk-table-wrap';
+    const label = (w) => {
+      for (let el = w.previousElementSibling; el; el = el.previousElementSibling) {
+        if (/^H[2-5]$/.test(el.tagName)) return el.textContent.trim();
+      }
+      const own = w.closest('section, .card-inset')?.querySelector('h2, h3, h4');
+      return own ? own.textContent.trim() : '';
+    };
+    const mark = (w) => {
+      const over = w.scrollWidth > w.clientWidth + 1;
+      if (over && w.dataset.scrollRegion !== '1') {
+        w.dataset.scrollRegion = '1';
+        w.tabIndex = 0;
+        w.setAttribute('role', 'region');
+        const name = label(w);
+        w.setAttribute('aria-label', name ? `${name} (scrolls sideways)` : 'Table (scrolls sideways)');
+      } else if (!over && w.dataset.scrollRegion === '1') {
+        delete w.dataset.scrollRegion;
+        ['tabindex', 'role', 'aria-label'].forEach(a => w.removeAttribute(a));
+      }
+    };
+    const resize = new ResizeObserver(entries => entries.forEach(e => mark(e.target)));
+    const scan = () => document.querySelectorAll(SEL).forEach(w => {
+      if (w._watched) return;
+      w._watched = true;
+      resize.observe(w);
+    });
+    new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
+    scan();
+  },
+
   // Focus `el`, or whatever now matches `key`, or the open page's heading.
   restoreFocus(el, key) {
     const usable = (x) => x && x.isConnected && x !== document.body && !x.closest('[inert], [hidden]') && x.getClientRects().length > 0;
@@ -2214,7 +2250,7 @@ const components = {
     if (!el) return;
     const step = el.closest('.form-tab-group')?.id;
     if (step && step !== this.currentFormTab) this.switchEditorTab(step);
-    const field = [...el.querySelectorAll('input:not([type="hidden"]), textarea, select, .phase-toggle')].find(f => f.offsetParent !== null);
+    const field = [...el.querySelectorAll('input:not([type="hidden"]), textarea, select')].find(f => f.offsetParent !== null);
     const add = document.querySelector(`[data-add-for="${targetId}"]`);
     const target = field || add || el;
     target.focus({ preventScroll: true });
@@ -2587,11 +2623,12 @@ const components = {
   },
 
   // --- Progression phases ---
-  // An ordered list of cards. Collapsed, a card shows the phase's name,
-  // duration, entry trigger and target observations; expanded, every field
-  // with a visible label. Cards move up and down, duplicate, and delete with
-  // Undo, without losing anything typed (cards move as they are; a duplicate
-  // is built from the card's collected data).
+  // One phase is edited at a time. A strip of tabs (P1 · duration · name ·
+  // observations) above the editor picks the phase; the panel below holds
+  // its fields in the order an author thinks of them: basics, the patient,
+  // what learners do, then the manikin, folded away. Phases move earlier and
+  // later, duplicate, and delete with Undo, without losing anything typed
+  // (panels move as they are; a duplicate is built from the collected data).
 
   MAX_PHASES: 20,
 
@@ -2630,24 +2667,19 @@ const components = {
           <button type="button" class="add-prompt" data-phase-add="${kind}"><i class="fa-solid fa-plus" aria-hidden="true"></i> ${addLabel}</button>
         </div>`;
     return `
-      <div class="phase-card-head">
-        <button type="button" class="phase-toggle" id="${id('toggle')}" aria-expanded="false" aria-controls="${id('body')}">
-          <span class="phase-index" aria-hidden="true">P1</span>
-          <span class="phase-head-text">
-            <span class="phase-head-name"></span>
-            <span class="phase-head-meta"></span>
-            <span class="phase-head-obs"></span>
-          </span>
-          <i class="fa-solid fa-chevron-down phase-chevron" aria-hidden="true"></i>
-        </button>
+      <div class="phase-panel-head">
+        <div class="phase-panel-heading">
+          <span class="phase-panel-pos">Phase 1 of 1</span>
+          <h3 class="phase-panel-title" id="${id('title')}" tabindex="-1"></h3>
+        </div>
         <div class="phase-tools">
-          <button type="button" class="icon-btn" data-phase-act="up" title="Move up"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
-          <button type="button" class="icon-btn" data-phase-act="down" title="Move down"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
+          <button type="button" class="icon-btn" data-phase-act="up" title="Move earlier"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></button>
+          <button type="button" class="icon-btn" data-phase-act="down" title="Move later"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
           <button type="button" class="icon-btn" data-phase-act="copy" title="Duplicate"><i class="fa-regular fa-clone" aria-hidden="true"></i></button>
           <button type="button" class="icon-btn danger" data-phase-act="delete" title="Delete"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
       </div>
-      <div class="phase-body" id="${id('body')}" hidden>
+      <div class="phase-body">
         <div class="field-row">
           <div class="form-group grow">
             <label for="${id('name')}">Phase name</label>
@@ -2662,8 +2694,9 @@ const components = {
           <label for="${id('trigger')}">Entry trigger</label>
           <textarea id="${id('trigger')}" class="phase-trigger-input auto-grow" rows="1" placeholder="What moves the scenario into this phase, e.g. scenario starts, oxygen applied">${esc(p.trigger || '')}</textarea>
         </div>
+        <h4 class="phase-section-title">Patient</h4>
         <fieldset class="phase-vitals">
-          <legend class="subhead">Target observations for the simulator</legend>
+          <legend class="subhead">Target observations</legend>
           <div class="vitals-inputs">
             ${vital('hr', 'HR', 'bpm', '100', 'vital-hr')}
             ${vital('rr', 'RR', '/min', '24', 'vital-rr')}
@@ -2673,7 +2706,6 @@ const components = {
             ${vital('gcs', 'GCS / AVPU', '', 'A / 15', 'vital-gcs')}
           </div>
         </fieldset>
-        ${this.phaseManikinHtml(p, uid)}
         <div class="phase-sub${hasPres ? '' : ' is-empty'}" data-sub="pres">
           <h5 class="block-title">Patient presentation</h5>
           <div class="phase-pres-fields"${hasPres ? '' : ' hidden'}>
@@ -2698,9 +2730,16 @@ const components = {
           </div>
           <button type="button" class="add-prompt" data-phase-add="pres"${hasPres ? ' hidden' : ''}><i class="fa-solid fa-plus" aria-hidden="true"></i> Add patient presentation</button>
         </div>
+        <h4 class="phase-section-title">Learners</h4>
         ${sub('inv', 'Investigations available', 'Add investigation', '', 'fa-vial')}
         ${sub('act', 'Expected learner actions', 'Add expected action', 'is-success', 'fa-check')}
         ${sub('cue', 'Rescue prompts &amp; cues', 'Add rescue prompt', 'is-warning', 'fa-life-ring')}
+        ${this.phaseManikinHtml(p, uid)}
+      </div>
+      <div class="phase-panel-foot">
+        <button type="button" class="btn btn-ghost btn-sm phase-go" data-phase-go="prev"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> <span class="phase-go-text"></span></button>
+        <button type="button" class="btn btn-secondary btn-sm phase-go" data-phase-go="next"><span class="phase-go-text"></span> <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+        <button type="button" class="add-prompt phase-go-add" data-phase-new><i class="fa-solid fa-plus" aria-hidden="true"></i> Add another phase</button>
       </div>`;
   },
 
@@ -2716,9 +2755,13 @@ const components = {
       vitals: {}, patientPresentation: {}, investigations: [], expectedActions: [], cues: []
     };
     const uid = `ph${++this._fieldSeq}`;
-    const card = document.createElement('li');
+    const card = document.createElement('section');
     card.className = 'phase-editor';
+    card.id = uid;
     card.dataset.uid = uid;
+    card.setAttribute('role', 'tabpanel');
+    card.setAttribute('aria-labelledby', `${uid}-tab`);
+    card.hidden = true;
     card.innerHTML = this.phaseCardHtml(p, uid);
     (p.investigations || []).forEach(x => this.addPhaseSubRow(card, 'inv', x));
     (p.expectedActions || []).forEach(x => this.addPhaseSubRow(card, 'act', x));
@@ -2729,8 +2772,16 @@ const components = {
     const refresh = (e) => { if (e.target.closest('.phase-vitals, .phase-manikin')) this.refreshPhaseManikin(card); };
     card.addEventListener('input', refresh);
     card.addEventListener('change', refresh);
+    // Opening or closing the Manikin section does the same in every phase,
+    // so it stays as the author left it when they move between phases.
+    card.addEventListener('toggle', (e) => {
+      if (!e.target.matches('.phase-manikin')) return;
+      this._phaseMkOpen = e.target.open;
+      this.phaseCards().forEach(c => { const d = c.querySelector('.phase-manikin'); if (d && d.open !== e.target.open) d.open = e.target.open; });
+    }, true);
+    if (this._phaseMkOpen) card.querySelector('.phase-manikin').open = true;
     this.refreshPhaseManikin(card);
-    this.setPhaseExpanded(card, expanded);
+    if (expanded || !this._phaseSel) this._phaseSel = uid;
     this.renumberPhases();
     if (focus) card.querySelector('.phase-name-input').focus();
     return card;
@@ -2763,13 +2814,26 @@ const components = {
     return row;
   },
 
-  setPhaseExpanded(card, on) {
-    const toggle = card.querySelector('.phase-toggle');
-    const body = card.querySelector('.phase-body');
-    toggle.setAttribute('aria-expanded', String(on));
-    body.hidden = !on;
-    card.classList.toggle('is-open', on);
-    if (on) body.querySelectorAll('textarea.auto-grow').forEach(t => this.autoGrow(t));
+  // Show one phase. With { focus: 'tab' } its tab takes focus (arrow keys
+  // in the strip); with { focus: 'title' } its heading does, aligned under
+  // the top bar (Previous / Next phase at the foot of a long phase).
+  selectPhase(card, { focus = null } = {}) {
+    if (!card) return;
+    this._phaseSel = card.dataset.uid;
+    this.refreshPhaseHeads();
+    card.querySelectorAll('textarea.auto-grow').forEach(t => this.autoGrow(t));
+    if (focus === 'tab') document.getElementById(`${card.dataset.uid}-tab`)?.focus();
+    if (focus === 'title') {
+      const rail = document.getElementById('phase-rail-wrap');
+      const top = rail?.getBoundingClientRect().top ?? 0;
+      if (top < 0 || top > window.innerHeight / 3) rail?.scrollIntoView({ block: 'start' });
+      card.querySelector('.phase-panel-title').focus({ preventScroll: true });
+    }
+  },
+
+  selectedPhase() {
+    const cards = this.phaseCards();
+    return cards.find(c => c.dataset.uid === this._phaseSel) || cards[0] || null;
   },
 
   collectPhase(card) {
@@ -2801,47 +2865,97 @@ const components = {
     return [...document.querySelectorAll('#phases-repeater > .phase-editor')];
   },
 
-  // Numbers, edge buttons, the empty state and every card's summary.
+  // Edge buttons, the empty state, the tab strip and every phase's heading.
   renumberPhases() {
     const cards = this.phaseCards();
     cards.forEach((card, i) => {
-      card.querySelector('.phase-index').textContent = `P${i + 1}`;
       card.querySelector('[data-phase-act="up"]').disabled = i === 0;
       card.querySelector('[data-phase-act="down"]').disabled = i === cards.length - 1;
     });
     const empty = document.getElementById('phases-empty');
     if (empty) empty.hidden = cards.length > 0;
-    const tools = document.getElementById('phase-list-tools');
-    if (tools) tools.hidden = cards.length === 0;
+    const rail = document.getElementById('phase-rail-wrap');
+    if (rail) rail.hidden = cards.length === 0;
     const add = document.getElementById('phase-add-btn');
-    if (add) add.hidden = cards.length === 0;
+    if (add) add.disabled = cards.length >= this.MAX_PHASES;
     this.refreshPhaseHeads();
   },
 
-  // The collapsed summary: name, duration, entry trigger, observations.
+  // One tab per phase, in order: "P1 · 3–5 min", the name and its target
+  // observations. Tabs are kept and updated in place, never rebuilt, so
+  // typing doesn't disturb them.
+  syncPhaseTabs(cards) {
+    const strip = document.getElementById('phase-rail');
+    if (!strip) return [];
+    const tabs = cards.map(card => {
+      const uid = card.dataset.uid;
+      let tab = document.getElementById(`${uid}-tab`);
+      if (!tab) {
+        tab = document.createElement('button');
+        tab.type = 'button';
+        tab.className = 'phase-tab';
+        tab.id = `${uid}-tab`;
+        tab.dataset.phaseTab = uid;
+        tab.setAttribute('role', 'tab');
+        tab.setAttribute('aria-controls', uid);
+        tab.innerHTML = `
+          <span class="phase-tab-top"><span class="phase-index"></span><span class="phase-tab-dur"></span><span class="phase-tab-flag"></span></span>
+          <span class="phase-tab-name"></span>
+          <span class="phase-tab-obs"></span>`;
+      }
+      return tab;
+    });
+    tabs.forEach((tab, i) => { if (strip.children[i] !== tab) strip.insertBefore(tab, strip.children[i] || null); });
+    while (strip.children.length > tabs.length) strip.lastElementChild.remove();
+    return tabs;
+  },
+
   refreshPhaseHeads() {
     const cards = this.phaseCards();
+    const tabs = this.syncPhaseTabs(cards);
+    const current = this.selectedPhase();
+    const sums = cards.map(card => simRules.phaseSummary(this.collectPhase(card)));
+    // "Phase 2 - Deterioration" reads "Deterioration" beside its P2.
+    const names = sums.map((sum, i) => vitals.phaseLabel({ phaseName: sum.name }, i));
+    const set = (el, html) => { if (el && el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; } };
     cards.forEach((card, i) => {
-      const sum = simRules.phaseSummary(this.collectPhase(card));
-      const name = sum.name || `Phase ${i + 1}`;
-      const counts = [
-        sum.counts.investigations && `${sum.counts.investigations} investigation${sum.counts.investigations === 1 ? '' : 's'}`,
-        sum.counts.expectedActions && `${sum.counts.expectedActions} action${sum.counts.expectedActions === 1 ? '' : 's'}`,
-        sum.counts.cues && `${sum.counts.cues} prompt${sum.counts.cues === 1 ? '' : 's'}`
-      ].filter(Boolean).join(' · ');
-      const meta = `<span class="phase-head-duration"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${esc(sum.duration || 'No duration')}</span>`
-        + `<span class="phase-head-trigger">${sum.trigger ? `Trigger: ${esc(sum.trigger)}` : '<span class="muted">No entry trigger yet</span>'}</span>`;
-      const obs = (sum.observations ? esc(sum.observations) : '<span class="muted">No target observations yet</span>') + (counts ? ` <span class="phase-head-counts">· ${esc(counts)}</span>` : '');
-      const set = (sel, html) => { const el = card.querySelector(sel); if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; } };
-      set('.phase-head-name', esc(name));
-      set('.phase-head-meta', meta);
-      set('.phase-head-obs', obs);
+      const sum = sums[i];
+      const name = names[i];
+      const on = card === current;
+      const problem = card.dataset.mkProblem === 'error';
+      card.hidden = !on;
+      const tab = tabs[i];
+      if (tab) {
+        tab.setAttribute('aria-selected', String(on));
+        tab.tabIndex = on ? 0 : -1;
+        tab.classList.toggle('is-current', on);
+        set(tab.querySelector('.phase-index'), `P${i + 1}`);
+        set(tab.querySelector('.phase-tab-dur'), sum.duration ? esc(sum.duration) : '');
+        set(tab.querySelector('.phase-tab-flag'), problem ? '<i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span class="sr-only">, has manikin settings to fix</span>' : '');
+        set(tab.querySelector('.phase-tab-name'), esc(name));
+        set(tab.querySelector('.phase-tab-obs'), sum.observations ? esc(sum.observations) : '<span class="muted">No observations yet</span>');
+        tab.title = sum.observations ? `${name}: ${sum.observations}` : name;
+      }
+      set(card.querySelector('.phase-panel-pos'), `Phase ${i + 1} of ${cards.length}`);
+      set(card.querySelector('.phase-panel-title'), esc(name));
       const label = (act, text) => card.querySelector(`[data-phase-act="${act}"]`).setAttribute('aria-label', text);
-      label('up', `Move ${name} up`);
-      label('down', `Move ${name} down`);
+      label('up', `Move ${name} earlier`);
+      label('down', `Move ${name} later`);
       label('copy', `Duplicate ${name}`);
       label('delete', `Delete ${name}`);
+      // Foot: back to the phase before, on to the next, or add one.
+      const prev = card.querySelector('[data-phase-go="prev"]');
+      const next = card.querySelector('[data-phase-go="next"]');
+      prev.hidden = i === 0;
+      next.hidden = i === cards.length - 1;
+      card.querySelector('.phase-go-add').hidden = i < cards.length - 1 || cards.length >= this.MAX_PHASES;
+      if (i > 0) set(prev.querySelector('.phase-go-text'), `<span class="phase-go-dir">Previous phase<span class="phase-go-colon">:</span></span> P${i} ${esc(names[i - 1])}`);
+      if (i < cards.length - 1) set(next.querySelector('.phase-go-text'), `<span class="phase-go-dir">Next phase<span class="phase-go-colon">:</span></span> P${i + 2} ${esc(names[i + 1])}`);
     });
+  },
+
+  phaseName(card) {
+    return card.querySelector('.phase-panel-title').textContent;
   },
 
   movePhase(card, dir) {
@@ -2853,7 +2967,7 @@ const components = {
     const own = card.querySelector(`[data-phase-act="${dir < 0 ? 'up' : 'down'}"]`);
     (own.disabled ? card.querySelector(`[data-phase-act="${dir < 0 ? 'down' : 'up'}"]`) : own).focus();
     const cards = this.phaseCards();
-    this.editorAnnounce(`${card.querySelector('.phase-head-name').textContent} moved to position ${cards.indexOf(card) + 1} of ${cards.length}.`);
+    this.editorAnnounce(`${this.phaseName(card)} moved to position ${cards.indexOf(card) + 1} of ${cards.length}.`);
     this.queueEditorProgress?.();
   },
 
@@ -2861,20 +2975,22 @@ const components = {
     const copy = this.addPhaseRow(simRules.copyPhase(this.collectPhase(card)), { after: card, expanded: true });
     if (!copy) return;
     copy.querySelector('.phase-name-input').focus();
-    this.editorAnnounce(`Duplicated as ${copy.querySelector('.phase-head-name').textContent}.`);
+    this.editorAnnounce(`Duplicated as ${this.phaseName(copy)}.`);
     this.queueEditorProgress?.();
   },
 
-  // Deleting a phase is immediate, with Undo in the notification.
+  // Deleting a phase is immediate, with Undo in the notification. The phase
+  // after it (or before, for the last) is shown in its place.
   deletePhase(card) {
     const list = card.parentElement;
     const index = this.phaseCards().indexOf(card);
-    const name = card.querySelector('.phase-head-name').textContent;
+    const name = this.phaseName(card);
     const build = this.editorBuildId;
     const next = card.nextElementSibling || card.previousElementSibling;
     card.remove();
+    if (next) this._phaseSel = next.dataset.uid;
     this.renumberPhases();
-    (next?.querySelector('.phase-toggle') || document.querySelector('[data-phase-new]:not([hidden])') || document.getElementById('tab-progression-title'))?.focus();
+    (next ? document.getElementById(`${next.dataset.uid}-tab`) : document.querySelector('#phases-empty [data-phase-new]'))?.focus();
     this.queueEditorProgress?.();
     app.showToast(`Deleted ${name}.`, 'success', 8000, {
       label: 'Undo',
@@ -2882,18 +2998,41 @@ const components = {
         if (this.editorBuildId !== build || !list.isConnected) return;
         list.insertBefore(card, list.children[index] || null);
         this.renumberPhases();
-        card.querySelector('.phase-toggle').focus();
+        this.selectPhase(card, { focus: 'tab' });
         this.editorAnnounce(`Restored ${name}.`);
         this.queueEditorProgress?.();
       }
     });
   },
 
-  // Clicks inside the progression step: toggle, move, duplicate, delete,
-  // add and remove rows, expand or collapse all, start an outline.
+  // Arrow keys move along the phase tabs (and show each phase), Home and End
+  // jump to the first and last.
+  handlePhaseTabKey(e) {
+    const tab = e.target.closest?.('[data-phase-tab]');
+    if (!tab) return;
+    const cards = this.phaseCards();
+    const i = cards.findIndex(c => c.dataset.uid === tab.dataset.phaseTab);
+    const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: cards.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    this.selectPhase(cards[Math.max(0, Math.min(cards.length - 1, to))], { focus: 'tab' });
+  },
+
+  // Clicks inside the progression step: pick a phase, go to the previous or
+  // next one, move, duplicate, delete, add and remove rows, start an outline.
   handlePhaseClick(e) {
     const t = e.target;
+    const tab = t.closest('[data-phase-tab]');
+    if (tab) {
+      this.selectPhase(document.getElementById(tab.dataset.phaseTab));
+      return true;
+    }
     const card = t.closest('.phase-editor');
+    const go = t.closest('[data-phase-go]');
+    if (go && card) {
+      this.selectPhase(go.dataset.phaseGo === 'prev' ? card.previousElementSibling : card.nextElementSibling, { focus: 'title' });
+      return true;
+    }
     const act = t.closest('[data-phase-act]');
     if (act && card) {
       const kind = act.dataset.phaseAct;
@@ -2901,10 +3040,6 @@ const components = {
       else if (kind === 'down') this.movePhase(card, 1);
       else if (kind === 'copy') this.duplicatePhase(card);
       else if (kind === 'delete') this.deletePhase(card);
-      return true;
-    }
-    if (t.closest('.phase-toggle') && card) {
-      this.setPhaseExpanded(card, card.querySelector('.phase-toggle').getAttribute('aria-expanded') !== 'true');
       return true;
     }
     const add = t.closest('[data-phase-add]');
@@ -2930,17 +3065,14 @@ const components = {
       return true;
     }
     if (t.closest('[data-phase-new]')) {
-      this.addPhaseRow(null, { expanded: true, focus: true });
+      const fresh = this.addPhaseRow(null, { expanded: true });
+      if (fresh) this.selectPhase(fresh, { focus: 'title' });
+      fresh?.querySelector('.phase-name-input').focus();
       return true;
     }
     if (t.closest('[data-phase-outline]')) {
       simRules.structureTemplate().progression.forEach(p => this.addPhaseRow(p));
-      this.phaseCards()[0]?.querySelector('.phase-toggle').focus();
-      return true;
-    }
-    const all = t.closest('[data-phases]');
-    if (all) {
-      this.phaseCards().forEach(c => this.setPhaseExpanded(c, all.dataset.phases === 'expand'));
+      this.selectPhase(this.phaseCards()[0], { focus: 'tab' });
       return true;
     }
     return false;
@@ -3234,6 +3366,7 @@ const components = {
         if (start) this.chooseStartingPoint(start.dataset.start);
         setTimeout(queue, 0);
       });
+      form.addEventListener('keydown', (e) => this.handlePhaseTabKey(e));
       document.getElementById('editor-steps-toggle')?.addEventListener('click', () => this.toggleEditorSteps());
     }
     this.clearEditorErrors();
@@ -3511,14 +3644,6 @@ const components = {
       <!-- STEP 5: PROGRESSION -->
       <div id="tab-progression" class="form-tab-group" hidden>
         ${stepHead('tab-progression')}
-        ${this.manikinModelHtml(s)}
-        <div class="phase-list-head">
-          <p class="section-help">Phases run in this order. Open a phase to edit it; use the arrows to reorder.</p>
-          <div class="phase-list-tools" id="phase-list-tools" hidden>
-            <button type="button" class="btn btn-ghost btn-sm" data-phases="expand"><i class="fa-solid fa-angles-down" aria-hidden="true"></i> Expand all</button>
-            <button type="button" class="btn btn-ghost btn-sm" data-phases="collapse"><i class="fa-solid fa-angles-up" aria-hidden="true"></i> Collapse all</button>
-          </div>
-        </div>
         <div class="phase-empty" id="phases-empty">
           <p>No phases yet. Many scenarios move from a baseline through deterioration to resolution.</p>
           <div class="phase-empty-actions">
@@ -3526,8 +3651,17 @@ const components = {
             <button type="button" class="btn btn-secondary btn-sm" data-phase-outline><i class="fa-solid fa-list-ol" aria-hidden="true"></i> Start with Baseline, Deterioration and Resolution</button>
           </div>
         </div>
-        <ol class="phase-list" id="phases-repeater" aria-label="Phases in order"></ol>
-        <button type="button" class="add-prompt" id="phase-add-btn" data-phase-new hidden><i class="fa-solid fa-plus" aria-hidden="true"></i> Add a phase</button>
+        <div class="phase-rail-wrap" id="phase-rail-wrap" hidden>
+          <div class="phase-rail-head">
+            <h3 class="phase-rail-title" id="phase-rail-title">Phases, in the order they run</h3>
+            ${this.manikinModelHtml(s)}
+          </div>
+          <div class="phase-rail-row">
+            <div class="phase-rail" id="phase-rail" role="tablist" aria-labelledby="phase-rail-title"></div>
+            <button type="button" class="add-prompt phase-rail-add" id="phase-add-btn" data-phase-new><i class="fa-solid fa-plus" aria-hidden="true"></i> Add phase</button>
+          </div>
+        </div>
+        <div class="phase-list" id="phases-repeater"></div>
       </div>
 
       <!-- STEP 6: PREBRIEF & DEBRIEF -->
@@ -3680,6 +3814,7 @@ const components = {
     (s.environment?.equipment || []).forEach(e => this.addEquipmentRow(e.category, e.item, e.qty));
     (s.environment?.medications || []).forEach(m => this.addMedicationRow(m.drug, m.route, m.strength, m.notes));
     (s.debrief?.analysis || []).forEach(a => this.addDebriefAnalysisRow(a.point, a.strategy, a.question));
+    this._phaseSel = null;
     (s.progression || []).forEach(p => this.addPhaseRow(p));
     (s.versionHistory || []).forEach(v => this.addVersionRow(v.version, v.date, v.author, v.change));
     this.renumberPhases();
