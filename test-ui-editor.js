@@ -1,7 +1,7 @@
 // Browser tests for the scenario editor: step navigation (each step starts
 // at its heading, with focus), completion and links to missing fields,
 // session timing, drafts that save in place, the Review step and its brief
-// preview, phase cards (duplicate, reorder, delete and undo without losing
+// preview, phase tabs (one phase at a time; duplicate, reorder, delete and undo without losing
 // anything), ASPiH review states, older records loading and saving unchanged,
 // unsaved-change protection, and the phone layout.
 //
@@ -12,7 +12,7 @@
 const puppeteer = require('puppeteer-core');
 const fs = require('fs');
 const path = require('path');
-const { getChromePath, ensureRotatedLogin, skipTour } = require('./dev-helpers');
+const { getChromePath, ensureRotatedLogin, skipTour, signInPage } = require('./dev-helpers');
 
 const PORT = process.env.PORT || 3000;
 const URL = `http://localhost:${PORT}`;
@@ -98,7 +98,7 @@ async function run() {
 
   try {
     await page.goto(URL, { waitUntil: 'networkidle2' });
-    await page.evaluate((t, u) => { localStorage.setItem('simhub_token', t); localStorage.setItem('simhub_user', JSON.stringify(u)); }, token, login.body.user);
+    await signInPage(page, URL, 'admin@simhub.local', 'admin123');
     await page.reload({ waitUntil: 'networkidle2' });
     await page.waitForSelector('#view-dashboard.active');
     await wait(600);
@@ -189,10 +189,17 @@ async function run() {
     await page.evaluate(() => components.goToStep('tab-progression'));
     await tap('[data-phase-outline]');
     await settle();
-    check(await page.$$eval('#phases-repeater > li', els => els.map(e => e.querySelector('.phase-head-name').textContent).join('|')) === 'Baseline|Deterioration|Resolution', 'An outline adds three named, empty phases');
-    await tap('#phases-repeater > li:nth-child(1) .phase-toggle');
-    const p1 = '#phases-repeater > li:nth-child(1)';
-    check(await page.$eval(`${p1} .phase-toggle`, el => el.getAttribute('aria-expanded')) === 'true', 'A phase opens from its summary');
+    const tabSel = (n) => `#phase-rail [role="tab"]:nth-child(${n})`;
+    const shownPhase = () => page.evaluate(() => {
+      const shown = components.phaseCards().filter(c => !c.hidden);
+      const selected = [...document.querySelectorAll('#phase-rail [role="tab"][aria-selected="true"]')];
+      return shown.length === 1 && selected.length === 1 && selected[0].getAttribute('aria-controls') === shown[0].id
+        ? components.phaseCards().indexOf(shown[0]) + 1 : 0;
+    });
+    check(await page.$$eval('#phases-repeater > .phase-editor', els => els.map(e => e.querySelector('.phase-panel-title').textContent).join('|')) === 'Baseline|Deterioration|Resolution', 'An outline adds three named, empty phases');
+    check(await page.$$eval('#phase-rail [role="tab"]', ts => ts.map(t => t.querySelector('.phase-index').textContent).join('|')) === 'P1|P2|P3', 'Each phase has a tab, numbered in order');
+    check(await shownPhase() === 1, 'One phase is shown at a time, starting with the first, and its tab is selected');
+    const p1 = '#phases-repeater > .phase-editor:nth-child(1)';
     await setValue(`${p1} .phase-trigger-input`, 'Fictional trigger: scenario starts');
     await setValue(`${p1} .phase-duration-input`, '4 min');
     await setValue(`${p1} .phase-vital-hr`, '112');
@@ -206,22 +213,36 @@ async function run() {
     await setValue(`${p1} .act-desc`, 'Fictional action');
     await setValue(`${p1} .cue-prompt`, 'Fictional prompt');
     await settle();
-    const summary = await page.$eval(`${p1} .phase-toggle`, el => el.innerText);
-    check(/4 min/.test(summary) && /Fictional trigger/.test(summary) && /HR 112/.test(summary) && /SpO₂ 90%/.test(summary), 'The collapsed summary shows duration, trigger and key observations');
+    const summary = await page.$eval(tabSel(1), el => el.innerText);
+    check(/4 min/.test(summary) && /HR 112/.test(summary) && /SpO₂ 90%/.test(summary), 'The phase tab shows duration and key observations');
+    check(await page.$eval(`${p1} .phase-manikin`, el => !el.open), 'Manikin settings start folded away');
+    await page.focus(tabSel(1));
+    await page.keyboard.press('ArrowRight');
+    await settle();
+    check(await shownPhase() === 2 && await page.evaluate(() => document.activeElement.matches('#phase-rail [role="tab"]:nth-child(2)')), 'Arrow keys move along the tabs and show each phase');
+    await tap('#phases-repeater > .phase-editor:nth-child(2) [data-phase-go="next"]');
+    await settle();
+    check(await shownPhase() === 3 && await page.evaluate(() => document.activeElement.matches('#phases-repeater > .phase-editor:nth-child(3) .phase-panel-title')), 'Next phase shows the next one and moves focus to its heading');
+    check(await page.$eval('#phases-repeater > .phase-editor:nth-child(3)', el => el.querySelector('[data-phase-go="next"]').hidden && !el.querySelector('.phase-go-add').hidden), 'The last phase offers Add another phase instead of Next');
+    await tap(tabSel(1));
+    await settle();
     const original = await page.evaluate(() => components.collectPhase(components.phaseCards()[0]));
     await tap(`${p1} [data-phase-act="copy"]`);
     await settle();
     let phases = await page.evaluate(() => components.collectScenarioFromForm().progression);
     check(phases.length === 4 && phases[1].phaseName === 'Baseline (copy)' && JSON.stringify({ ...phases[1], phaseName: 'Baseline' }) === JSON.stringify(original), 'Duplicate inserts an identical copy right after the phase');
-    await page.focus('#phases-repeater > li:nth-child(2) [data-phase-act="down"]');
+    check(await shownPhase() === 2, 'The copy is shown');
+    await page.focus('#phases-repeater > .phase-editor:nth-child(2) [data-phase-act="down"]');
     await page.keyboard.press('Enter');
     await settle();
     phases = await page.evaluate(() => components.collectScenarioFromForm().progression.map(p => p.phaseName));
-    check(phases.join('|') === 'Baseline|Deterioration|Baseline (copy)|Resolution', 'Move down reorders by keyboard');
-    check(await page.evaluate(() => document.activeElement.dataset.phaseAct === 'down' && document.activeElement.closest('li').querySelector('.phase-index').textContent === 'P3'), 'Focus stays on the moved phase’s control, now P3');
-    await tap('#phases-repeater > li:nth-child(1) [data-phase-act="delete"]');
+    check(phases.join('|') === 'Baseline|Deterioration|Baseline (copy)|Resolution', 'Move later reorders by keyboard');
+    check(await page.evaluate(() => document.activeElement.dataset.phaseAct === 'down' && document.getElementById(`${document.activeElement.closest('.phase-editor').id}-tab`).querySelector('.phase-index').textContent === 'P3'), 'Focus stays on the moved phase’s control, now P3');
+    await tap(tabSel(1));
+    await tap(`${p1} [data-phase-act="delete"]`);
     await settle();
     check((await page.evaluate(() => components.phaseCards().length)) === 3, 'Delete removes the phase');
+    check(await shownPhase() === 1 && await page.evaluate(() => document.activeElement.matches(`#phase-rail [role="tab"]:nth-child(1)`)), 'The next phase takes its place, with its tab focused');
     await page.click('.toast-action');
     await settle();
     const restored = await page.evaluate(() => components.collectScenarioFromForm().progression);
@@ -341,9 +362,10 @@ async function run() {
       return { inView: f.bottom <= window.innerHeight + 1, fits: btns.every(b => b.left >= 0 && b.right <= window.innerWidth), tall: btns.every(b => b.height >= 36) };
     });
     check(footer.inView && footer.fits && footer.tall, 'Previous, Save and Next stay in reach at the bottom of the screen');
-    await tap('#phases-repeater > li:nth-child(1) .phase-toggle');
+    await tap('#phase-rail [role="tab"]:nth-child(1)');
+    await page.$eval('#phases-repeater > .phase-editor:nth-child(1) .phase-manikin', el => { el.open = true; });
     await settle();
-    check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'An open phase fits the phone screen');
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'A phase, with its manikin settings open, fits the phone screen');
     await shot('editor-phase-390.png');
 
     check(pageErrors.length === 0, `No page errors${pageErrors.length ? `: ${pageErrors.join(' | ')}` : ''}`);

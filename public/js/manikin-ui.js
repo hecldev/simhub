@@ -235,7 +235,7 @@ Object.assign(components, {
           </table>` : ''}
         </section>`).join('') : '<p class="mk-check is-ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> The manikin settings are the same in both versions.</p>'}
       <div class="modal-actions">
-        <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Close</button>
+        <button type="button" class="btn btn-secondary" data-click="components.closeModal">Close</button>
         <button type="button" class="btn btn-primary" id="mk-compare-export"><i class="fa-solid fa-file-export" aria-hidden="true"></i> Export version ${esc(snap.version)}</button>
       </div>`;
     document.getElementById('mk-compare-export').addEventListener('click', (e) => this.exportForLleap(id, seq, e.currentTarget));
@@ -258,7 +258,7 @@ Object.assign(components, {
     card.innerHTML = `
       ${this.modalHeader(title || `Export ${scenarios.length} scenario${scenarios.length === 1 ? '' : 's'} for LLEAP`)}
       <p class="modal-lede">Checking each scenario…</p>
-      <div class="modal-actions"><button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button></div>`;
+      <div class="modal-actions"><button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button></div>`;
     this.showModal();
 
     const checked = await Promise.all(scenarios.map(async (s) => {
@@ -291,7 +291,7 @@ Object.assign(components, {
         : 'None of these scenarios can be exported yet. Fix the problems listed, then try again.'}</p>
       <ul class="mk-bulk-list">${[...blocked, ...ready].map(row).join('')}</ul>
       <div class="modal-actions">
-        <button type="button" class="btn btn-secondary" onclick="components.closeModal()">Cancel</button>
+        <button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button>
         ${ready.length ? `<button type="button" class="btn btn-primary" id="mk-bulk-go"><i class="fa-solid fa-file-zipper" aria-hidden="true"></i> Download ${ready.length} theme${ready.length === 1 ? '' : 's'}</button>` : ''}
       </div>`;
     document.getElementById('mk-bulk-go')?.addEventListener('click', async (e) => {
@@ -347,7 +347,7 @@ Object.assign(components, {
         </div>
         <div id="mk-import-results" aria-live="polite"></div>
         <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" onclick="components.closeModal()" id="mk-import-cancel">Cancel</button>
+          <button type="button" class="btn btn-secondary" data-click="components.closeModal" id="mk-import-cancel">Cancel</button>
           <button type="submit" class="btn btn-primary" id="mk-import-go"><i class="fa-solid fa-file-import" aria-hidden="true"></i> Import</button>
         </div>
       </form>`;
@@ -381,7 +381,7 @@ Object.assign(components, {
         <ul class="mk-bulk-list">${results.map(r => `
           <li class="mk-bulk-row">
             <span class="mk-bulk-name">${esc(r.file.name)}</span>
-            ${r.ok ? `<span class="mk-bulk-status is-ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Draft “${esc(r.scenario.code)}” created with ${r.files} file${r.files === 1 ? '' : 's'}. <a href="#/scenarios/${encodeURIComponent(r.scenario.id)}" onclick="components.closeModal()">Open</a></span>
+            ${r.ok ? `<span class="mk-bulk-status is-ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Draft “${esc(r.scenario.code)}” created with ${r.files} file${r.files === 1 ? '' : 's'}. <a href="#/scenarios/${encodeURIComponent(r.scenario.id)}" data-click="components.closeModal">Open</a></span>
               ${r.notes?.length ? `<ul class="mk-notes-list">${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}`
               : `<span class="mk-bulk-status is-error"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ${esc(r.error)}</span>`}
           </li>`).join('')}
@@ -458,8 +458,14 @@ Object.assign(components, {
     const trendChoices = simManikin.TREND_CHOICES.includes(trend) ? simManikin.TREND_CHOICES : [...simManikin.TREND_CHOICES, trend].sort((a, b) => a - b);
     const groups = simManikin.GROUPS.map(g => ({ ...g, params: more.filter(x => x.group === g.key) })).filter(g => g.params.length);
     return `
-        <fieldset class="phase-manikin">
-          <legend class="subhead"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i> Manikin</legend>
+        <details class="phase-manikin">
+          <summary>
+            <span class="phase-mk-title"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i> Manikin</span>
+            <span class="phase-mk-summary"></span>
+            <i class="fa-solid fa-chevron-down phase-mk-chevron" aria-hidden="true"></i>
+          </summary>
+          <div class="phase-mk-body">
+          <p class="form-help mk-model-line">${esc(this.manikinModelHelp(model))}</p>
           <p class="form-help mk-readout" aria-live="polite"></p>
           <div class="mk-fields">
             ${primary.map(x => this.mkFieldHtml(x, settings[x.key], uid, model)).join('')}
@@ -482,7 +488,8 @@ Object.assign(components, {
             <label for="${uid}-mk-notes">Operator notes <span class="label-hint">(shown with this phase in LLEAP)</span></label>
             <textarea id="${uid}-mk-notes" class="phase-mk-notes auto-grow" rows="1" maxlength="4000" placeholder="e.g. Patient coughs when oxygen is applied">${esc(m.notes || '')}</textarea>
           </div>
-        </fieldset>`;
+          </div>
+        </details>`;
   },
 
   // The phase's manikin block, or undefined when nothing is set.
@@ -527,6 +534,29 @@ Object.assign(components, {
     const count = card.querySelector('.mk-more-count');
     const n = [...card.querySelectorAll('.mk-more .phase-mk')].filter(el => el.value.trim()).length;
     if (count && n) count.textContent = `(${n} set)`;
+    // The folded summary: problems first, otherwise what this phase sets
+    // beyond its observations.
+    const errors = problems.filter(p => p.level === 'error').length;
+    const warnings = problems.length - errors;
+    card.dataset.mkProblem = errors ? 'error' : warnings ? 'warning' : '';
+    const summary = card.querySelector('.phase-mk-summary');
+    if (summary) {
+      const m = this.collectPhaseManikin(card);
+      const set = Object.keys(m?.settings || {});
+      const rhythm = m?.settings?.rhythm ? simManikin.valueLabel('rhythm', m.settings.rhythm) : '';
+      const others = set.filter(k => k !== 'rhythm').length;
+      const parts = [
+        rhythm,
+        others && `${others} ${rhythm ? 'more ' : ''}setting${others === 1 ? '' : 's'}`,
+        m?.trendSeconds && simManikin.trendLabel(m.trendSeconds).toLowerCase(),
+        m?.notes?.trim() && 'operator notes'
+      ].filter(Boolean);
+      const flag = errors ? `<span class="phase-mk-flag is-error"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ${errors} to fix</span>`
+        : warnings ? `<span class="phase-mk-flag is-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${warnings} to check</span>` : '';
+      const text = parts.length ? esc(parts.join(' · ')) : 'Follows the observations';
+      const html = `${flag}<span class="phase-mk-set${parts.length ? '' : ' muted'}">${text}</span>`;
+      if (summary.dataset.html !== html) { summary.dataset.html = html; summary.innerHTML = html; }
+    }
   },
 
   // A new simulator: redraw every phase's panel for it, keeping the values.
@@ -540,17 +570,19 @@ Object.assign(components, {
       const holder = document.createElement('div');
       holder.innerHTML = this.phaseManikinHtml({ manikin: this.collectPhaseManikin(card) }, card.dataset.uid, model);
       const next = holder.firstElementChild;
+      next.open = fieldset.open;
       if (open) next.querySelector('.mk-more').open = true;
       fieldset.replaceWith(next);
       this.refreshPhaseManikin(card);
     });
     const help = document.getElementById('form-manikin-model-help');
     if (help) help.textContent = this.manikinModelHelp(model);
+    this.refreshPhaseHeads();
   },
 
   manikinModelHelp(model) {
     const n = simManikin.SETTINGS.filter(p => simManikin.support(p.key, model)).length;
-    return `Each phase below is exported as one patient state for this manikin, as LLEAP names it. ${simManikin.modelLabel(model)} has ${n} settings besides the observations.`;
+    return `Each phase is exported to LLEAP as one patient state for ${simManikin.modelLabel(model)}, which has ${n} settings besides the observations.`;
   },
 
   // Simulator choice at the top of the Progression step.
@@ -558,12 +590,12 @@ Object.assign(components, {
     const model = simManikin.settings(s).model;
     this._editorManikinModel = model;
     return `
-        <div class="form-group w-md mk-model">
+        <div class="mk-model">
           <label for="form-manikin-model">Simulator</label>
-          <select id="form-manikin-model" onchange="components.onManikinModelChange()" aria-describedby="form-manikin-model-help">
+          <select id="form-manikin-model" data-change="components.onManikinModelChange" aria-describedby="form-manikin-model-help">
             ${simManikin.MODELS.map(m => `<option value="${esc(m.key)}" ${m.key === model ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}
           </select>
-          <p class="form-help" id="form-manikin-model-help">${esc(this.manikinModelHelp(model))}</p>
+          <p class="sr-only" id="form-manikin-model-help">${esc(this.manikinModelHelp(model))}</p>
         </div>`;
   }
 });

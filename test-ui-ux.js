@@ -10,7 +10,7 @@
 const puppeteer = require('puppeteer-core');
 const fs = require('fs');
 const path = require('path');
-const { getChromePath, ensureRotatedLogin, skipTour, postJson } = require('./dev-helpers');
+const { getChromePath, ensureRotatedLogin, skipTour, postJson, signInPage } = require('./dev-helpers');
 
 const PORT = process.env.PORT || 3000;
 const URL = `http://localhost:${PORT}`;
@@ -66,7 +66,8 @@ async function run() {
 
   try {
     await page.goto(URL, { waitUntil: 'networkidle2' });
-    await page.evaluate((t, u) => { localStorage.setItem('simhub_token', t); localStorage.setItem('simhub_user', JSON.stringify(u)); localStorage.removeItem('simhub.detailView'); }, token, login.body.user);
+    await signInPage(page, URL, 'admin@simhub.local', 'admin123');
+    await page.evaluate(() => localStorage.removeItem('simhub.detailView'));
     await page.reload({ waitUntil: 'networkidle2' });
     await page.waitForSelector('#view-dashboard.active');
     await wait(800);

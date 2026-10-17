@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const DATA_DIR = path.join(__dirname, 'data');
+const DATA_DIR = path.resolve(process.env.SIMHUB_DATA_DIR || path.join(__dirname, 'data'));
 const SCENARIOS_DIR = path.join(DATA_DIR, 'scenarios');
 const PROGRAMMES_DIR = path.join(DATA_DIR, 'programmes');
 

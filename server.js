@@ -6,6 +6,8 @@ const { SCENARIO_SCHEMA, SERVER_OWNED_FIELDS, validateScenario } = require('./sc
 // Cross-field rules shared with the editor and the tests (dates, timings,
 // readiness). The same file is served to the browser.
 const rules = require('./public/js/rules.js');
+const { createAuditLog, verifyAuditDir } = require('./lib/audit');
+const totp = require('./lib/totp');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -98,12 +100,17 @@ function publicUser(u) {
     createdAt: u.createdAt || null,
     lastLogin: u.lastLogin || null,
     // Programmes an Editor may edit scenarios within; empty for other roles.
-    programmeIds: Array.isArray(u.programmeIds) ? u.programmeIds : []
+    programmeIds: Array.isArray(u.programmeIds) ? u.programmeIds : [],
+    mfaEnabled: !!(u.mfa && u.mfa.enabledAt && u.mfa.secret),
+    // Still on a password published in an earlier release; can't sign in.
+    lockedDefault: !!u.publishedDefault
   };
 }
 
 // Directories for persistence
-const DATA_DIR = path.join(__dirname, 'data');
+// SIMHUB_DATA_DIR moves all mutable state elsewhere (tests, restore drills,
+// one instance per organisation on a shared host). Defaults to ./data.
+const DATA_DIR = path.resolve(process.env.SIMHUB_DATA_DIR || path.join(__dirname, 'data'));
 const SCENARIOS_DIR = path.join(DATA_DIR, 'scenarios');
 const PROGRAMMES_DIR = path.join(DATA_DIR, 'programmes');
 const RECYCLE_BIN_DIR = path.join(DATA_DIR, 'recycle_bin');
@@ -138,14 +145,88 @@ function writeJsonAtomic(filePath, data) {
   fs.renameSync(tmp, filePath);
 }
 
+// Owner-only permissions on the files that hold credentials, so other
+// accounts on the host can't read password hashes, MFA secrets or sessions.
+function restrictFile(filePath) {
+  try { fs.chmodSync(filePath, 0o600); } catch { /* not supported on this filesystem */ }
+}
+
+// --- Audit trail (see lib/audit.js) ---
+const audit = createAuditLog({
+  dir: path.join(DATA_DIR, 'audit'),
+  stdout: process.env.SIMHUB_AUDIT_STDOUT !== '0'
+});
+
 // Middleware
 
-// Baseline security headers on every response.
+// HTTPS. Behind a TLS-terminating proxy, set TRUST_PROXY so req.secure
+// reflects X-Forwarded-Proto. SIMHUB_REQUIRE_HTTPS=1 refuses plain HTTP
+// (GETs are redirected) except the health probe, which orchestrators call
+// over the internal network.
+const REQUIRE_HTTPS = process.env.SIMHUB_REQUIRE_HTTPS === '1';
 app.use((req, res, next) => {
+  if (!REQUIRE_HTTPS || req.secure || req.path === '/api/health') return next();
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    return res.redirect(308, `https://${req.get('host')}${req.originalUrl}`);
+  }
+  res.status(403).json({ error: 'SimHub only accepts HTTPS connections.' });
+});
+
+// Content Security Policy. Scripts, styles, fonts and connections are
+// same-origin only: every library is served from public/vendor, and no
+// page uses inline script or inline event handlers. Inline style attributes
+// are still allowed (the UI sets them for layout). Violations are reported
+// to /api/csp-report and recorded in the audit trail.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "worker-src 'self' blob:",
+  "frame-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  'report-uri /api/csp-report'
+].join('; ');
+
+// Security headers on every response.
+app.use((req, res, next) => {
+  res.setHeader('Content-Security-Policy', CSP);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
+  // HSTS only means anything over HTTPS; browsers ignore it on HTTP.
+  if (req.secure && process.env.SIMHUB_HSTS !== '0') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  // API responses can carry patient-scenario content and account data;
+  // keep them out of shared caches and the browser's disk cache.
+  if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
   next();
+});
+
+// Cross-site request guard. A state-changing API request that carries an
+// Origin header must come from this site. Browsers always send Origin on
+// cross-site POST/PUT/PATCH/DELETE, so this stops another site driving the
+// API (including the sign-in form) with the user's browser. Scripts and the
+// MCP server send no Origin and are unaffected.
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+app.use('/api', (req, res, next) => {
+  if (SAFE_METHODS.has(req.method)) return next();
+  const origin = req.headers.origin;
+  if (!origin) return next();
+  let host = null;
+  try { host = new URL(origin).host; } catch { /* "null" or malformed */ }
+  if (host && host === req.get('host')) return next();
+  audit.record('security.cross_origin_blocked', req, { outcome: 'denied', details: { origin: String(origin).slice(0, 200), path: req.path } });
+  res.status(403).json({ error: 'Cross-site request refused.' });
 });
 
 // Bulk backup imports legitimately carry large payloads; everything else
@@ -194,28 +275,48 @@ app.use((req, res, next) => {
 });
 app.use(express.static(PUBLIC_DIR, { index: false }));
 
-// Simple Token-based Auth System
-const SESSIONS = new Map(); // token -> { user, expiresAt }
-const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8 hours, refreshed on activity
+// --- Sessions ---
+// The browser holds its session in an HttpOnly cookie that page scripts can't
+// read, paired with a per-session CSRF token that must accompany every
+// state-changing request. Scripts and tests may instead sign in for a bearer
+// token (see /api/login). Either way the server keeps only the SHA-256 of
+// each token, so a copy of sessions.json can't be replayed.
+//
+// A session ends after SESSION_IDLE_MS without a request, and in any case
+// SESSION_MAX_MS after sign-in, however active it is.
+const hoursEnv = (name, fallback) => {
+  const n = Number(process.env[name]);
+  return (Number.isFinite(n) && n > 0 ? n : fallback) * 60 * 60 * 1000;
+};
+const SESSION_IDLE_MS = hoursEnv('SIMHUB_SESSION_IDLE_HOURS', 8);
+const SESSION_MAX_MS = Math.max(hoursEnv('SIMHUB_SESSION_MAX_HOURS', 12), SESSION_IDLE_MS);
+const SESSIONS = new Map(); // sha256(token) -> session
 const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
+const SESSION_COOKIE = 'simhub_session';
+const SECURE_SESSION_COOKIE = '__Host-simhub_session';
 
-// Sessions are persisted so a restart/deploy does not sign everyone out.
-// Tokens on disk carry the same sensitivity as users.json: the data
-// directory must not be web-served or world-readable.
+function hashToken(token) {
+  return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+
+// Sessions are persisted (hashed) so a restart/deploy does not sign everyone
+// out. Records from before hashing and absolute expiry are dropped: those
+// users simply sign in again.
 function loadSessions() {
   const stored = fs.existsSync(SESSIONS_FILE) ? readJsonSafe(SESSIONS_FILE) : null;
-  if (!stored) return;
+  if (!stored || stored.format !== 2 || typeof stored.sessions !== 'object') return;
   const now = Date.now();
-  for (const [token, session] of Object.entries(stored)) {
-    if (session && session.user && session.expiresAt > now) {
-      SESSIONS.set(token, session);
+  for (const [hash, session] of Object.entries(stored.sessions)) {
+    if (session && session.user && session.expiresAt > now && session.absoluteExpiresAt > now) {
+      SESSIONS.set(hash, session);
     }
   }
 }
 
 function saveSessions() {
   try {
-    writeJsonAtomic(SESSIONS_FILE, Object.fromEntries(SESSIONS));
+    writeJsonAtomic(SESSIONS_FILE, { format: 2, sessions: Object.fromEntries(SESSIONS) });
+    restrictFile(SESSIONS_FILE);
   } catch (e) {
     console.error('Failed to persist sessions:', e);
   }
@@ -223,29 +324,93 @@ function saveSessions() {
 
 loadSessions();
 
-function createSession(user) {
-  const token = crypto.randomBytes(32).toString('hex');
-  SESSIONS.set(token, {
-    user: {
-      email: user.email,
-      role: user.role,
-      name: user.name,
-      programmeIds: Array.isArray(user.programmeIds) ? user.programmeIds : [],
-      mustChangePassword: !!user.mustChangePassword
-    },
-    expiresAt: Date.now() + SESSION_TTL_MS
-  });
-  saveSessions();
-  return token;
+function sessionUser(user) {
+  return {
+    email: user.email,
+    role: user.role,
+    name: user.name,
+    programmeIds: Array.isArray(user.programmeIds) ? user.programmeIds : [],
+    mustChangePassword: !!user.mustChangePassword,
+    mfaEnrolRequired: mfaRequiredFor(user) && !mfaEnabled(user)
+  };
 }
 
-// Drop every live session belonging to an email (account deleted).
-// Pass exceptToken to keep one session alive — used by self-service
-// password change so the caller is not logged out of their own session
-// while every other (possibly stale) session is revoked.
-function revokeSessionsFor(email, exceptToken = null) {
-  for (const [token, session] of SESSIONS) {
-    if (session.user.email.toLowerCase() === email && token !== exceptToken) SESSIONS.delete(token);
+// via: 'cookie' (browser) or 'bearer' (scripts/tests).
+function createSession(user, via) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const now = Date.now();
+  const session = {
+    user: sessionUser(user),
+    via,
+    csrf: crypto.randomBytes(24).toString('base64url'),
+    createdAt: now,
+    absoluteExpiresAt: now + SESSION_MAX_MS,
+    expiresAt: Math.min(now + SESSION_IDLE_MS, now + SESSION_MAX_MS)
+  };
+  SESSIONS.set(hashToken(token), session);
+  saveSessions();
+  return { token, session };
+}
+
+function cookieIsSecure(req) {
+  return req.secure || process.env.SIMHUB_COOKIE_SECURE === '1';
+}
+
+// __Host- cookies must be Secure, Path=/ and have no Domain, so another
+// subdomain can never set or overwrite them. Plain-HTTP installs (a LAN
+// server with no TLS yet) fall back to an ordinary name.
+function setSessionCookie(req, res, token) {
+  const secure = cookieIsSecure(req);
+  const name = secure ? SECURE_SESSION_COOKIE : SESSION_COOKIE;
+  const maxAge = Math.floor(SESSION_MAX_MS / 1000);
+  res.append('Set-Cookie', `${name}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`);
+}
+
+function clearSessionCookie(req, res) {
+  res.append('Set-Cookie', `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
+  if (cookieIsSecure(req)) res.append('Set-Cookie', `${SECURE_SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure`);
+}
+
+function readCookie(req, name) {
+  const header = req.headers.cookie;
+  if (!header) return '';
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq > 0 && part.slice(0, eq).trim() === name) return part.slice(eq + 1).trim();
+  }
+  return '';
+}
+
+// The session token a request presents, and how it presented it.
+function presentedToken(req) {
+  const authHeader = req.headers['authorization'];
+  const bearer = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (bearer) return { token: bearer, via: 'bearer' };
+  const cookie = readCookie(req, SECURE_SESSION_COOKIE) || readCookie(req, SESSION_COOKIE);
+  return cookie ? { token: cookie, via: 'cookie' } : { token: '', via: null };
+}
+
+function timingSafeEqualStr(a, b) {
+  const ab = Buffer.from(String(a));
+  const bb = Buffer.from(String(b));
+  return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
+}
+
+// What the client may know about its session's time limits.
+function sessionInfo(session) {
+  return {
+    idleTimeoutMs: SESSION_IDLE_MS,
+    expiresAt: new Date(session.absoluteExpiresAt).toISOString()
+  };
+}
+
+// Drop every live session belonging to an email (account deleted, disabled,
+// password reset). Pass exceptHash to keep one session alive — used by
+// self-service password change so the caller stays signed in while every
+// other (possibly stale) session is revoked.
+function revokeSessionsFor(email, exceptHash = null) {
+  for (const [hash, session] of SESSIONS) {
+    if (session.user.email.toLowerCase() === email && hash !== exceptHash) SESSIONS.delete(hash);
   }
   saveSessions();
 }
@@ -300,8 +465,11 @@ function recordLoginFailure(key) {
 // users who simply never return would accumulate for the life of the process.
 setInterval(() => {
   const now = Date.now();
-  for (const [token, session] of SESSIONS) {
-    if (now > session.expiresAt) SESSIONS.delete(token);
+  for (const [hash, session] of SESSIONS) {
+    if (now > session.expiresAt || now > session.absoluteExpiresAt) SESSIONS.delete(hash);
+  }
+  for (const [hash, pending] of MFA_PENDING) {
+    if (now > pending.expiresAt) MFA_PENDING.delete(hash);
   }
   for (const [key, entry] of LOGIN_ATTEMPTS) {
     if (now - entry.windowStart > LOGIN_WINDOW_MS) LOGIN_ATTEMPTS.delete(key);
@@ -316,67 +484,179 @@ setInterval(() => {
 let USERS = Object.create(null);
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 
-// Default credentials are defined in plaintext for readability but are
-// hashed before they ever touch disk or memory.
-function buildDefaultUsers() {
-  const defaults = Object.assign(Object.create(null), {
-    'admin@simhub.local': {
-      email: 'admin@simhub.local',
-      password: 'admin123',
-      role: 'Admin',
-      name: 'Administrator'
-    },
-    'faculty@simhub.local': {
-      email: 'faculty@simhub.local',
-      password: 'faculty123',
-      role: 'Read-Only',
-      name: 'Clinical Faculty'
+// Earlier releases seeded these accounts with passwords published in the
+// README. One still awaiting its first password change is open to whoever
+// signs in first, so it is refused until an administrator (or first-time
+// setup) sets a new password.
+const PUBLISHED_DEFAULTS = { 'admin@simhub.local': 'admin123', 'faculty@simhub.local': 'faculty123' };
+
+// --- Multi-factor authentication policy ---
+// SIMHUB_REQUIRE_MFA: "off" (default; anyone may opt in), "admins" or "all".
+// Accounts it applies to must enrol at their next sign-in before they can
+// do anything else.
+const MFA_POLICY = ['off', 'admins', 'all'].includes(process.env.SIMHUB_REQUIRE_MFA) ? process.env.SIMHUB_REQUIRE_MFA : 'off';
+
+function mfaEnabled(user) {
+  return !!(user && user.mfa && user.mfa.enabledAt && user.mfa.secret);
+}
+
+function mfaRequiredFor(user) {
+  return MFA_POLICY === 'all' || (MFA_POLICY === 'admins' && user.role === 'Admin');
+}
+
+// A value from the environment, or from the file named by NAME_FILE
+// (Docker/Kubernetes secrets).
+function secretFromEnv(name) {
+  const file = process.env[`${name}_FILE`];
+  if (file) {
+    try { return fs.readFileSync(file, 'utf8').trim(); } catch (e) {
+      console.error(`Could not read ${name}_FILE (${file}): ${e.message}`);
+      process.exit(1);
     }
-  });
-  const now = new Date().toISOString();
-  Object.values(defaults).forEach(u => {
-    u.password = hashPasswordSync(u.password);
-    u.createdAt = now;
-    u.lastLogin = null;
-    // Seeded credentials are public knowledge (they ship in this repo), so
-    // each account must set its own password before it can use the app.
-    u.mustChangePassword = true;
-  });
-  return defaults;
+  }
+  return process.env[name] || '';
+}
+
+// Refuse to start rather than guess. Resetting a damaged accounts file to
+// defaults (the old behaviour) would hand the server to whoever signs in
+// first; an operator must restore it or deliberately move it aside.
+function failClosed(reason) {
+  audit.record('system.users_file_rejected', null, { outcome: 'failure', details: { reason } });
+  console.error([
+    '',
+    `FATAL: ${USERS_FILE} ${reason}.`,
+    'SimHub will not start with an accounts file it cannot trust.',
+    '  - Restore users.json from your latest backup (see docs/backup-and-recovery.md), or',
+    '  - move it aside to run first-time setup again (every account will need re-creating).',
+    ''
+  ].join('\n'));
+  process.exit(1);
 }
 
 function loadUsers() {
   if (fs.existsSync(USERS_FILE)) {
+    let parsed;
     try {
-      USERS = Object.assign(Object.create(null), JSON.parse(fs.readFileSync(USERS_FILE, 'utf8')));
+      parsed = JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
     } catch (e) {
-      console.error('Error reading users file, resetting to default:', e);
-      USERS = buildDefaultUsers();
-      saveUsers();
-      return;
+      failClosed(`could not be read (${e.message})`);
     }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      failClosed('is not an accounts object');
+    }
+    const bad = Object.entries(parsed).find(([key, u]) =>
+      !u || typeof u !== 'object' || typeof u.email !== 'string' || u.email.toLowerCase() !== key ||
+      typeof u.password !== 'string' || !VALID_ROLES.includes(u.role));
+    if (bad) failClosed(`has a malformed account record ("${String(bad[0]).slice(0, 80)}")`);
+    USERS = Object.assign(Object.create(null), parsed);
 
+    let changed = false;
     // Migrate any legacy plaintext passwords to hashed form on startup.
-    let migrated = false;
     Object.values(USERS).forEach(u => {
       if (!isHashed(u.password)) {
         u.password = hashPasswordSync(u.password);
-        migrated = true;
+        changed = true;
       }
     });
-    if (migrated) {
-      console.log('Migrated legacy plaintext passwords to hashed storage.');
-      saveUsers();
+    // Flag accounts still on a published default password (see above).
+    for (const [email, plain] of Object.entries(PUBLISHED_DEFAULTS)) {
+      const u = USERS[email];
+      if (u && u.mustChangePassword && !u.publishedDefault && verifyPasswordSync(plain, u.password)) {
+        u.publishedDefault = true;
+        changed = true;
+        audit.record('system.default_password_locked', null, { target: { email }, details: { reason: 'Account still used a password published in earlier releases.' } });
+        console.warn(`Locked ${email}: it still uses the default password from earlier releases. Set a new one (Users page, or first-time setup).`);
+      }
     }
-  } else {
-    USERS = buildDefaultUsers();
-    saveUsers();
+    if (changed) saveUsers();
   }
+  restrictFile(USERS_FILE);
+  if (!hasUsableAdmin()) bootstrapFirstAdmin();
 }
 
 function saveUsers() {
   writeJsonAtomic(USERS_FILE, USERS);
+  restrictFile(USERS_FILE);
 }
+
+function verifyPasswordSync(plain, stored) {
+  if (!isHashed(stored)) return stored === plain;
+  const [, salt, hash] = stored.split('$');
+  if (!salt || !hash) return false;
+  const derived = crypto.scryptSync(String(plain), salt, 64);
+  const hashBuf = Buffer.from(hash, 'hex');
+  return hashBuf.length === derived.length && crypto.timingSafeEqual(hashBuf, derived);
+}
+
+// An enabled Admin who can actually sign in.
+function hasUsableAdmin() {
+  return Object.values(USERS).some(u => u.role === 'Admin' && !u.disabled && !u.publishedDefault);
+}
+
+// --- First-admin provisioning ---
+// With no usable Admin (a new install, or one whose only admins are locked
+// on published defaults) SimHub needs a first administrator. Either:
+//   1. the operator supplies one: SIMHUB_ADMIN_EMAIL plus SIMHUB_ADMIN_PASSWORD
+//      (or SIMHUB_ADMIN_PASSWORD_FILE for a Docker secret), applied once; or
+//   2. the server prints a one-time setup code to its log, and whoever can
+//      read the log enters it on the setup page. Someone who can merely reach
+//      the website cannot claim the server.
+const SETUP = { code: null };
+
+function generateSetupCode() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = crypto.randomBytes(15);
+  let s = '';
+  for (const b of bytes) s += alphabet[b % alphabet.length];
+  return `${s.slice(0, 5)}-${s.slice(5, 10)}-${s.slice(10)}`;
+}
+
+function bootstrapFirstAdmin() {
+  const email = String(process.env.SIMHUB_ADMIN_EMAIL || '').toLowerCase().trim();
+  const password = secretFromEnv('SIMHUB_ADMIN_PASSWORD');
+  if (email || password) {
+    if (!isValidEmail(email)) { console.error('SIMHUB_ADMIN_EMAIL is not a valid email address.'); process.exit(1); }
+    if (password.length < MIN_PASSWORD_LENGTH) { console.error(`SIMHUB_ADMIN_PASSWORD must be at least ${MIN_PASSWORD_LENGTH} characters.`); process.exit(1); }
+    const existing = USERS[email];
+    USERS[email] = {
+      ...(existing || {}),
+      email,
+      password: hashPasswordSync(password),
+      role: 'Admin',
+      name: String(process.env.SIMHUB_ADMIN_NAME || existing?.name || 'Administrator'),
+      createdAt: existing?.createdAt || new Date().toISOString(),
+      lastLogin: existing?.lastLogin || null,
+      programmeIds: []
+    };
+    delete USERS[email].disabled;
+    delete USERS[email].publishedDefault;
+    delete USERS[email].mustChangePassword;
+    saveUsers();
+    audit.record('setup.admin_provisioned', null, { target: { email }, details: { via: 'environment' } });
+    console.log(`Provisioned administrator ${email} from SIMHUB_ADMIN_EMAIL. You can now remove the password from the environment.`);
+    return;
+  }
+  SETUP.code = process.env.SIMHUB_SETUP_CODE || generateSetupCode();
+  const line = '='.repeat(68);
+  console.log([
+    '', line,
+    '  SimHub needs its first administrator.',
+    '  Open SimHub in a browser and enter this one-time setup code:',
+    '',
+    `      ${SETUP.code}`,
+    '',
+    '  The code changes each time the server starts and stops working',
+    '  once an administrator exists.',
+    line, ''
+  ].join('\n'));
+}
+
+function setupRequired() {
+  return !hasUsableAdmin();
+}
+
+// Minimum length for any password set through SimHub.
+const MIN_PASSWORD_LENGTH = 8;
 
 loadUsers();
 
@@ -457,16 +737,20 @@ function authenticateApiKey(req, res, next, key) {
   const hash = hashApiKey(key);
   const record = API_KEYS.find(k => k.hash === hash);
   if (!record) {
+    audit.record('apikey.rejected', req, { outcome: 'failure', details: { prefix: String(key).slice(0, 10), path: req.path } });
     return res.status(401).json({ error: 'Unauthorized. Invalid or revoked API key.' });
   }
   const owner = USERS[record.userEmail];
   if (!owner || owner.disabled) {
     return res.status(401).json({ error: 'Unauthorized. This API key belongs to a disabled or deleted account.' });
   }
-  if (owner.mustChangePassword) {
+  if (owner.mustChangePassword || owner.publishedDefault) {
     return res.status(403).json({ error: 'The owner of this API key must sign in to SimHub and change their password first.' });
   }
   if (!API_KEY_ROUTES.some(([method, pattern]) => method === req.method && pattern.test(req.path))) {
+    req.user = { email: owner.email, name: owner.name, role: owner.role };
+    req.apiKey = { id: record.id, name: record.name };
+    audit.record('apikey.endpoint_denied', req, { outcome: 'denied', details: { method: req.method, path: req.path } });
     return res.status(403).json({ error: 'API keys cannot use this endpoint. Sign in to SimHub to do this.' });
   }
   record.lastUsedAt = new Date().toISOString();
@@ -476,37 +760,57 @@ function authenticateApiKey(req, res, next, key) {
   next();
 }
 
-// Auth middleware: an API key (X-API-Key, or a Bearer token starting "shk_")
-// or a signed-in session token.
+// Auth middleware: an API key (X-API-Key, or a Bearer token starting "shk_"),
+// or a session presented as a bearer token or the browser's session cookie.
 function authenticate(req, res, next) {
   const authHeader = req.headers['authorization'];
   const bearer = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   const apiKey = req.headers['x-api-key'] || (bearer.startsWith(API_KEY_PREFIX) ? bearer : '');
   if (apiKey) return authenticateApiKey(req, res, next, String(apiKey).trim());
 
-  if (!bearer) {
+  const { token, via } = presentedToken(req);
+  if (!token) {
     return res.status(401).json({ error: 'Unauthorized. No token provided.' });
   }
-  const token = bearer;
-  const session = SESSIONS.get(token);
-  if (!session) {
+  const hash = hashToken(token);
+  const session = SESSIONS.get(hash);
+  const now = Date.now();
+  if (!session || now > session.expiresAt || now > session.absoluteExpiresAt) {
+    if (session) SESSIONS.delete(hash);
+    if (via === 'cookie') clearSessionCookie(req, res);
     return res.status(401).json({ error: 'Unauthorized. Invalid or expired token.' });
   }
-  if (Date.now() > session.expiresAt) {
-    SESSIONS.delete(token);
+  // A token is only good in the form it was issued: a browser session can't
+  // be lifted into a script, nor a script's token planted as a cookie.
+  if (session.via && session.via !== via) {
     return res.status(401).json({ error: 'Unauthorized. Invalid or expired token.' });
   }
-  session.expiresAt = Date.now() + SESSION_TTL_MS; // sliding expiry
+  // Cookies are sent automatically, so a cookie session must also prove the
+  // request came from SimHub's own page, which alone knows the CSRF token.
+  if (via === 'cookie' && !SAFE_METHODS.has(req.method) &&
+      !timingSafeEqualStr(req.headers['x-csrf-token'] || '', session.csrf)) {
+    audit.record('security.csrf_rejected', req, { outcome: 'denied', details: { path: req.path, method: req.method } });
+    return res.status(403).json({ error: 'This request could not be verified. Reload SimHub and try again.' });
+  }
+  session.expiresAt = Math.min(now + SESSION_IDLE_MS, session.absoluteExpiresAt); // sliding idle expiry
   req.user = session.user;
-  // Accounts on a provisional password (seeded defaults, admin resets,
-  // generated temp passwords) may only complete the rotation: everything
-  // except the rotation flow itself is blocked server-side, so a known
-  // default credential is useless for reading or changing data.
+  req.session = session;
+  req.sessionHash = hash;
+  // Accounts on a provisional password (admin resets, generated temp
+  // passwords), or that policy requires to enrol in MFA, may only complete
+  // that step: everything else is blocked server-side.
   if (session.user.mustChangePassword &&
       !['/api/me', '/api/me/password', '/api/logout'].includes(req.path)) {
     return res.status(403).json({
       error: 'You must change your password before continuing.',
       mustChangePassword: true
+    });
+  }
+  if (session.user.mfaEnrolRequired && !session.user.mustChangePassword &&
+      !['/api/me', '/api/me/mfa', '/api/me/mfa/setup', '/api/me/mfa/enable', '/api/logout'].includes(req.path)) {
+    return res.status(403).json({
+      error: 'Set up two-step sign-in before continuing.',
+      mfaEnrolRequired: true
     });
   }
   next();
@@ -515,6 +819,7 @@ function authenticate(req, res, next) {
 // Admin-only check middleware
 function requireAdmin(req, res, next) {
   if (req.user.role !== 'Admin') {
+    audit.record('authz.admin_denied', req, { outcome: 'denied', details: { method: req.method, path: req.path } });
     return res.status(403).json({ error: 'Forbidden. Admin privileges required.' });
   }
   next();
@@ -700,6 +1005,38 @@ app.get('/api/health', (req, res) => {
 
 // --- AUTH ENDPOINTS ---
 
+// Sign-in finishes here once the password (and MFA code, if any) checks out.
+// The web client sends "X-SimHub-Client: web" and gets an HttpOnly cookie;
+// its page scripts never see the session token. Other clients get a bearer
+// token in the body.
+function completeSignIn(req, res, user, { method }) {
+  user.lastLogin = new Date().toISOString();
+  // Persist best-effort so a disk hiccup recording a timestamp can never
+  // block a valid login.
+  try { saveUsers(); } catch (e) { console.error('Failed to persist lastLogin:', e); }
+
+  const web = req.headers['x-simhub-client'] === 'web';
+  const { token, session } = createSession(user, web ? 'cookie' : 'bearer');
+  if (web) setSessionCookie(req, res, token);
+  req.user = session.user;
+  audit.record('auth.login', req, { details: { method, client: web ? 'browser' : 'token' } });
+
+  res.json({
+    ...(web ? { csrfToken: session.csrf } : { token }),
+    session: sessionInfo(session),
+    user: {
+      ...session.user,
+      mfaEnabled: mfaEnabled(user),
+      tourCompletedAt: user.tourCompletedAt || null
+    }
+  });
+}
+
+// Passwords verified, awaiting the second factor: sha256(token) -> pending.
+const MFA_PENDING = new Map();
+const MFA_PENDING_MS = 5 * 60 * 1000;
+const MFA_MAX_ATTEMPTS = 5;
+
 app.post('/api/login', async (req, res) => {
   const { email, password } = req.body;
 
@@ -709,6 +1046,7 @@ app.post('/api/login', async (req, res) => {
 
   const throttleKey = loginThrottleKey(req, email);
   if (isLoginThrottled(throttleKey)) {
+    audit.record('auth.login_throttled', req, { outcome: 'denied', target: { email: String(email).toLowerCase().slice(0, 254) } });
     return res.status(429).json({ error: 'Too many failed login attempts. Please try again later.' });
   }
 
@@ -719,44 +1057,90 @@ app.post('/api/login', async (req, res) => {
     const ok = await verifyPassword(password, user ? user.password : DUMMY_HASH);
     if (!user || !ok) {
       recordLoginFailure(throttleKey);
+      audit.record('auth.login_failed', req, { outcome: 'failure', target: { email: String(email).toLowerCase().slice(0, 254) }, details: { reason: user ? 'bad-password' : 'unknown-account' } });
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
-    // Checked only after the password verifies so the disabled state is
+    // Checked only after the password verifies so the account state is
     // never revealed to someone who does not hold valid credentials.
     if (user.disabled) {
+      audit.record('auth.login_failed', req, { outcome: 'denied', target: { email: user.email }, details: { reason: 'disabled' } });
       return res.status(403).json({ error: 'This account has been disabled. Contact an administrator.' });
+    }
+    if (user.publishedDefault) {
+      audit.record('auth.login_failed', req, { outcome: 'denied', target: { email: user.email }, details: { reason: 'published-default-password' } });
+      return res.status(403).json({ error: 'This account still has the default password from an earlier SimHub release, which is no longer accepted. An administrator must set a new password for it.' });
     }
 
     LOGIN_ATTEMPTS.delete(throttleKey);
 
-    // Stamp the successful sign-in. Persist best-effort so a disk hiccup
-    // recording a timestamp can never block a valid login.
-    user.lastLogin = new Date().toISOString();
-    try { saveUsers(); } catch (e) { console.error('Failed to persist lastLogin:', e); }
-
-    const token = createSession(user);
-
-    res.json({
-      token,
-      user: {
-        email: user.email,
-        role: user.role,
-        name: user.name,
-        programmeIds: editorProgrammeIds(user),
-        mustChangePassword: !!user.mustChangePassword,
-        tourCompletedAt: user.tourCompletedAt || null
-      }
-    });
+    if (mfaEnabled(user)) {
+      const mfaToken = crypto.randomBytes(32).toString('base64url');
+      MFA_PENDING.set(hashToken(mfaToken), { email: user.email.toLowerCase(), expiresAt: Date.now() + MFA_PENDING_MS, attempts: 0 });
+      return res.json({ mfaRequired: true, mfaToken });
+    }
+    completeSignIn(req, res, user, { method: 'password' });
   } catch (err) {
     res.status(500).json({ error: 'Login failed unexpectedly.' });
   }
 });
 
+// Second step: a code from the authenticator app, or a one-time recovery code.
+app.post('/api/login/mfa', (req, res) => {
+  const { mfaToken, code, recoveryCode } = req.body || {};
+  const hash = hashToken(mfaToken || '');
+  const pending = MFA_PENDING.get(hash);
+  if (!pending || Date.now() > pending.expiresAt) {
+    MFA_PENDING.delete(hash);
+    return res.status(401).json({ error: 'That sign-in has expired. Enter your email and password again.', restart: true });
+  }
+  const user = USERS[pending.email];
+  if (!user || user.disabled || !mfaEnabled(user)) {
+    MFA_PENDING.delete(hash);
+    return res.status(401).json({ error: 'That sign-in has expired. Enter your email and password again.', restart: true });
+  }
+
+  let method = null;
+  if (recoveryCode) {
+    const codeHash = totp.hashRecoveryCode(recoveryCode);
+    const idx = (user.mfa.recoveryCodes || []).indexOf(codeHash);
+    if (idx !== -1) {
+      user.mfa.recoveryCodes.splice(idx, 1);
+      method = 'password+recovery-code';
+    }
+  } else {
+    const counter = totp.verify(user.mfa.secret, code, { lastCounter: user.mfa.lastCounter ?? -1 });
+    if (counter !== null) {
+      user.mfa.lastCounter = counter;
+      method = 'password+totp';
+    }
+  }
+
+  if (!method) {
+    pending.attempts++;
+    req.user = { email: user.email, role: user.role };
+    audit.record('auth.mfa_failed', req, { outcome: 'failure', details: { attempt: pending.attempts, kind: recoveryCode ? 'recovery-code' : 'totp' } });
+    req.user = undefined;
+    if (pending.attempts >= MFA_MAX_ATTEMPTS) {
+      MFA_PENDING.delete(hash);
+      return res.status(401).json({ error: 'Too many incorrect codes. Enter your email and password again.', restart: true });
+    }
+    return res.status(401).json({ error: recoveryCode ? 'That recovery code isn’t valid or has been used.' : 'That code isn’t right. Check your authenticator app and try again.' });
+  }
+
+  MFA_PENDING.delete(hash);
+  if (method === 'password+recovery-code') {
+    req.user = { email: user.email, role: user.role };
+    audit.record('auth.mfa_recovery_code_used', req, { details: { remaining: user.mfa.recoveryCodes.length } });
+  }
+  completeSignIn(req, res, user, { method });
+});
+
 app.post('/api/logout', authenticate, (req, res) => {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader.split(' ')[1];
-  SESSIONS.delete(token);
+  SESSIONS.delete(req.sessionHash);
+  saveSessions();
+  clearSessionCookie(req, res);
+  audit.record('auth.logout', req);
   res.json({ success: true });
 });
 
@@ -764,7 +1148,11 @@ app.get('/api/me', authenticate, (req, res) => {
   // The session holds a snapshot; whether the welcome tour has been seen is
   // read live so finishing it on one device stops it showing on another.
   const live = getLiveUser(req);
-  res.json({ user: { ...req.user, tourCompletedAt: live?.tourCompletedAt || null } });
+  res.json({
+    user: { ...req.user, mfaEnabled: mfaEnabled(live), tourCompletedAt: live?.tourCompletedAt || null },
+    ...(req.session ? { session: sessionInfo(req.session) } : {}),
+    ...(req.session?.via === 'cookie' ? { csrfToken: req.session.csrf } : {})
+  });
 });
 
 // Record that the signed-in user has finished or dismissed the welcome tour
@@ -780,10 +1168,6 @@ app.put('/api/me/tour', authenticate, (req, res) => {
   saveUsers();
   res.json({ tourCompletedAt: user.tourCompletedAt || null });
 });
-
-// Minimum length for a self-chosen password. Admin-set passwords are not
-// constrained, but self-service is a sensible place to enforce a floor.
-const MIN_PASSWORD_LENGTH = 8;
 
 // Self-service password change for the currently authenticated user.
 // Requires the current password (re-authentication) so a hijacked session
@@ -810,6 +1194,7 @@ app.post('/api/me/password', authenticate, async (req, res) => {
   try {
     const ok = await verifyPassword(currentPassword, user.password);
     if (!ok) {
+      audit.record('auth.password_change', req, { outcome: 'failure', details: { reason: 'current-password-incorrect' } });
       return res.status(401).json({ error: 'Current password is incorrect.' });
     }
     if (await verifyPassword(newPassword, user.password)) {
@@ -822,14 +1207,199 @@ app.post('/api/me/password', authenticate, async (req, res) => {
     saveUsers();
 
     // Preserve this session, drop all others for the account.
-    const currentToken = req.headers['authorization'].split(' ')[1];
-    revokeSessionsFor(email, currentToken);
+    revokeSessionsFor(email, req.sessionHash);
     updateSessionsFor(email, { mustChangePassword: false });
+    audit.record('auth.password_change', req);
 
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to change password: ' + err.message });
   }
+});
+
+// --- FIRST-TIME SETUP ---
+
+app.get('/api/setup', (req, res) => {
+  res.json({ setupRequired: setupRequired() });
+});
+
+// Create the first administrator. Needs the one-time code from the server
+// log, so only whoever operates the server can claim it.
+app.post('/api/setup', async (req, res) => {
+  if (!setupRequired() || !SETUP.code) {
+    return res.status(409).json({ error: 'SimHub already has an administrator. Sign in instead.' });
+  }
+  const throttleKey = `setup|${req.ip}`;
+  if (isLoginThrottled(throttleKey)) {
+    return res.status(429).json({ error: 'Too many incorrect setup codes. Wait 15 minutes and try again.' });
+  }
+  const { code, email, name, password } = req.body || {};
+  const normalizedCode = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!timingSafeEqualStr(normalizedCode, SETUP.code.replace(/-/g, ''))) {
+    recordLoginFailure(throttleKey);
+    audit.record('setup.code_rejected', req, { outcome: 'failure' });
+    return res.status(401).json({ error: 'That setup code isn’t right. Copy it from the server log; it changes each time the server starts.', field: 'code' });
+  }
+  const normalizedEmail = String(email || '').toLowerCase().trim();
+  if (!isValidEmail(normalizedEmail)) {
+    return res.status(400).json({ error: 'Enter a valid email address.', field: 'email' });
+  }
+  if (!String(name || '').trim()) {
+    return res.status(400).json({ error: 'Enter your name.', field: 'name' });
+  }
+  if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
+    return res.status(400).json({ error: `Choose a password of at least ${MIN_PASSWORD_LENGTH} characters.`, field: 'password' });
+  }
+  if (Object.values(PUBLISHED_DEFAULTS).includes(password)) {
+    return res.status(400).json({ error: 'Choose a password other than SimHub’s old default.', field: 'password' });
+  }
+
+  const existing = USERS[normalizedEmail];
+  USERS[normalizedEmail] = {
+    ...(existing || {}),
+    email: normalizedEmail,
+    password: await hashPassword(password),
+    role: 'Admin',
+    name: String(name).trim().slice(0, 120),
+    createdAt: existing?.createdAt || new Date().toISOString(),
+    lastLogin: null,
+    programmeIds: []
+  };
+  ['disabled', 'publishedDefault', 'mustChangePassword'].forEach(f => delete USERS[normalizedEmail][f]);
+  saveUsers();
+  revokeSessionsFor(normalizedEmail);
+  SETUP.code = null;
+  LOGIN_ATTEMPTS.delete(throttleKey);
+  req.user = { email: normalizedEmail, role: 'Admin' };
+  audit.record('setup.admin_provisioned', req, { target: { email: normalizedEmail }, details: { via: 'setup-code', replacedExisting: !!existing } });
+  completeSignIn(req, res, USERS[normalizedEmail], { method: 'setup' });
+});
+
+// --- MULTI-FACTOR AUTHENTICATION (TOTP) ---
+
+app.get('/api/me/mfa', authenticate, (req, res) => {
+  const user = getLiveUser(req);
+  if (!user) return res.status(404).json({ error: 'Account not found.' });
+  res.json({
+    enabled: mfaEnabled(user),
+    enabledAt: user.mfa?.enabledAt || null,
+    recoveryCodesLeft: mfaEnabled(user) ? (user.mfa.recoveryCodes || []).length : 0,
+    required: mfaRequiredFor(user),
+    policy: MFA_POLICY
+  });
+});
+
+// Start enrolment: a new secret, held as pending until a code confirms the
+// user's app has it.
+app.post('/api/me/mfa/setup', authenticate, (req, res) => {
+  const user = getLiveUser(req);
+  if (!user) return res.status(404).json({ error: 'Account not found.' });
+  if (mfaEnabled(user)) return res.status(409).json({ error: 'Two-step sign-in is already on. Turn it off first to move it to a new device.' });
+  const secret = totp.generateSecret();
+  user.mfa = { ...(user.mfa || {}), pendingSecret: secret, pendingAt: new Date().toISOString() };
+  saveUsers();
+  res.json({ secret, otpauthUri: totp.otpauthUri({ secret, account: user.email }) });
+});
+
+app.post('/api/me/mfa/enable', authenticate, (req, res) => {
+  const user = getLiveUser(req);
+  if (!user) return res.status(404).json({ error: 'Account not found.' });
+  const pendingSecret = user.mfa?.pendingSecret;
+  if (!pendingSecret) return res.status(400).json({ error: 'Start setup again: no authenticator is waiting to be confirmed.' });
+  const counter = totp.verify(pendingSecret, req.body?.code);
+  if (counter === null) {
+    audit.record('mfa.enable', req, { outcome: 'failure', details: { reason: 'wrong-code' } });
+    return res.status(400).json({ error: 'That code isn’t right. Check the time on your phone is set automatically, then try the newest code.' });
+  }
+  const recoveryCodes = totp.generateRecoveryCodes();
+  user.mfa = {
+    secret: pendingSecret,
+    enabledAt: new Date().toISOString(),
+    lastCounter: counter,
+    recoveryCodes: recoveryCodes.map(totp.hashRecoveryCode)
+  };
+  saveUsers();
+  // Other sessions were opened without the second factor.
+  revokeSessionsFor(user.email.toLowerCase(), req.sessionHash);
+  updateSessionsFor(user.email.toLowerCase(), { mfaEnrolRequired: false });
+  audit.record('mfa.enable', req);
+  res.json({ success: true, recoveryCodes });
+});
+
+app.post('/api/me/mfa/disable', authenticate, async (req, res) => {
+  const user = getLiveUser(req);
+  if (!user) return res.status(404).json({ error: 'Account not found.' });
+  if (!mfaEnabled(user)) return res.status(400).json({ error: 'Two-step sign-in is not on.' });
+  if (mfaRequiredFor(user)) return res.status(403).json({ error: 'Your organisation requires two-step sign-in for this account, so it can’t be turned off.' });
+  if (!(await verifyPassword(req.body?.password || '', user.password))) {
+    audit.record('mfa.disable', req, { outcome: 'failure', details: { reason: 'password-incorrect' } });
+    return res.status(401).json({ error: 'Password is incorrect.' });
+  }
+  delete user.mfa;
+  saveUsers();
+  audit.record('mfa.disable', req);
+  res.json({ success: true });
+});
+
+// Replace the recovery codes (e.g. after using some).
+app.post('/api/me/mfa/recovery-codes', authenticate, async (req, res) => {
+  const user = getLiveUser(req);
+  if (!user || !mfaEnabled(user)) return res.status(400).json({ error: 'Two-step sign-in is not on.' });
+  if (!(await verifyPassword(req.body?.password || '', user.password))) {
+    return res.status(401).json({ error: 'Password is incorrect.' });
+  }
+  const recoveryCodes = totp.generateRecoveryCodes();
+  user.mfa.recoveryCodes = recoveryCodes.map(totp.hashRecoveryCode);
+  saveUsers();
+  audit.record('mfa.recovery_codes_regenerated', req);
+  res.json({ recoveryCodes });
+});
+
+// --- CSP VIOLATION REPORTS ---
+// Browsers post these unauthenticated. Rate-limited per IP so a hostile
+// client can't flood the audit trail.
+const CSP_REPORTS = new Map(); // ip -> { count, windowStart }
+app.post('/api/csp-report', express.json({ type: ['application/csp-report', 'application/reports+json', 'application/json'], limit: '16kb' }), (req, res) => {
+  const now = Date.now();
+  const entry = CSP_REPORTS.get(req.ip);
+  if (!entry || now - entry.windowStart > 60 * 60 * 1000) CSP_REPORTS.set(req.ip, { count: 1, windowStart: now });
+  else if (++entry.count > 20) return res.status(204).end();
+  if (CSP_REPORTS.size > 5000) CSP_REPORTS.clear();
+  const r = req.body?.['csp-report'] || req.body?.[0]?.body || req.body || {};
+  const pick = (v) => String(v || '').slice(0, 300);
+  audit.record('security.csp_violation', null, {
+    outcome: 'denied',
+    details: {
+      ip: req.ip,
+      documentUri: pick(r['document-uri'] || r.documentURL),
+      directive: pick(r['violated-directive'] || r['effective-directive'] || r.effectiveDirective),
+      blockedUri: pick(r['blocked-uri'] || r.blockedURL),
+      source: pick(r['source-file'] || r.sourceFile),
+      line: Number(r['line-number'] || r.lineNumber) || null
+    }
+  });
+  res.status(204).end();
+});
+
+// --- AUDIT LOG (Admins) ---
+
+app.get('/api/audit', authenticate, requireAdmin, (req, res) => {
+  const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 1000);
+  const before = Number(req.query.before) || null;
+  const entries = audit.query({
+    limit,
+    before,
+    event: String(req.query.event || '').slice(0, 80),
+    actor: String(req.query.actor || '').slice(0, 254),
+    outcome: String(req.query.outcome || '').slice(0, 20)
+  });
+  res.json({ entries, next: entries.length === limit ? entries[entries.length - 1].seq : null });
+});
+
+app.get('/api/audit/verify', authenticate, requireAdmin, (req, res) => {
+  const result = verifyAuditDir(audit.dir);
+  audit.record('audit.verified', req, { outcome: result.ok ? 'success' : 'failure', details: { entries: result.entries, problems: result.problems.length } });
+  res.json({ ...result, problems: result.problems.slice(0, 50) });
 });
 
 
@@ -1101,6 +1671,7 @@ app.delete('/api/scenarios/:id', authenticate, requireScenarioAccess, (req, res)
       }
     });
 
+    audit.record('scenario.delete', req, { target: { scenarioId, code: data.code, title: data.title }, details: { movedToRecycleBin: true } });
     res.json({ success: true, movedToRecycleBin: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete scenario: ' + err.message });
@@ -1672,6 +2243,7 @@ app.delete('/api/scenarios/:id/files/:fileId', authenticate, requireScenarioAcce
   try {
     writeManifest(found.scenarioId, found.files.filter(f => f.id !== found.file.id));
     fs.rmSync(fileBlobPath(found.scenarioId, found.file), { force: true });
+    audit.record('file.delete', req, { target: { scenarioId: found.scenarioId, fileId: found.file.id }, details: { name: found.file.name } });
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete file: ' + err.message });
@@ -1781,6 +2353,7 @@ app.get('/api/scenarios/:id/export/lleap', authenticate, (req, res) => {
     res.setHeader('Content-Disposition', attachmentHeader(theme.fileName));
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('X-Export-Warnings', String(theme.problems.length + (theme.skippedFiles.length ? 1 : 0)));
+    audit.record('export.lleap', req, { target: { scenarioIds: [scenario.id] }, details: { version: seq || 'current', bytes: theme.buffer.length } });
     res.send(theme.buffer);
   } catch (err) {
     if (err.problems) return res.status(409).json({ error: err.message, problems: err.problems });
@@ -1847,6 +2420,7 @@ app.post('/api/export/lleap', authenticate, (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('X-Export-Count', String(entries.length - 1));
   res.setHeader('X-Export-Skipped', String(rows.length - 1 - (entries.length - 1)));
+  audit.record('export.lleap_bulk', req, { target: { scenarioIds: ids }, details: { exported: entries.length - 1, bytes: total } });
   res.send(createZip(entries));
 });
 
@@ -1913,6 +2487,7 @@ app.post('/api/import/lleap', authenticate, (req, res, next) => {
       writeManifest(scenario.id, files.map(f => f.file));
     }
     writeJsonAtomic(path.join(SCENARIOS_DIR, `${scenario.id}.json`), scenario);
+    audit.record('import.lleap', req, { target: { scenarioId: scenario.id, code: scenario.code }, details: { files: files.length } });
     res.status(201).json({ scenario: { id: scenario.id, code: scenario.code, title: scenario.title }, files: files.length, notes });
   } catch (err) {
     fs.rmSync(scenarioFilesDir(scenario.id), { recursive: true, force: true });
@@ -2054,6 +2629,7 @@ app.delete('/api/categories/:id', authenticate, requireAdmin, (req, res) => {
         cleared++;
       }
     });
+    audit.record('category.delete', req, { target: { categoryId: id }, details: { programmesUncategorised: cleared } });
     res.json({ success: true, programmesUncategorised: cleared });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete category: ' + err.message });
@@ -2208,7 +2784,9 @@ app.delete('/api/programmes/:id', authenticate, requireAdmin, (req, res) => {
   }
 
   try {
+    const prog = readJsonSafe(filePath);
     fs.unlinkSync(filePath);
+    audit.record('programme.delete', req, { target: { programmeId: progId, name: prog?.name || null } });
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete programme: ' + err.message });
@@ -2253,6 +2831,7 @@ app.post('/api/api-keys', authenticate, requireAdmin, (req, res) => {
   try {
     API_KEYS.push(record);
     saveApiKeys();
+    audit.record('apikey.create', req, { target: { email, apiKeyId: record.id }, details: { name, prefix: record.prefix } });
     res.status(201).json({ ...publicApiKey(record), key });
   } catch (err) {
     API_KEYS = API_KEYS.filter(k => k.id !== record.id);
@@ -2261,13 +2840,14 @@ app.post('/api/api-keys', authenticate, requireAdmin, (req, res) => {
 });
 
 app.delete('/api/api-keys/:id', authenticate, requireAdmin, (req, res) => {
-  const before = API_KEYS.length;
-  API_KEYS = API_KEYS.filter(k => k.id !== req.params.id);
-  if (API_KEYS.length === before) {
+  const revoked = API_KEYS.find(k => k.id === req.params.id);
+  if (!revoked) {
     return res.status(404).json({ error: 'API key not found.' });
   }
+  API_KEYS = API_KEYS.filter(k => k.id !== req.params.id);
   try {
     saveApiKeys();
+    audit.record('apikey.revoke', req, { target: { email: revoked.userEmail, apiKeyId: revoked.id }, details: { name: revoked.name, prefix: revoked.prefix } });
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to revoke API key: ' + err.message });
@@ -2327,6 +2907,7 @@ app.post('/api/users', authenticate, requireAdmin, async (req, res) => {
 
   try {
     saveUsers();
+    audit.record('user.create', req, { target: { email: normalizedEmail }, details: { role, programmeIds: USERS[normalizedEmail].programmeIds } });
     res.status(201).json(publicUser(USERS[normalizedEmail]));
   } catch (err) {
     res.status(500).json({ error: 'Failed to save new user: ' + err.message });
@@ -2360,6 +2941,7 @@ app.put('/api/users/:email', authenticate, requireAdmin, async (req, res) => {
     return res.status(400).json({ error: 'Demotion prevented. At least one Admin account must remain.' });
   }
 
+  const before = { role: USERS[targetEmail].role, name: USERS[targetEmail].name, programmeIds: editorProgrammeIds(USERS[targetEmail]) };
   USERS[targetEmail].name = String(name);
   USERS[targetEmail].role = role;
   // Re-derive allocations from the request; clear them entirely if the user is
@@ -2368,6 +2950,7 @@ app.put('/api/users/:email', authenticate, requireAdmin, async (req, res) => {
   const isSelfUpdate = targetEmail === req.user.email.toLowerCase();
   if (password) {
     USERS[targetEmail].password = await hashPassword(password);
+    delete USERS[targetEmail].publishedDefault;
     // An admin-reset password is provisional (the admin knows it), so the
     // owner must rotate it at next sign-in and any live sessions the old
     // password opened are revoked. Self-resets are a normal password change.
@@ -2384,8 +2967,18 @@ app.put('/api/users/:email', authenticate, requireAdmin, async (req, res) => {
     updateSessionsFor(targetEmail, {
       name: USERS[targetEmail].name,
       role,
-      programmeIds: USERS[targetEmail].programmeIds
+      programmeIds: USERS[targetEmail].programmeIds,
+      mfaEnrolRequired: mfaRequiredFor(USERS[targetEmail]) && !mfaEnabled(USERS[targetEmail])
     });
+    const after = { role, name: USERS[targetEmail].name, programmeIds: USERS[targetEmail].programmeIds };
+    const changed = Object.keys(after).filter(k => JSON.stringify(after[k]) !== JSON.stringify(before[k]));
+    if (password) changed.push('password');
+    if (changed.length) {
+      audit.record(before.role !== role ? 'user.role_change' : 'user.update', req, {
+        target: { email: targetEmail },
+        details: { changed, before: Object.fromEntries(changed.filter(k => k in before).map(k => [k, before[k]])), after: Object.fromEntries(changed.filter(k => k in after).map(k => [k, after[k]])) }
+      });
+    }
     res.json(publicUser(USERS[targetEmail]));
   } catch (err) {
     res.status(500).json({ error: 'Failed to update user: ' + err.message });
@@ -2409,16 +3002,32 @@ app.delete('/api/users/:email', authenticate, requireAdmin, (req, res) => {
     return res.status(400).json({ error: 'Deletion prevented. At least one Admin account must remain.' });
   }
 
+  const deletedRole = USERS[targetEmail].role;
   delete USERS[targetEmail];
 
   try {
     saveUsers();
     revokeSessionsFor(targetEmail);
     revokeApiKeysFor(targetEmail);
+    audit.record('user.delete', req, { target: { email: targetEmail }, details: { role: deletedRole } });
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete user: ' + err.message });
   }
+});
+
+// Turn off another user's two-step sign-in (lost phone and recovery codes).
+// They sign in with their password alone, then re-enrol if policy requires.
+app.post('/api/users/:email/mfa/reset', authenticate, requireAdmin, (req, res) => {
+  const targetEmail = req.params.email.toLowerCase().trim();
+  const user = USERS[targetEmail];
+  if (!user) return res.status(404).json({ error: 'User not found.' });
+  if (!mfaEnabled(user)) return res.status(400).json({ error: 'This account does not use two-step sign-in.' });
+  delete user.mfa;
+  saveUsers();
+  revokeSessionsFor(targetEmail);
+  audit.record('mfa.reset_by_admin', req, { target: { email: targetEmail } });
+  res.json(publicUser(user));
 });
 
 // Generate a readable temporary password from an unambiguous alphabet.
@@ -2506,7 +3115,10 @@ app.post('/api/users/bulk', authenticate, requireAdmin, (req, res) => {
         updateSessionsFor(email, { role, programmeIds: USERS[email].programmeIds || [] });
       }
     });
-    if (targets.length > 0) saveUsers();
+    if (targets.length > 0) {
+      saveUsers();
+      audit.record(`user.bulk_${action.replace('-', '_')}`, req, { target: { emails: targets }, details: action === 'set-role' ? { role } : null });
+    }
     res.json({ success: true, processed: targets.length, skipped });
   } catch (err) {
     res.status(500).json({ error: 'Bulk operation failed: ' + err.message });
@@ -2571,7 +3183,10 @@ app.post('/api/users/bulk-create', authenticate, requireAdmin, async (req, res) 
       created.push({ email, name, role, tempPassword: suppliedPassword ? null : password });
     }
 
-    if (created.length > 0) saveUsers();
+    if (created.length > 0) {
+      saveUsers();
+      audit.record('user.bulk_create', req, { target: { emails: created.map(c => c.email) }, details: { roles: [...new Set(created.map(c => c.role))] } });
+    }
     res.status(created.length > 0 ? 201 : 200).json({ success: true, created, skipped });
   } catch (err) {
     res.status(500).json({ error: 'Bulk create failed: ' + err.message });
@@ -2624,6 +3239,7 @@ app.post('/api/recycle-bin/:id/restore', authenticate, requireAdmin, (req, res) 
 
     writeJsonAtomic(filePath, data);
     fs.unlinkSync(binPath);
+    audit.record('scenario.restore', req, { target: { scenarioId, code: data.code, title: data.title } });
 
     res.json({ success: true, restored: true });
   } catch (err) {
@@ -2644,10 +3260,12 @@ app.delete('/api/recycle-bin/:id', authenticate, requireAdmin, (req, res) => {
   }
 
   try {
+    const binned = readJsonSafe(binPath);
     fs.unlinkSync(binPath);
     // Erasing a scenario erases its files and earlier versions too.
     fs.rmSync(scenarioFilesDir(scenarioId), { recursive: true, force: true });
     fs.rmSync(versionsDir(scenarioId), { recursive: true, force: true });
+    audit.record('scenario.purge', req, { target: { scenarioId, code: binned?.code || null, title: binned?.title || null } });
     res.json({ success: true, permanentlyDeleted: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to permanently delete scenario: ' + err.message });
@@ -2676,6 +3294,7 @@ app.get('/api/backup/export', authenticate, requireAdmin, (req, res) => {
     const formattedDate = new Date().toISOString().slice(0, 10);
     res.setHeader('Content-Disposition', `attachment; filename=simhub_backup_${formattedDate}.json`);
     res.setHeader('Content-Type', 'application/json');
+    audit.record('backup.export', req, { details: { scenarios: scenarios.length } });
     res.send(JSON.stringify(backup, null, 2));
   } catch (err) {
     res.status(500).json({ error: 'Failed to generate backup: ' + err.message });
@@ -2706,8 +3325,10 @@ app.post('/api/backup/import', authenticate, requireAdmin, (req, res) => {
       }
     });
 
+    audit.record('backup.import', req, { details: { imported: importCount, skipped } });
     res.json({ success: true, count: importCount, skipped });
   } catch (err) {
+    audit.record('backup.import', req, { outcome: 'failure', details: { error: err.message } });
     res.status(500).json({ error: 'Failed to import backup: ' + err.message });
   }
 });
@@ -2736,6 +3357,7 @@ app.use((err, req, res, next) => {
 });
 
 const server = app.listen(PORT, () => {
+  audit.record('system.start', null, { details: { node: process.version, mfaPolicy: MFA_POLICY, requireHttps: REQUIRE_HTTPS, sessionIdleHours: SESSION_IDLE_MS / 3600000, sessionMaxHours: SESSION_MAX_MS / 3600000, setupRequired: setupRequired() } });
   console.log(`SimHub Server running on http://localhost:${PORT}`);
 });
 
@@ -2745,6 +3367,7 @@ const server = app.listen(PORT, () => {
 ['SIGTERM', 'SIGINT'].forEach(sig => {
   process.on(sig, () => {
     console.log(`Received ${sig}, shutting down gracefully...`);
+    audit.record('system.stop', null, { details: { signal: sig } });
     try { saveSessions(); } catch { /* best effort on the way out */ }
     server.close(() => process.exit(0));
     // Hard stop if a connection refuses to drain before the runtime kills us.

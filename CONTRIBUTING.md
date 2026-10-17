@@ -59,7 +59,11 @@ Use clear prefixes for your branch names:
 *   **Maintain Themes**: Ensure any new UI components look beautiful and remain readable in *both* Light and Dark modes. Test your CSS in both modes.
 
 ### 4. Running Verification Tests
-Before pushing your changes, run our built-in test suites to make sure nothing is broken:
+Before pushing your changes, run our built-in test suites to make sure nothing is broken. The API and UI suites need SimHub running with the test administrator (`admin@simhub.local` / `admin123`, for local testing only) on a throwaway data directory:
+
+```bash
+SIMHUB_DATA_DIR=/tmp/simhub-test npm run dev
+```
 
 *   **API Tests**:
     ```bash
@@ -76,7 +80,14 @@ Before pushing your changes, run our built-in test suites to make sure nothing i
     npm run test:editor
     npm run test:reviews
     ```
-    Run the API and UI suites against a disposable copy of `data/`: they create and delete their own records.
+    Run the API and UI suites against a disposable data directory: they create and delete their own records.
+*   **Security Tests** (start their own servers; no running SimHub needed):
+    ```bash
+    npm run test:security
+    ```
+    Run these whenever you touch sign-in, sessions, permissions, the page markup or `public/vendor/`.
+
+**Inline scripts are not allowed.** SimHub's Content Security Policy blocks `onclick="..."` and other inline handlers. Wire events with `data-click="components.method"` (see `public/js/actions.js`) or `addEventListener`, and add new third-party libraries to `public/vendor/` rather than loading them from a CDN.
 
 ---
 
@@ -86,6 +97,7 @@ Before submitting your PR, double-check that you have:
 1. [ ] Forked the repository and created a branch from `main`.
 2. [ ] Run `npm run test` and confirmed all integration tests pass.
 3. [ ] Run `npm run test:ui` to ensure no regressions in scenario creation workflows.
-4. [ ] Checked that your styling renders perfectly in both Light and Dark modes.
-5. [ ] Added clear comments explaining non-trivial logic.
-6. [ ] Linked the PR to the relevant issue (e.g. `Closes #12`).
+4. [ ] Run `npm run test:security` if you changed sign-in, sessions, permissions or page markup.
+5. [ ] Checked that your styling renders perfectly in both Light and Dark modes.
+6. [ ] Added clear comments explaining non-trivial logic.
+7. [ ] Linked the PR to the relevant issue (e.g. `Closes #12`).

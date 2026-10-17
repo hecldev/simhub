@@ -1,0 +1,126 @@
+# Quality and security gates. docker-publish.yml calls this for pushes to
+# main and pull requests, so no image is published unless all of it passes;
+# it also runs on its own for pushes to other branches.
+#
+#   tests     unit, API, security, browser and restore-drill tests
+#   deps      npm audit of the server and MCP dependencies (high and above fail)
+#   secrets   gitleaks over the full git history
+#
+# Every action is pinned to a commit SHA (the tag is in the comment), so a
+# moved or hijacked tag can't change what runs. Dependabot keeps them current.
+
+name: CI
+
+on:
+  push:
+    branches-ignore: [main]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SIMHUB_DATA_DIR: ${{ github.workspace }}/.ci-data
+      SIMHUB_AUDIT_STDOUT: "0"
+      PORT: "3000"
+      CHROME_PATH: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci --ignore-scripts
+
+      - name: Unit tests
+        run: |
+          mkdir -p evidence
+          npm run test:unit 2>&1 | tee evidence/unit-tests.txt
+
+      - name: Security tests (setup, sessions, CSRF, MFA, CSP, audit, fail-closed)
+        run: npm run test:security 2>&1 | tee evidence/security-tests.txt
+
+      - name: Start SimHub for the integration tests
+        run: |
+          npm run dev > evidence/server.log 2>&1 &
+          for i in $(seq 1 50); do curl -fs http://localhost:3000/api/health && break; sleep 0.2; done
+          npm run seed
+
+      - name: API tests
+        run: npm test 2>&1 | tee evidence/api-tests.txt
+
+      - name: Browser tests
+        run: |
+          set -o pipefail
+          for suite in test:ui test:ux test:editor test:manikin test:reviews; do
+            echo "::group::$suite"
+            npm run "$suite" 2>&1 | tee -a evidence/browser-tests.txt
+            echo "::endgroup::"
+          done
+
+      - name: Restore drill (backup, encrypted restore, boot on restored data)
+        run: node scripts/restore-drill.js --ephemeral-key --report evidence/restore-drill.json
+
+      - name: Audit trail integrity
+        run: npm run -s audit:verify 2>&1 | tee evidence/audit-verify.txt
+
+      - name: Keep test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-evidence
+          path: evidence/
+          retention-days: 90
+
+  deps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Audit server dependencies
+        run: |
+          mkdir -p evidence
+          npm audit --omit=dev --audit-level=high | tee evidence/npm-audit-server.txt
+      - name: Check registry signatures
+        run: npm ci --ignore-scripts && npm audit signatures
+      - name: Audit MCP server dependencies
+        working-directory: mcp
+        run: npm audit --omit=dev --audit-level=high | tee ../evidence/npm-audit-mcp.txt
+      - name: Keep audit results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependency-audit
+          path: evidence/
+          retention-days: 90
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read   # gitleaks lists a pull request's commits
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan for committed secrets
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

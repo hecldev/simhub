@@ -1,0 +1,88 @@
+# SimHub with HTTPS (Caddy as the TLS-terminating reverse proxy).
+#
+#   cd deploy
+#   cp ../.env.example .env        # set SIMHUB_DOMAIN, SIMHUB_ACME_EMAIL, ...
+#   docker compose -f compose.https.yaml up -d
+#   docker compose -f compose.https.yaml logs simhub   # first-time setup code
+#
+# SimHub itself is not published on any host port: the only way in is
+# through Caddy on 443 (80 only redirects). See docs/deployment-hardening.md.
+
+services:
+  simhub:
+    image: ghcr.io/authortom/simhub:latest
+    # build: ..
+    container_name: simhub
+    restart: unless-stopped
+    init: true
+    read_only: true          # the image is immutable; only /app/data is writable
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      NODE_ENV: production
+      # Caddy is the one proxy hop: trust its X-Forwarded-* headers, and
+      # nothing further.
+      TRUST_PROXY: "1"
+      # Refuse plain HTTP and mark the session cookie Secure.
+      SIMHUB_REQUIRE_HTTPS: "1"
+      SIMHUB_COOKIE_SECURE: "1"
+      SIMHUB_REQUIRE_MFA: ${SIMHUB_REQUIRE_MFA:-off}
+      SIMHUB_SESSION_IDLE_HOURS: ${SIMHUB_SESSION_IDLE_HOURS:-8}
+      SIMHUB_SESSION_MAX_HOURS: ${SIMHUB_SESSION_MAX_HOURS:-12}
+      # Optional first administrator (otherwise use the setup code in the log).
+      SIMHUB_ADMIN_EMAIL: ${SIMHUB_ADMIN_EMAIL:-}
+      SIMHUB_ADMIN_PASSWORD_FILE: ${SIMHUB_ADMIN_PASSWORD_FILE:-}
+    volumes:
+      - simhub-data:/app/data
+    networks: [internal]
+    # Ship the audit trail (JSON lines on stdout) off the host. Swap for your
+    # log driver: syslog, journald, fluentd, gelf, awslogs, splunk, ...
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "10"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: simhub-caddy
+    restart: unless-stopped
+    depends_on:
+      simhub:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SIMHUB_DOMAIN: ${SIMHUB_DOMAIN:?Set SIMHUB_DOMAIN in .env}
+      SIMHUB_ACME_EMAIL: ${SIMHUB_ACME_EMAIL:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # - ./certs:/certs:ro            # your own certificate, if not Let's Encrypt
+      - caddy-data:/data
+      - caddy-config:/config
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt:
+      - no-new-privileges:true
+    networks: [internal, public]
+
+networks:
+  internal:
+    internal: true           # SimHub has no route to the internet
+  public: {}
+
+volumes:
+  simhub-data:
+  caddy-data:
+  caddy-config:
