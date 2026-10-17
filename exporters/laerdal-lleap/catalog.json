@@ -1,0 +1,4234 @@
+{
+ "source": {
+  "from": "Laerdal LLEAP ManikinCapabilities",
+  "dataVersion": "9",
+  "built": "2026-10-17"
+ },
+ "models": {
+  "SimMan3G": {
+   "targeted": "SimMan3G",
+   "allowed": [
+    "SimMan3GMystic",
+    "SimMan3GTrauma",
+    "SimMan3GEssential",
+    "SimMan3GEssentialBleeding"
+   ]
+  },
+  "SimMan3GMystic": {
+   "targeted": "SimMan3GMystic",
+   "allowed": [
+    "SimMan3G",
+    "SimMan3GTrauma",
+    "SimMan3GEssential",
+    "SimMan3GEssentialBleeding"
+   ]
+  },
+  "SimMan3GTrauma": {
+   "targeted": "SimMan3GTrauma",
+   "allowed": [
+    "SimMan3G",
+    "SimMan3GMystic",
+    "SimMan3GEssential",
+    "SimMan3GEssentialBleeding"
+   ]
+  },
+  "SimMan3GEssential": {
+   "targeted": "SimMan3GEssential",
+   "allowed": [
+    "SimMan3G",
+    "SimMan3GMystic",
+    "SimMan3GTrauma",
+    "SimMan3GEssentialBleeding"
+   ]
+  },
+  "SimMan3GEssentialBleeding": {
+   "targeted": "SimMan3GEssentialBleeding",
+   "allowed": [
+    "SimMan3G",
+    "SimMan3GMystic",
+    "SimMan3GTrauma",
+    "SimMan3GEssential"
+   ]
+  },
+  "SimManALS": {
+   "targeted": "SimManALS",
+   "allowed": []
+  },
+  "SimJunior2": {
+   "targeted": "SimJunior2",
+   "allowed": []
+  },
+  "SimBaby2": {
+   "targeted": "SimBaby2",
+   "allowed": []
+  },
+  "SimNewB2": {
+   "targeted": "SimNewB2",
+   "allowed": []
+  },
+  "SimMomManualDelivery": {
+   "targeted": "SimMomManualDelivery",
+   "allowed": []
+  },
+  "SimMomAutomaticDelivery": {
+   "targeted": "SimMomAutomaticDelivery",
+   "allowed": []
+  },
+  "MamaAnne": {
+   "targeted": "MamaAnne",
+   "allowed": []
+  }
+ },
+ "params": {
+  "rhythm": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Ecg.BasicRhythm"
+    ],
+    "values": {
+     "sinus": "SINUS",
+     "sinus-60-years": "SINUS_60_YEARS",
+     "sinus-ischaemia": "SINUS_ISCHAEMIA",
+     "sinus-post-ischaemia": "SINUS_POST_ISCHAEMIA",
+     "sinus-ami-inferior": "SINUS_AMI_INFERIOR",
+     "sinus-ami-anterior": "SINUS_AMI_ANTERIOR",
+     "sinus-ami-anterior-late": "SINUS_AMI_ANTERIOR_LATE",
+     "sinus-lbbb": "SINUS_LBBB",
+     "sinus-rbbb": "SINUS_RBBB",
+     "sinus-hypertrophia": "SINUS_HYPERTROPHIA",
+     "hyper-kalemia": "HYPER_KALEMIA",
+     "sinus-wpw": "SINUS_WPW",
+     "sinus-right-hypertrophia": "SINUS_RIGHT_HYPERTROPHIA",
+     "sinus-right-hypertrophia-stressed": "SINUS_RIGHT_HYPERTROPHIA_STRESSED",
+     "sinus-prolonged-qt": "SINUS_PROLONGED_QT",
+     "av-block1": "AV_BLOCK1",
+     "av-block2i": "AV_BLOCK2I",
+     "av-block2ii": "AV_BLOCK2II",
+     "av-block3": "AV_BLOCK3",
+     "ventricular-standstill": "VENTRICULAR_STANDSTILL",
+     "svt": "SVT",
+     "wandering-pacemaker": "WANDERING_PACEMAKER",
+     "a-flutter": "A_FLUTTER",
+     "a-fib": "A_FIB",
+     "junctional-rhythm": "JUNCTIONAL_RHYTHM",
+     "asystole-idioventricular": "ASYSTOLE_IDIOVENTRICULAR",
+     "vt": "VT",
+     "vt2": "VT2",
+     "torsade-de-point": "TORSADE_DE_POINT",
+     "vf": "VF",
+     "asystole": "ASYSTOLE",
+     "pacer-vvi": "PACER_VVI",
+     "pacer-ddd": "PACER_DDD",
+     "pacer-vvi-male-function": "PACER_VVI_MALE_FUNCTION"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Ecg.BasicRhythm"
+    ],
+    "values": {
+     "sinus": "SINUS",
+     "sinus-60-years": "SINUS_60_YEARS",
+     "sinus-ischaemia": "SINUS_ISCHAEMIA",
+     "sinus-post-ischaemia": "SINUS_POST_ISCHAEMIA",
+     "sinus-ami-inferior": "SINUS_AMI_INFERIOR",
+     "sinus-ami-anterior": "SINUS_AMI_ANTERIOR",
+     "sinus-ami-anterior-late": "SINUS_AMI_ANTERIOR_LATE",
+     "sinus-lbbb": "SINUS_LBBB",
+     "sinus-rbbb": "SINUS_RBBB",
+     "sinus-hypertrophia": "SINUS_HYPERTROPHIA",
+     "hyper-kalemia": "HYPER_KALEMIA",
+     "sinus-wpw": "SINUS_WPW",
+     "sinus-right-hypertrophia": "SINUS_RIGHT_HYPERTROPHIA",
+     "sinus-right-hypertrophia-stressed": "SINUS_RIGHT_HYPERTROPHIA_STRESSED",
+     "sinus-prolonged-qt": "SINUS_PROLONGED_QT",
+     "av-block1": "AV_BLOCK1",
+     "av-block2i": "AV_BLOCK2I",
+     "av-block2ii": "AV_BLOCK2II",
+     "av-block3": "AV_BLOCK3",
+     "ventricular-standstill": "VENTRICULAR_STANDSTILL",
+     "svt": "SVT",
+     "wandering-pacemaker": "WANDERING_PACEMAKER",
+     "a-flutter": "A_FLUTTER",
+     "a-fib": "A_FIB",
+     "junctional-rhythm": "JUNCTIONAL_RHYTHM",
+     "asystole-idioventricular": "ASYSTOLE_IDIOVENTRICULAR",
+     "vt": "VT",
+     "vt2": "VT2",
+     "torsade-de-point": "TORSADE_DE_POINT",
+     "vf": "VF",
+     "asystole": "ASYSTOLE",
+     "pacer-vvi": "PACER_VVI",
+     "pacer-ddd": "PACER_DDD",
+     "pacer-vvi-male-function": "PACER_VVI_MALE_FUNCTION"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Ecg.BasicRhythm"
+    ],
+    "values": {
+     "sinus": "SINUS",
+     "sinus-60-years": "SINUS_60_YEARS",
+     "sinus-ischaemia": "SINUS_ISCHAEMIA",
+     "sinus-post-ischaemia": "SINUS_POST_ISCHAEMIA",
+     "sinus-ami-inferior": "SINUS_AMI_INFERIOR",
+     "sinus-ami-anterior": "SINUS_AMI_ANTERIOR",
+     "sinus-ami-anterior-late": "SINUS_AMI_ANTERIOR_LATE",
+     "sinus-lbbb": "SINUS_LBBB",
+     "sinus-rbbb": "SINUS_RBBB",
+     "sinus-hypertrophia": "SINUS_HYPERTROPHIA",
+     "hyper-kalemia": "HYPER_KALEMIA",
+     "sinus-wpw": "SINUS_WPW",
+     "sinus-right-hypertrophia": "SINUS_RIGHT_HYPERTROPHIA",
+     "sinus-right-hypertrophia-stressed": "SINUS_RIGHT_HYPERTROPHIA_STRESSED",
+     "sinus-prolonged-qt": "SINUS_PROLONGED_QT",
+     "av-block1": "AV_BLOCK1",
+     "av-block2i": "AV_BLOCK2I",
+     "av-block2ii": "AV_BLOCK2II",
+     "av-block3": "AV_BLOCK3",
+     "ventricular-standstill": "VENTRICULAR_STANDSTILL",
+     "svt": "SVT",
+     "wandering-pacemaker": "WANDERING_PACEMAKER",
+     "a-flutter": "A_FLUTTER",
+     "a-fib": "A_FIB",
+     "junctional-rhythm": "JUNCTIONAL_RHYTHM",
+     "asystole-idioventricular": "ASYSTOLE_IDIOVENTRICULAR",
+     "vt": "VT",
+     "vt2": "VT2",
+     "torsade-de-point": "TORSADE_DE_POINT",
+     "vf": "VF",
+     "asystole": "ASYSTOLE",
+     "pacer-vvi": "PACER_VVI",
+     "pacer-ddd": "PACER_DDD",
+     "pacer-vvi-male-function": "PACER_VVI_MALE_FUNCTION"
+    }
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Ecg.BasicRhythm"
+    ],
+    "values": {
+     "sinus": "SINUS",
+     "sinus-60-years": "SINUS_60_YEARS",
+     "sinus-ischaemia": "SINUS_ISCHAEMIA",
+     "sinus-post-ischaemia": "SINUS_POST_ISCHAEMIA",
+     "sinus-ami-inferior": "SINUS_AMI_INFERIOR",
+     "sinus-ami-anterior": "SINUS_AMI_ANTERIOR",
+     "sinus-ami-anterior-late": "SINUS_AMI_ANTERIOR_LATE",
+     "sinus-lbbb": "SINUS_LBBB",
+     "sinus-rbbb": "SINUS_RBBB",
+     "sinus-hypertrophia": "SINUS_HYPERTROPHIA",
+     "hyper-kalemia": "HYPER_KALEMIA",
+     "sinus-wpw": "SINUS_WPW",
+     "sinus-right-hypertrophia": "SINUS_RIGHT_HYPERTROPHIA",
+     "sinus-right-hypertrophia-stressed": "SINUS_RIGHT_HYPERTROPHIA_STRESSED",
+     "sinus-prolonged-qt": "SINUS_PROLONGED_QT",
+     "av-block1": "AV_BLOCK1",
+     "av-block2i": "AV_BLOCK2I",
+     "av-block2ii": "AV_BLOCK2II",
+     "av-block3": "AV_BLOCK3",
+     "ventricular-standstill": "VENTRICULAR_STANDSTILL",
+     "svt": "SVT",
+     "wandering-pacemaker": "WANDERING_PACEMAKER",
+     "a-flutter": "A_FLUTTER",
+     "a-fib": "A_FIB",
+     "junctional-rhythm": "JUNCTIONAL_RHYTHM",
+     "asystole-idioventricular": "ASYSTOLE_IDIOVENTRICULAR",
+     "vt": "VT",
+     "vt2": "VT2",
+     "torsade-de-point": "TORSADE_DE_POINT",
+     "vf": "VF",
+     "asystole": "ASYSTOLE",
+     "pacer-vvi": "PACER_VVI",
+     "pacer-ddd": "PACER_DDD",
+     "pacer-vvi-male-function": "PACER_VVI_MALE_FUNCTION"
+    }
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Ecg.BasicRhythm"
+    ],
+    "values": {
+     "sinus": "SINUS",
+     "sinus-60-years": "SINUS_60_YEARS",
+     "sinus-ischaemia": "SINUS_ISCHAEMIA",
+     "sinus-post-ischaemia": "SINUS_POST_ISCHAEMIA",
+     "sinus-ami-inferior": "SINUS_AMI_INFERIOR",
+     "sinus-ami-anterior": "SINUS_AMI_ANTERIOR",
+     "sinus-ami-anterior-late": "SINUS_AMI_ANTERIOR_LATE",
+     "sinus-lbbb": "SINUS_LBBB",
+     "sinus-rbbb": "SINUS_RBBB",
+     "sinus-hypertrophia": "SINUS_HYPERTROPHIA",
+     "hyper-kalemia": "HYPER_KALEMIA",
+     "sinus-wpw": "SINUS_WPW",
+     "sinus-right-hypertrophia": "SINUS_RIGHT_HYPERTROPHIA",
+     "sinus-right-hypertrophia-stressed": "SINUS_RIGHT_HYPERTROPHIA_STRESSED",
+     "sinus-prolonged-qt": "SINUS_PROLONGED_QT",
+     "av-block1": "AV_BLOCK1",
+     "av-block2i": "AV_BLOCK2I",
+     "av-block2ii": "AV_BLOCK2II",
+     "av-block3": "AV_BLOCK3",
+     "ventricular-standstill": "VENTRICULAR_STANDSTILL",
+     "svt": "SVT",
+     "wandering-pacemaker": "WANDERING_PACEMAKER",
+     "a-flutter": "A_FLUTTER",
+     "a-fib": "A_FIB",
+     "junctional-rhythm": "JUNCTIONAL_RHYTHM",
+     "asystole-idioventricular": "ASYSTOLE_IDIOVENTRICULAR",
+     "vt": "VT",
+     "vt2": "VT2",
+     "torsade-de-point": "TORSADE_DE_POINT",
+     "vf": "VF",
+     "asystole": "ASYSTOLE",
+     "pacer-vvi": "PACER_VVI",
+     "pacer-ddd": "PACER_DDD",
+     "pacer-vvi-male-function": "PACER_VVI_MALE_FUNCTION"
+    }
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.Ecg.BasicRhythm"
+    ],
+    "values": {
+     "sinus": "SINUS",
+     "sinus-60-years": "SINUS_60_YEARS",
+     "sinus-ischaemia": "SINUS_ISCHAEMIA",
+     "sinus-post-ischaemia": "SINUS_POST_ISCHAEMIA",
+     "sinus-ami-inferior": "SINUS_AMI_INFERIOR",
+     "sinus-ami-anterior": "SINUS_AMI_ANTERIOR",
+     "sinus-ami-anterior-late": "SINUS_AMI_ANTERIOR_LATE",
+     "sinus-lbbb": "SINUS_LBBB",
+     "sinus-rbbb": "SINUS_RBBB",
+     "sinus-hypertrophia": "SINUS_HYPERTROPHIA",
+     "hyper-kalemia": "HYPER_KALEMIA",
+     "sinus-wpw": "SINUS_WPW",
+     "sinus-right-hypertrophia": "SINUS_RIGHT_HYPERTROPHIA",
+     "sinus-right-hypertrophia-stressed": "SINUS_RIGHT_HYPERTROPHIA_STRESSED",
+     "sinus-prolonged-qt": "SINUS_PROLONGED_QT",
+     "av-block1": "AV_BLOCK1",
+     "av-block2i": "AV_BLOCK2I",
+     "av-block2ii": "AV_BLOCK2II",
+     "av-block3": "AV_BLOCK3",
+     "ventricular-standstill": "VENTRICULAR_STANDSTILL",
+     "svt": "SVT",
+     "wandering-pacemaker": "WANDERING_PACEMAKER",
+     "a-flutter": "A_FLUTTER",
+     "a-fib": "A_FIB",
+     "junctional-rhythm": "JUNCTIONAL_RHYTHM",
+     "asystole-idioventricular": "ASYSTOLE_IDIOVENTRICULAR",
+     "vt": "VT",
+     "vt2": "VT2",
+     "torsade-de-point": "TORSADE_DE_POINT",
+     "vf": "VF",
+     "asystole": "ASYSTOLE",
+     "pacer-vvi": "PACER_VVI",
+     "pacer-ddd": "PACER_DDD",
+     "pacer-vvi-male-function": "PACER_VVI_MALE_FUNCTION"
+    }
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Ecg.BasicRhythm"
+    ],
+    "values": {
+     "sinus": "SINUS",
+     "sinus-ischaemia": "SINUS_ISCHAEMIA",
+     "sinus-post-ischaemia": "SINUS_POST_ISCHAEMIA",
+     "sinus-ami-inferior": "SINUS_AMI_INFERIOR",
+     "sinus-ami-anterior": "SINUS_AMI_ANTERIOR",
+     "sinus-ami-anterior-late": "SINUS_AMI_ANTERIOR_LATE",
+     "sinus-lbbb": "SINUS_LBBB",
+     "sinus-rbbb": "SINUS_RBBB",
+     "sinus-hypertrophia": "SINUS_HYPERTROPHIA",
+     "hyper-kalemia": "HYPER_KALEMIA",
+     "sinus-wpw": "SINUS_WPW",
+     "sinus-right-hypertrophia": "SINUS_RIGHT_HYPERTROPHIA",
+     "sinus-right-hypertrophia-stressed": "SINUS_RIGHT_HYPERTROPHIA_STRESSED",
+     "sinus-prolonged-qt": "SINUS_PROLONGED_QT",
+     "av-block1": "AV_BLOCK1",
+     "av-block2i": "AV_BLOCK2I",
+     "av-block2ii": "AV_BLOCK2II",
+     "av-block3": "AV_BLOCK3",
+     "ventricular-standstill": "VENTRICULAR_STANDSTILL",
+     "svt": "SVT",
+     "wandering-pacemaker": "WANDERING_PACEMAKER",
+     "a-flutter": "A_FLUTTER",
+     "a-fib": "A_FIB",
+     "junctional-rhythm": "JUNCTIONAL_RHYTHM",
+     "asystole-idioventricular": "ASYSTOLE_IDIOVENTRICULAR",
+     "vt": "VT",
+     "vt2": "VT2",
+     "torsade-de-point": "TORSADE_DE_POINT",
+     "vf": "VF",
+     "asystole": "ASYSTOLE",
+     "pacer-vvi": "PACER_VVI",
+     "pacer-ddd": "PACER_DDD",
+     "pacer-vvi-male-function": "PACER_VVI_MALE_FUNCTION"
+    }
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Ecg.BasicRhythm"
+    ],
+    "values": {
+     "sinus": "SINUS",
+     "sinus-ischaemia": "SINUS_ISCHAEMIA",
+     "sinus-post-ischaemia": "SINUS_POST_ISCHAEMIA",
+     "sinus-ami-inferior": "SINUS_AMI_INFERIOR",
+     "sinus-ami-anterior": "SINUS_AMI_ANTERIOR",
+     "sinus-ami-anterior-late": "SINUS_AMI_ANTERIOR_LATE",
+     "sinus-lbbb": "SINUS_LBBB",
+     "sinus-rbbb": "SINUS_RBBB",
+     "sinus-hypertrophia": "SINUS_HYPERTROPHIA",
+     "hyper-kalemia": "HYPER_KALEMIA",
+     "sinus-wpw": "SINUS_WPW",
+     "sinus-right-hypertrophia": "SINUS_RIGHT_HYPERTROPHIA",
+     "sinus-right-hypertrophia-stressed": "SINUS_RIGHT_HYPERTROPHIA_STRESSED",
+     "sinus-prolonged-qt": "SINUS_PROLONGED_QT",
+     "av-block1": "AV_BLOCK1",
+     "av-block2i": "AV_BLOCK2I",
+     "av-block2ii": "AV_BLOCK2II",
+     "av-block3": "AV_BLOCK3",
+     "ventricular-standstill": "VENTRICULAR_STANDSTILL",
+     "svt": "SVT",
+     "wandering-pacemaker": "WANDERING_PACEMAKER",
+     "a-flutter": "A_FLUTTER",
+     "a-fib": "A_FIB",
+     "junctional-rhythm": "JUNCTIONAL_RHYTHM",
+     "asystole-idioventricular": "ASYSTOLE_IDIOVENTRICULAR",
+     "vt": "VT",
+     "vt2": "VT2",
+     "torsade-de-point": "TORSADE_DE_POINT",
+     "vf": "VF",
+     "asystole": "ASYSTOLE",
+     "pacer-vvi": "PACER_VVI",
+     "pacer-ddd": "PACER_DDD",
+     "pacer-vvi-male-function": "PACER_VVI_MALE_FUNCTION"
+    }
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.Ecg.BasicRhythm"
+    ],
+    "values": {
+     "sinus": "SINUS",
+     "sinus-ischaemia": "SINUS_ISCHAEMIA",
+     "sinus-post-ischaemia": "SINUS_POST_ISCHAEMIA",
+     "sinus-ami-inferior": "SINUS_AMI_INFERIOR",
+     "sinus-ami-anterior": "SINUS_AMI_ANTERIOR",
+     "sinus-ami-anterior-late": "SINUS_AMI_ANTERIOR_LATE",
+     "sinus-lbbb": "SINUS_LBBB",
+     "sinus-rbbb": "SINUS_RBBB",
+     "sinus-hypertrophia": "SINUS_HYPERTROPHIA",
+     "hyper-kalemia": "HYPER_KALEMIA",
+     "sinus-wpw": "SINUS_WPW",
+     "sinus-right-hypertrophia": "SINUS_RIGHT_HYPERTROPHIA",
+     "sinus-right-hypertrophia-stressed": "SINUS_RIGHT_HYPERTROPHIA_STRESSED",
+     "sinus-prolonged-qt": "SINUS_PROLONGED_QT",
+     "av-block1": "AV_BLOCK1",
+     "av-block2i": "AV_BLOCK2I",
+     "av-block2ii": "AV_BLOCK2II",
+     "av-block3": "AV_BLOCK3",
+     "ventricular-standstill": "VENTRICULAR_STANDSTILL",
+     "svt": "SVT",
+     "wandering-pacemaker": "WANDERING_PACEMAKER",
+     "a-flutter": "A_FLUTTER",
+     "a-fib": "A_FIB",
+     "junctional-rhythm": "JUNCTIONAL_RHYTHM",
+     "asystole-idioventricular": "ASYSTOLE_IDIOVENTRICULAR",
+     "vt": "VT",
+     "vt2": "VT2",
+     "torsade-de-point": "TORSADE_DE_POINT",
+     "vf": "VF",
+     "asystole": "ASYSTOLE",
+     "pacer-vvi": "PACER_VVI",
+     "pacer-ddd": "PACER_DDD",
+     "pacer-vvi-male-function": "PACER_VVI_MALE_FUNCTION"
+    }
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Ecg.BasicRhythm"
+    ],
+    "values": {
+     "sinus": "SINUS",
+     "sinus-60-years": "SINUS_60_YEARS",
+     "sinus-ischaemia": "SINUS_ISCHAEMIA",
+     "sinus-post-ischaemia": "SINUS_POST_ISCHAEMIA",
+     "sinus-ami-inferior": "SINUS_AMI_INFERIOR",
+     "sinus-ami-anterior": "SINUS_AMI_ANTERIOR",
+     "sinus-ami-anterior-late": "SINUS_AMI_ANTERIOR_LATE",
+     "sinus-lbbb": "SINUS_LBBB",
+     "sinus-rbbb": "SINUS_RBBB",
+     "sinus-hypertrophia": "SINUS_HYPERTROPHIA",
+     "hyper-kalemia": "HYPER_KALEMIA",
+     "sinus-wpw": "SINUS_WPW",
+     "sinus-right-hypertrophia": "SINUS_RIGHT_HYPERTROPHIA",
+     "sinus-right-hypertrophia-stressed": "SINUS_RIGHT_HYPERTROPHIA_STRESSED",
+     "sinus-prolonged-qt": "SINUS_PROLONGED_QT",
+     "av-block1": "AV_BLOCK1",
+     "av-block2i": "AV_BLOCK2I",
+     "av-block2ii": "AV_BLOCK2II",
+     "av-block3": "AV_BLOCK3",
+     "ventricular-standstill": "VENTRICULAR_STANDSTILL",
+     "svt": "SVT",
+     "wandering-pacemaker": "WANDERING_PACEMAKER",
+     "a-flutter": "A_FLUTTER",
+     "a-fib": "A_FIB",
+     "junctional-rhythm": "JUNCTIONAL_RHYTHM",
+     "asystole-idioventricular": "ASYSTOLE_IDIOVENTRICULAR",
+     "vt": "VT",
+     "vt2": "VT2",
+     "torsade-de-point": "TORSADE_DE_POINT",
+     "vf": "VF",
+     "asystole": "ASYSTOLE",
+     "pacer-vvi": "PACER_VVI",
+     "pacer-ddd": "PACER_DDD",
+     "pacer-vvi-male-function": "PACER_VVI_MALE_FUNCTION"
+    }
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Ecg.BasicRhythm"
+    ],
+    "values": {
+     "sinus": "SINUS",
+     "sinus-60-years": "SINUS_60_YEARS",
+     "sinus-ischaemia": "SINUS_ISCHAEMIA",
+     "sinus-post-ischaemia": "SINUS_POST_ISCHAEMIA",
+     "sinus-ami-inferior": "SINUS_AMI_INFERIOR",
+     "sinus-ami-anterior": "SINUS_AMI_ANTERIOR",
+     "sinus-ami-anterior-late": "SINUS_AMI_ANTERIOR_LATE",
+     "sinus-lbbb": "SINUS_LBBB",
+     "sinus-rbbb": "SINUS_RBBB",
+     "sinus-hypertrophia": "SINUS_HYPERTROPHIA",
+     "hyper-kalemia": "HYPER_KALEMIA",
+     "sinus-wpw": "SINUS_WPW",
+     "sinus-right-hypertrophia": "SINUS_RIGHT_HYPERTROPHIA",
+     "sinus-right-hypertrophia-stressed": "SINUS_RIGHT_HYPERTROPHIA_STRESSED",
+     "sinus-prolonged-qt": "SINUS_PROLONGED_QT",
+     "av-block1": "AV_BLOCK1",
+     "av-block2i": "AV_BLOCK2I",
+     "av-block2ii": "AV_BLOCK2II",
+     "av-block3": "AV_BLOCK3",
+     "ventricular-standstill": "VENTRICULAR_STANDSTILL",
+     "svt": "SVT",
+     "wandering-pacemaker": "WANDERING_PACEMAKER",
+     "a-flutter": "A_FLUTTER",
+     "a-fib": "A_FIB",
+     "junctional-rhythm": "JUNCTIONAL_RHYTHM",
+     "asystole-idioventricular": "ASYSTOLE_IDIOVENTRICULAR",
+     "vt": "VT",
+     "vt2": "VT2",
+     "torsade-de-point": "TORSADE_DE_POINT",
+     "vf": "VF",
+     "asystole": "ASYSTOLE",
+     "pacer-vvi": "PACER_VVI",
+     "pacer-ddd": "PACER_DDD",
+     "pacer-vvi-male-function": "PACER_VVI_MALE_FUNCTION"
+    }
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Ecg.BasicRhythm"
+    ],
+    "values": {
+     "sinus": "SINUS",
+     "sinus-60-years": "SINUS_60_YEARS",
+     "sinus-ischaemia": "SINUS_ISCHAEMIA",
+     "sinus-post-ischaemia": "SINUS_POST_ISCHAEMIA",
+     "sinus-ami-inferior": "SINUS_AMI_INFERIOR",
+     "sinus-ami-anterior": "SINUS_AMI_ANTERIOR",
+     "sinus-ami-anterior-late": "SINUS_AMI_ANTERIOR_LATE",
+     "sinus-lbbb": "SINUS_LBBB",
+     "sinus-rbbb": "SINUS_RBBB",
+     "sinus-hypertrophia": "SINUS_HYPERTROPHIA",
+     "hyper-kalemia": "HYPER_KALEMIA",
+     "sinus-wpw": "SINUS_WPW",
+     "sinus-right-hypertrophia": "SINUS_RIGHT_HYPERTROPHIA",
+     "sinus-right-hypertrophia-stressed": "SINUS_RIGHT_HYPERTROPHIA_STRESSED",
+     "sinus-prolonged-qt": "SINUS_PROLONGED_QT",
+     "av-block1": "AV_BLOCK1",
+     "av-block2i": "AV_BLOCK2I",
+     "av-block2ii": "AV_BLOCK2II",
+     "av-block3": "AV_BLOCK3",
+     "ventricular-standstill": "VENTRICULAR_STANDSTILL",
+     "svt": "SVT",
+     "wandering-pacemaker": "WANDERING_PACEMAKER",
+     "a-flutter": "A_FLUTTER",
+     "a-fib": "A_FIB",
+     "junctional-rhythm": "JUNCTIONAL_RHYTHM",
+     "asystole-idioventricular": "ASYSTOLE_IDIOVENTRICULAR",
+     "vt": "VT",
+     "vt2": "VT2",
+     "torsade-de-point": "TORSADE_DE_POINT",
+     "vf": "VF",
+     "asystole": "ASYSTOLE",
+     "pacer-vvi": "PACER_VVI",
+     "pacer-ddd": "PACER_DDD",
+     "pacer-vvi-male-function": "PACER_VVI_MALE_FUNCTION"
+    }
+   }
+  },
+  "hr": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Ecg.HeartRate_bpm"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Ecg.HeartRate_bpm"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Ecg.HeartRate_bpm"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Ecg.HeartRate_bpm"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Ecg.HeartRate_bpm"
+    ]
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.Ecg.HeartRate_bpm"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Ecg.HeartRate_bpm"
+    ]
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Ecg.HeartRate_bpm"
+    ]
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.Ecg.HeartRate_bpm"
+    ]
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Ecg.HeartRate_bpm"
+    ]
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Ecg.HeartRate_bpm"
+    ]
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Ecg.HeartRate_bpm"
+    ]
+   }
+  },
+  "bpSys": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Systolic_mmHg"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Systolic_mmHg"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Systolic_mmHg"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Systolic_mmHg"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Systolic_mmHg"
+    ]
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Systolic_mmHg"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Systolic_mmHg"
+    ]
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Systolic_mmHg"
+    ]
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Systolic_mmHg"
+    ]
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Systolic_mmHg"
+    ]
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Systolic_mmHg"
+    ]
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Systolic_mmHg"
+    ]
+   }
+  },
+  "bpDia": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Diastolic_mmHg"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Diastolic_mmHg"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Diastolic_mmHg"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Diastolic_mmHg"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Diastolic_mmHg"
+    ]
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Diastolic_mmHg"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Diastolic_mmHg"
+    ]
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Diastolic_mmHg"
+    ]
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Diastolic_mmHg"
+    ]
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Diastolic_mmHg"
+    ]
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Diastolic_mmHg"
+    ]
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.BloodPressure.Diastolic_mmHg"
+    ]
+   }
+  },
+  "pea": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Ecg.PEA"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Ecg.PEA"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Ecg.PEA"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Ecg.PEA"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Ecg.PEA"
+    ]
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.Ecg.PEA"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Ecg.PEA"
+    ]
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Ecg.PEA"
+    ]
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.Ecg.PEA"
+    ]
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Ecg.PEA"
+    ]
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Ecg.PEA"
+    ]
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Ecg.PEA"
+    ]
+   }
+  },
+  "extrasystole": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Ecg.Extrasystole"
+    ],
+    "values": {
+     "none": "NONE",
+     "unifocal-pvc": "UNIFOCAL_PVC",
+     "coupled-pvc": "COUPLED_PVC",
+     "pvc-r-on-t": "PVC_R_ON_T",
+     "pac-pjc": "PAC_PJC"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Ecg.Extrasystole"
+    ],
+    "values": {
+     "none": "NONE",
+     "unifocal-pvc": "UNIFOCAL_PVC",
+     "coupled-pvc": "COUPLED_PVC",
+     "pvc-r-on-t": "PVC_R_ON_T",
+     "pac-pjc": "PAC_PJC"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Ecg.Extrasystole"
+    ],
+    "values": {
+     "none": "NONE",
+     "unifocal-pvc": "UNIFOCAL_PVC",
+     "coupled-pvc": "COUPLED_PVC",
+     "pvc-r-on-t": "PVC_R_ON_T",
+     "pac-pjc": "PAC_PJC"
+    }
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Ecg.Extrasystole"
+    ],
+    "values": {
+     "none": "NONE",
+     "unifocal-pvc": "UNIFOCAL_PVC",
+     "coupled-pvc": "COUPLED_PVC",
+     "pvc-r-on-t": "PVC_R_ON_T",
+     "pac-pjc": "PAC_PJC"
+    }
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Ecg.Extrasystole"
+    ],
+    "values": {
+     "none": "NONE",
+     "unifocal-pvc": "UNIFOCAL_PVC",
+     "coupled-pvc": "COUPLED_PVC",
+     "pvc-r-on-t": "PVC_R_ON_T",
+     "pac-pjc": "PAC_PJC"
+    }
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.Ecg.Extrasystole"
+    ],
+    "values": {
+     "none": "NONE",
+     "unifocal-pvc": "UNIFOCAL_PVC",
+     "coupled-pvc": "COUPLED_PVC",
+     "pvc-r-on-t": "PVC_R_ON_T",
+     "pac-pjc": "PAC_PJC"
+    }
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Ecg.Extrasystole"
+    ],
+    "values": {
+     "none": "NONE",
+     "unifocal-pvc": "UNIFOCAL_PVC",
+     "coupled-pvc": "COUPLED_PVC",
+     "pvc-r-on-t": "PVC_R_ON_T",
+     "pac-pjc": "PAC_PJC"
+    }
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Ecg.Extrasystole"
+    ],
+    "values": {
+     "none": "NONE",
+     "unifocal-pvc": "UNIFOCAL_PVC",
+     "coupled-pvc": "COUPLED_PVC",
+     "pvc-r-on-t": "PVC_R_ON_T",
+     "pac-pjc": "PAC_PJC"
+    }
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.Ecg.Extrasystole"
+    ],
+    "values": {
+     "none": "NONE",
+     "unifocal-pvc": "UNIFOCAL_PVC",
+     "coupled-pvc": "COUPLED_PVC",
+     "pvc-r-on-t": "PVC_R_ON_T",
+     "pac-pjc": "PAC_PJC"
+    }
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Ecg.Extrasystole"
+    ],
+    "values": {
+     "none": "NONE",
+     "unifocal-pvc": "UNIFOCAL_PVC",
+     "coupled-pvc": "COUPLED_PVC",
+     "pvc-r-on-t": "PVC_R_ON_T",
+     "pac-pjc": "PAC_PJC"
+    }
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Ecg.Extrasystole"
+    ],
+    "values": {
+     "none": "NONE",
+     "unifocal-pvc": "UNIFOCAL_PVC",
+     "coupled-pvc": "COUPLED_PVC",
+     "pvc-r-on-t": "PVC_R_ON_T",
+     "pac-pjc": "PAC_PJC"
+    }
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Ecg.Extrasystole"
+    ],
+    "values": {
+     "none": "NONE",
+     "unifocal-pvc": "UNIFOCAL_PVC",
+     "coupled-pvc": "COUPLED_PVC",
+     "pvc-r-on-t": "PVC_R_ON_T",
+     "pac-pjc": "PAC_PJC"
+    }
+   }
+  },
+  "extrasystoleFrequency": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Ecg.ExtrasystoleFrequency"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Ecg.ExtrasystoleFrequency"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Ecg.ExtrasystoleFrequency"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Ecg.ExtrasystoleFrequency"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Ecg.ExtrasystoleFrequency"
+    ]
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.Ecg.ExtrasystoleFrequency"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Ecg.ExtrasystoleFrequency"
+    ]
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Ecg.ExtrasystoleFrequency"
+    ]
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.Ecg.ExtrasystoleFrequency"
+    ]
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Ecg.ExtrasystoleFrequency"
+    ]
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Ecg.ExtrasystoleFrequency"
+    ]
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Ecg.ExtrasystoleFrequency"
+    ]
+   }
+  },
+  "rr": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Respiration.RR_BreathsPerMinute"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Respiration.RR_BreathsPerMinute"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Respiration.RR_BreathsPerMinute"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Respiration.RR_BreathsPerMinute"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Respiration.RR_BreathsPerMinute"
+    ]
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.Respiration.RR_BreathsPerMinute"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Respiration.RR_BreathsPerMinute"
+    ]
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Respiration.RR_BreathsPerMinute"
+    ]
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.Respiration.RR_BreathsPerMinute"
+    ]
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Respiration.RR_BreathsPerMinute"
+    ]
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Respiration.RR_BreathsPerMinute"
+    ]
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Respiration.RR_BreathsPerMinute"
+    ]
+   }
+  },
+  "spo2": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.SpO2.Value_Percent"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.SpO2.Value_Percent"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.SpO2.Value_Percent"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.SpO2.Value_Percent"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.SpO2.Value_Percent"
+    ]
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.SpO2.Value_Percent"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.SpO2.Value_Percent"
+    ]
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.SpO2.Value_Percent"
+    ]
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.SpO2.Value_Percent"
+    ]
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.SpO2.Value_Percent"
+    ]
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.SpO2.Value_Percent"
+    ]
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.SpO2.Value_Percent"
+    ]
+   }
+  },
+  "etco2": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.etCO2.Value_mmHg"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.etCO2.Value_mmHg"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.etCO2.Value_mmHg"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.etCO2.Value_mmHg"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.etCO2.Value_mmHg"
+    ]
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.etCO2.Value_mmHg"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.etCO2.Value_mmHg"
+    ]
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.etCO2.Value_mmHg"
+    ]
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.etCO2.Value_mmHg"
+    ]
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.etCO2.Value_mmHg"
+    ]
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.etCO2.Value_mmHg"
+    ]
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.etCO2.Value_mmHg"
+    ]
+   }
+  },
+  "cyanosisThreshold": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.SpO2.CyanosisThreshold_Percent"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.SpO2.CyanosisThreshold_Percent"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.SpO2.CyanosisThreshold_Percent"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.SpO2.CyanosisThreshold_Percent"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.SpO2.CyanosisThreshold_Percent"
+    ]
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.SpO2.CyanosisThreshold_Percent"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.SpO2.CyanosisThreshold_Percent"
+    ]
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.SpO2.CyanosisThreshold_Percent"
+    ]
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.SpO2.CyanosisThreshold_Percent"
+    ]
+   }
+  },
+  "chestRise": {
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Respiration.ChestRise"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "shallow": "SHALLOW",
+     "deep": "DEEP",
+     "irregular": "IRREGULAR"
+    }
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Respiration.ChestRise"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "shallow": "SHALLOW",
+     "deep": "DEEP",
+     "irregular": "IRREGULAR"
+    }
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.Respiration.ChestRise"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "shallow": "SHALLOW",
+     "deep": "DEEP",
+     "irregular": "IRREGULAR"
+    }
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Respiration.ChestRise"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "off": "OFF"
+    }
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Respiration.ChestRise"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "off": "OFF"
+    }
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Respiration.ChestRise"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "off": "OFF"
+    }
+   }
+  },
+  "breathingPattern": {
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Respiration.BreathingPattern"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "seesaw": "SEESAW"
+    }
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Respiration.BreathingPattern"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "retraction": "RETRACTION",
+     "seesaw": "SEESAW"
+    }
+   }
+  },
+  "lungCompliance": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Airway.LungCompliance_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "33": "33",
+     "67": "67",
+     "100": "100"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Airway.LungCompliance_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "33": "33",
+     "67": "67",
+     "100": "100"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Airway.LungCompliance_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "33": "33",
+     "67": "67",
+     "100": "100"
+    }
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Airway.LungCompliance_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "33": "33",
+     "67": "67",
+     "100": "100"
+    }
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Airway.LungCompliance_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "33": "33",
+     "67": "67",
+     "100": "100"
+    }
+   }
+  },
+  "resistanceLeft": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceLeft_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "33": "33",
+     "67": "67",
+     "100": "100"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceLeft_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "33": "33",
+     "67": "67",
+     "100": "100"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceLeft_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "33": "33",
+     "67": "67",
+     "100": "100"
+    }
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceLeft_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "100": "100"
+    }
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceLeft_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "100": "100"
+    }
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceLeft_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "33": "33",
+     "100": "100"
+    }
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceLeft_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "33": "33",
+     "67": "67",
+     "100": "100"
+    }
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceLeft_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "50": "50",
+     "100": "100"
+    }
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceLeft_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "100": "100"
+    }
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceLeft_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "100": "100"
+    }
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceLeft_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "100": "100"
+    }
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceLeft_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "33": "33",
+     "67": "67",
+     "100": "100"
+    }
+   }
+  },
+  "resistanceRight": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceRight_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "33": "33",
+     "67": "67",
+     "100": "100"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceRight_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "33": "33",
+     "67": "67",
+     "100": "100"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceRight_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "33": "33",
+     "67": "67",
+     "100": "100"
+    }
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceRight_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "100": "100"
+    }
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceRight_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "100": "100"
+    }
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceRight_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "33": "33",
+     "100": "100"
+    }
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceRight_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "33": "33",
+     "67": "67",
+     "100": "100"
+    }
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceRight_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "50": "50",
+     "100": "100"
+    }
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceRight_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "100": "100"
+    }
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceRight_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "100": "100"
+    }
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceRight_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "100": "100"
+    }
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Airway.LungResistanceRight_Percent"
+    ],
+    "values": {
+     "0": "0",
+     "33": "33",
+     "67": "67",
+     "100": "100"
+    }
+   }
+  },
+  "pneumothoraxLeft": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Airway.PneumothoraxLeftVer2"
+    ],
+    "values": {
+     "off": "OFF",
+     "tension": "TENSION"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Airway.PneumothoraxLeftVer2"
+    ],
+    "values": {
+     "off": "OFF",
+     "tension": "TENSION"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Airway.PneumothoraxLeftVer2"
+    ],
+    "values": {
+     "off": "OFF",
+     "tension": "TENSION"
+    }
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Airway.PneumothoraxLeftVer2"
+    ],
+    "values": {
+     "off": "OFF",
+     "tension": "TENSION"
+    }
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Airway.PneumothoraxLeftVer2"
+    ],
+    "values": {
+     "off": "OFF",
+     "tension": "TENSION"
+    }
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.Airway.PneumothoraxLeftVer2"
+    ],
+    "values": {
+     "off": "OFF",
+     "tension": "TENSION"
+    }
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Airway.PneumothoraxLeftVer2"
+    ],
+    "values": {
+     "off": "OFF",
+     "tension": "TENSION"
+    }
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Airway.PneumothoraxLeftVer2"
+    ],
+    "values": {
+     "off": "OFF",
+     "tension": "TENSION"
+    }
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Airway.PneumothoraxLeftVer2"
+    ],
+    "values": {
+     "off": "OFF",
+     "tension": "TENSION"
+    }
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Airway.PneumothoraxLeftVer2"
+    ],
+    "values": {
+     "off": "OFF",
+     "tension": "TENSION"
+    }
+   }
+  },
+  "pneumothoraxRight": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Airway.PneumothoraxRightVer2"
+    ],
+    "values": {
+     "off": "OFF",
+     "tension": "TENSION"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Airway.PneumothoraxRightVer2"
+    ],
+    "values": {
+     "off": "OFF",
+     "tension": "TENSION"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Airway.PneumothoraxRightVer2"
+    ],
+    "values": {
+     "off": "OFF",
+     "tension": "TENSION"
+    }
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Airway.PneumothoraxRightVer2"
+    ],
+    "values": {
+     "off": "OFF",
+     "tension": "TENSION"
+    }
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Airway.PneumothoraxRightVer2"
+    ],
+    "values": {
+     "off": "OFF",
+     "tension": "TENSION"
+    }
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.Airway.PneumothoraxRightVer2"
+    ],
+    "values": {
+     "off": "OFF",
+     "tension": "TENSION"
+    }
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Airway.PneumothoraxRightVer2"
+    ],
+    "values": {
+     "off": "OFF",
+     "tension": "TENSION"
+    }
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Airway.PneumothoraxRightVer2"
+    ],
+    "values": {
+     "off": "OFF",
+     "tension": "TENSION"
+    }
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Airway.PneumothoraxRightVer2"
+    ],
+    "values": {
+     "off": "OFF",
+     "tension": "TENSION"
+    }
+   }
+  },
+  "tongueEdema": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueEdema_Percent"
+    ],
+    "values": {
+     "normal": "0",
+     "half": "50",
+     "max": "100"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueEdema_Percent"
+    ],
+    "values": {
+     "normal": "0",
+     "half": "50",
+     "max": "100"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueEdema_Percent"
+    ],
+    "values": {
+     "normal": "0",
+     "half": "50",
+     "max": "100"
+    }
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueEdema_Percent"
+    ],
+    "values": {
+     "normal": "0",
+     "half": "50",
+     "max": "100"
+    }
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueEdema_Percent"
+    ],
+    "values": {
+     "normal": "0",
+     "half": "50",
+     "max": "100"
+    }
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueEdema_Percent"
+    ],
+    "values": {
+     "normal": "0",
+     "max": "100"
+    }
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueEdema_Percent"
+    ],
+    "values": {
+     "normal": "0",
+     "half": "50",
+     "max": "100"
+    }
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueEdema_Percent"
+    ],
+    "values": {
+     "normal": "0",
+     "half": "50",
+     "max": "100"
+    }
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueEdema_Percent"
+    ],
+    "values": {
+     "normal": "0",
+     "half": "50",
+     "max": "100"
+    }
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueEdema_Percent"
+    ],
+    "values": {
+     "normal": "0",
+     "half": "50",
+     "max": "100"
+    }
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueEdema_Percent"
+    ],
+    "values": {
+     "normal": "0",
+     "half": "50",
+     "max": "100"
+    }
+   }
+  },
+  "tongueFallback": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueFallback"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueFallback"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueFallback"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueFallback"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueFallback"
+    ]
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueFallback"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueFallback"
+    ]
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueFallback"
+    ]
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueFallback"
+    ]
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueFallback"
+    ]
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Airway.TongueFallback"
+    ]
+   }
+  },
+  "pharyngealObstruction": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Airway.PharyngealObstruction"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Airway.PharyngealObstruction"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Airway.PharyngealObstruction"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Airway.PharyngealObstruction"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Airway.PharyngealObstruction"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Airway.PharyngealObstruction"
+    ]
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Airway.PharyngealObstruction"
+    ]
+   }
+  },
+  "laryngospasm": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Airway.Laryngospasm_Percent"
+    ],
+    "values": {
+     "none": "0",
+     "full": "100"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Airway.Laryngospasm_Percent"
+    ],
+    "values": {
+     "none": "0",
+     "full": "100"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Airway.Laryngospasm_Percent"
+    ],
+    "values": {
+     "none": "0",
+     "full": "100"
+    }
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Airway.Laryngospasm_Percent"
+    ],
+    "values": {
+     "none": "0",
+     "full": "100"
+    }
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Airway.Laryngospasm_Percent"
+    ],
+    "values": {
+     "none": "0",
+     "full": "100"
+    }
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Airway.Laryngospasm_Percent"
+    ],
+    "values": {
+     "none": "0",
+     "half": "50",
+     "full": "100"
+    }
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Airway.Laryngospasm_Percent"
+    ],
+    "values": {
+     "none": "0",
+     "half": "50",
+     "full": "100"
+    }
+   }
+  },
+  "trismus": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Airway.Trismus"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Airway.Trismus"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Airway.Trismus"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Airway.Trismus"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Airway.Trismus"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Airway.Trismus"
+    ]
+   }
+  },
+  "cervicalMotion": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Airway.DecreasedCervicalMotion"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Airway.DecreasedCervicalMotion"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Airway.DecreasedCervicalMotion"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Airway.DecreasedCervicalMotion"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Airway.DecreasedCervicalMotion"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Airway.DecreasedCervicalMotion"
+    ]
+   }
+  },
+  "pupilLeft": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Eyes.PupilSizeLeft"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "large": "LARGE",
+     "small": "SMALL"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Eyes.PupilSizeLeft"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "large": "LARGE",
+     "small": "SMALL"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Eyes.PupilSizeLeft"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "large": "LARGE",
+     "small": "SMALL"
+    }
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Eyes.PupilSizeLeft"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "large": "LARGE",
+     "small": "SMALL"
+    }
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Eyes.PupilSizeLeft"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "large": "LARGE",
+     "small": "SMALL"
+    }
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Eyes.PupilSizeLeft"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "large": "LARGE",
+     "small": "SMALL"
+    }
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Eyes.PupilSizeLeft"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "large": "LARGE",
+     "small": "SMALL"
+    }
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Eyes.PupilSizeLeft"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "large": "LARGE",
+     "small": "SMALL"
+    }
+   }
+  },
+  "pupilRight": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Eyes.PupilSizeRight"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "large": "LARGE",
+     "small": "SMALL"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Eyes.PupilSizeRight"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "large": "LARGE",
+     "small": "SMALL"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Eyes.PupilSizeRight"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "large": "LARGE",
+     "small": "SMALL"
+    }
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Eyes.PupilSizeRight"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "large": "LARGE",
+     "small": "SMALL"
+    }
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Eyes.PupilSizeRight"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "large": "LARGE",
+     "small": "SMALL"
+    }
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Eyes.PupilSizeRight"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "large": "LARGE",
+     "small": "SMALL"
+    }
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Eyes.PupilSizeRight"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "large": "LARGE",
+     "small": "SMALL"
+    }
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Eyes.PupilSizeRight"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "large": "LARGE",
+     "small": "SMALL"
+    }
+   }
+  },
+  "pupilReaction": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Eyes.LightSensitivity"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "slow": "SLOW",
+     "none": "NONE",
+     "right-direct-only-left-none": "RIGHT_DIRECT_ONLY_LEFT_NONE",
+     "right-none-left-direct-only": "RIGHT_NONE_LEFT_DIRECT_ONLY"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Eyes.LightSensitivity"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "slow": "SLOW",
+     "none": "NONE",
+     "right-direct-only-left-none": "RIGHT_DIRECT_ONLY_LEFT_NONE",
+     "right-none-left-direct-only": "RIGHT_NONE_LEFT_DIRECT_ONLY"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Eyes.LightSensitivity"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "slow": "SLOW",
+     "none": "NONE",
+     "right-direct-only-left-none": "RIGHT_DIRECT_ONLY_LEFT_NONE",
+     "right-none-left-direct-only": "RIGHT_NONE_LEFT_DIRECT_ONLY"
+    }
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Eyes.LightSensitivity"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "slow": "SLOW",
+     "none": "NONE",
+     "right-direct-only-left-none": "RIGHT_DIRECT_ONLY_LEFT_NONE",
+     "right-none-left-direct-only": "RIGHT_NONE_LEFT_DIRECT_ONLY"
+    }
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Eyes.LightSensitivity"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "slow": "SLOW",
+     "none": "NONE",
+     "right-direct-only-left-none": "RIGHT_DIRECT_ONLY_LEFT_NONE",
+     "right-none-left-direct-only": "RIGHT_NONE_LEFT_DIRECT_ONLY"
+    }
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Eyes.LightSensitivity"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "slow": "SLOW",
+     "none": "NONE",
+     "right-direct-only-left-none": "RIGHT_DIRECT_ONLY_LEFT_NONE",
+     "right-none-left-direct-only": "RIGHT_NONE_LEFT_DIRECT_ONLY"
+    }
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Eyes.LightSensitivity"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "slow": "SLOW",
+     "none": "NONE",
+     "right-direct-only-left-none": "RIGHT_DIRECT_ONLY_LEFT_NONE",
+     "right-none-left-direct-only": "RIGHT_NONE_LEFT_DIRECT_ONLY"
+    }
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Eyes.LightSensitivity"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "slow": "SLOW",
+     "none": "NONE",
+     "right-direct-only-left-none": "RIGHT_DIRECT_ONLY_LEFT_NONE",
+     "right-none-left-direct-only": "RIGHT_NONE_LEFT_DIRECT_ONLY"
+    }
+   }
+  },
+  "eyelids": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Eyes.EyelidStatus"
+    ],
+    "values": {
+     "wide-open": "WIDE_OPEN",
+     "half-open": "HALF_OPEN",
+     "right-half-open-left-open": "RIGHT_HALF_OPEN_LEFT_OPEN",
+     "right-open-left-closed": "RIGHT_OPEN_LEFT_CLOSED",
+     "closed": "CLOSED",
+     "right-open-left-half-open": "RIGHT_OPEN_LEFT_HALF_OPEN",
+     "right-closed-left-open": "RIGHT_CLOSED_LEFT_OPEN"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Eyes.EyelidStatus"
+    ],
+    "values": {
+     "wide-open": "WIDE_OPEN",
+     "half-open": "HALF_OPEN",
+     "right-half-open-left-open": "RIGHT_HALF_OPEN_LEFT_OPEN",
+     "right-open-left-closed": "RIGHT_OPEN_LEFT_CLOSED",
+     "closed": "CLOSED",
+     "right-open-left-half-open": "RIGHT_OPEN_LEFT_HALF_OPEN",
+     "right-closed-left-open": "RIGHT_CLOSED_LEFT_OPEN"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Eyes.EyelidStatus"
+    ],
+    "values": {
+     "wide-open": "WIDE_OPEN",
+     "half-open": "HALF_OPEN",
+     "right-half-open-left-open": "RIGHT_HALF_OPEN_LEFT_OPEN",
+     "right-open-left-closed": "RIGHT_OPEN_LEFT_CLOSED",
+     "closed": "CLOSED",
+     "right-open-left-half-open": "RIGHT_OPEN_LEFT_HALF_OPEN",
+     "right-closed-left-open": "RIGHT_CLOSED_LEFT_OPEN"
+    }
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Eyes.EyelidStatus"
+    ],
+    "values": {
+     "wide-open": "WIDE_OPEN",
+     "half-open": "HALF_OPEN",
+     "right-half-open-left-open": "RIGHT_HALF_OPEN_LEFT_OPEN",
+     "right-open-left-closed": "RIGHT_OPEN_LEFT_CLOSED",
+     "closed": "CLOSED",
+     "right-open-left-half-open": "RIGHT_OPEN_LEFT_HALF_OPEN",
+     "right-closed-left-open": "RIGHT_CLOSED_LEFT_OPEN"
+    }
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Eyes.EyelidStatus"
+    ],
+    "values": {
+     "wide-open": "WIDE_OPEN",
+     "half-open": "HALF_OPEN",
+     "right-half-open-left-open": "RIGHT_HALF_OPEN_LEFT_OPEN",
+     "right-open-left-closed": "RIGHT_OPEN_LEFT_CLOSED",
+     "closed": "CLOSED",
+     "right-open-left-half-open": "RIGHT_OPEN_LEFT_HALF_OPEN",
+     "right-closed-left-open": "RIGHT_CLOSED_LEFT_OPEN"
+    }
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Eyes.EyelidStatus"
+    ],
+    "values": {
+     "wide-open": "WIDE_OPEN",
+     "closed": "CLOSED",
+     "half-open": "HALF_OPEN",
+     "right-open-left-closed": "RIGHT_OPEN_LEFT_CLOSED",
+     "right-closed-left-open": "RIGHT_CLOSED_LEFT_OPEN"
+    }
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Eyes.EyelidStatus"
+    ],
+    "values": {
+     "wide-open": "WIDE_OPEN",
+     "closed": "CLOSED",
+     "half-open": "HALF_OPEN",
+     "right-open-left-closed": "RIGHT_OPEN_LEFT_CLOSED",
+     "right-closed-left-open": "RIGHT_CLOSED_LEFT_OPEN"
+    }
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Eyes.EyelidStatus"
+    ],
+    "values": {
+     "wide-open": "WIDE_OPEN",
+     "closed": "CLOSED",
+     "half-open": "HALF_OPEN",
+     "right-open-left-closed": "RIGHT_OPEN_LEFT_CLOSED",
+     "right-closed-left-open": "RIGHT_CLOSED_LEFT_OPEN"
+    }
+   }
+  },
+  "blinking": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Eyes.BlinkRate"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "off": "OFF",
+     "infrequently": "INFREQUENTLY",
+     "frequently": "FREQUENTLY",
+     "one-left": "ONE_LEFT",
+     "one-right": "ONE_RIGHT",
+     "one-both": "ONE_BOTH"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Eyes.BlinkRate"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "off": "OFF",
+     "infrequently": "INFREQUENTLY",
+     "frequently": "FREQUENTLY",
+     "one-left": "ONE_LEFT",
+     "one-right": "ONE_RIGHT",
+     "one-both": "ONE_BOTH"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Eyes.BlinkRate"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "off": "OFF",
+     "infrequently": "INFREQUENTLY",
+     "frequently": "FREQUENTLY",
+     "one-left": "ONE_LEFT",
+     "one-right": "ONE_RIGHT",
+     "one-both": "ONE_BOTH"
+    }
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Eyes.BlinkRate"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "off": "OFF",
+     "infrequently": "INFREQUENTLY",
+     "frequently": "FREQUENTLY",
+     "one-left": "ONE_LEFT",
+     "one-right": "ONE_RIGHT",
+     "one-both": "ONE_BOTH"
+    }
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Eyes.BlinkRate"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "off": "OFF",
+     "infrequently": "INFREQUENTLY",
+     "frequently": "FREQUENTLY",
+     "one-left": "ONE_LEFT",
+     "one-right": "ONE_RIGHT",
+     "one-both": "ONE_BOTH"
+    }
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Eyes.BlinkRate"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "frequently": "FREQUENTLY",
+     "one-both": "ONE_BOTH",
+     "one-left": "ONE_LEFT",
+     "one-right": "ONE_RIGHT",
+     "infrequently": "INFREQUENTLY",
+     "off": "OFF",
+     "extremely-fast": "EXTREMELY_FAST"
+    }
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Eyes.BlinkRate"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "frequently": "FREQUENTLY",
+     "one-both": "ONE_BOTH",
+     "one-left": "ONE_LEFT",
+     "one-right": "ONE_RIGHT",
+     "infrequently": "INFREQUENTLY",
+     "off": "OFF",
+     "extremely-fast": "EXTREMELY_FAST"
+    }
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Eyes.BlinkRate"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "frequently": "FREQUENTLY",
+     "one-both": "ONE_BOTH",
+     "one-left": "ONE_LEFT",
+     "one-right": "ONE_RIGHT",
+     "infrequently": "INFREQUENTLY",
+     "off": "OFF",
+     "extremely-fast": "EXTREMELY_FAST"
+    }
+   }
+  },
+  "convulsions": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Convulsions.Type"
+    ],
+    "values": {
+     "off": "OFF",
+     "clonic": "CLONIC",
+     "tonic-clonic": "TONIC_CLONIC"
+    }
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Convulsions.Type"
+    ],
+    "values": {
+     "off": "OFF",
+     "clonic": "CLONIC",
+     "tonic-clonic": "TONIC_CLONIC",
+     "on": "ON"
+    }
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Convulsions.Type"
+    ],
+    "values": {
+     "off": "OFF",
+     "on": "ON"
+    }
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Convulsions.Type"
+    ],
+    "values": {
+     "off": "OFF",
+     "on": "ON"
+    }
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Convulsions.Type"
+    ],
+    "values": {
+     "off": "OFF",
+     "clonic": "CLONIC",
+     "tonic-clonic": "TONIC_CLONIC",
+     "on": "ON"
+    }
+   }
+  },
+  "muscleTone": {
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.MuscleTone.Type"
+    ],
+    "values": {
+     "motion": "MOTION",
+     "limp": "LIMP",
+     "tone": "TONE",
+     "seizure": "SEIZURE",
+     "seizure-left-arm": "SEIZURE_LEFT_ARM",
+     "seizure-right-arm": "SEIZURE_RIGHT_ARM"
+    }
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.MuscleTone.Type"
+    ],
+    "values": {
+     "motion": "MOTION",
+     "limp": "LIMP",
+     "tone": "TONE",
+     "seizure": "SEIZURE",
+     "seizure-left-arm": "SEIZURE_LEFT_ARM",
+     "seizure-right-arm": "SEIZURE_RIGHT_ARM"
+    }
+   }
+  },
+  "bleedUpper": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Bleeding.UpperPortEnabled"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Bleeding.UpperPortEnabled"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Bleeding.UpperPortEnabled"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Bleeding.UpperPortEnabled"
+    ]
+   }
+  },
+  "bleedUpperType": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Bleeding.UpperPortBleedingType"
+    ],
+    "values": {
+     "arterial": "ARTERIAL",
+     "venous": "VENOUS"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Bleeding.UpperPortBleedingType"
+    ],
+    "values": {
+     "arterial": "ARTERIAL",
+     "venous": "VENOUS"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Bleeding.UpperPortBleedingType"
+    ],
+    "values": {
+     "arterial": "ARTERIAL",
+     "venous": "VENOUS"
+    }
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Bleeding.UpperPortBleedingType"
+    ],
+    "values": {
+     "arterial": "ARTERIAL",
+     "venous": "VENOUS"
+    }
+   }
+  },
+  "bleedUpperRate": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Bleeding.UpperPortRate_Percent"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Bleeding.UpperPortRate_Percent"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Bleeding.UpperPortRate_Percent"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Bleeding.UpperPortRate_Percent"
+    ]
+   }
+  },
+  "bleedLower": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Bleeding.LowerPortEnabled"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Bleeding.LowerPortEnabled"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Bleeding.LowerPortEnabled"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Bleeding.LowerPortEnabled"
+    ]
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Bleeding.LowerPortEnabled"
+    ]
+   }
+  },
+  "bleedLowerType": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Bleeding.LowerPortBleedingType"
+    ],
+    "values": {
+     "arterial": "ARTERIAL",
+     "venous": "VENOUS"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Bleeding.LowerPortBleedingType"
+    ],
+    "values": {
+     "arterial": "ARTERIAL",
+     "venous": "VENOUS"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Bleeding.LowerPortBleedingType"
+    ],
+    "values": {
+     "arterial": "ARTERIAL",
+     "venous": "VENOUS"
+    }
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Bleeding.LowerPortBleedingType"
+    ],
+    "values": {
+     "arterial": "ARTERIAL",
+     "venous": "VENOUS"
+    }
+   }
+  },
+  "bleedLowerRate": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Bleeding.LowerPortRate_Percent"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Bleeding.LowerPortRate_Percent"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Bleeding.LowerPortRate_Percent"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Bleeding.LowerPortRate_Percent"
+    ]
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Bleeding.LowerPortRate_Percent"
+    ]
+   }
+  },
+  "sweat": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Secretions.SweatAmount"
+    ],
+    "values": {
+     "off": "0",
+     "normal": "50",
+     "heavy": "75"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Secretions.SweatAmount"
+    ],
+    "values": {
+     "off": "0",
+     "normal": "50",
+     "heavy": "75"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Secretions.SweatAmount"
+    ],
+    "values": {
+     "off": "0",
+     "normal": "50",
+     "heavy": "75"
+    }
+   }
+  },
+  "secretionMouth": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Secretions.Mouth"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Secretions.Mouth"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Secretions.Mouth"
+    ]
+   }
+  },
+  "secretionNose": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Secretions.Nose"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Secretions.Nose"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Secretions.Nose"
+    ]
+   }
+  },
+  "secretionEyes": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Secretions.Eyes"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Secretions.Eyes"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Secretions.Eyes"
+    ]
+   }
+  },
+  "secretionEars": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Secretions.Ears"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Secretions.Ears"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Secretions.Ears"
+    ]
+   }
+  },
+  "froth": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Secretions.Froth"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Secretions.Froth"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Secretions.Froth"
+    ]
+   }
+  },
+  "urine": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Secretions.Urine"
+    ],
+    "values": {
+     "off": "OFF",
+     "polyuria": "POLYURIA",
+     "micturition": "MICTURITION",
+     "normal": "NORMAL"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Secretions.Urine"
+    ],
+    "values": {
+     "off": "OFF",
+     "polyuria": "POLYURIA",
+     "micturition": "MICTURITION",
+     "normal": "NORMAL"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Secretions.Urine"
+    ],
+    "values": {
+     "off": "OFF",
+     "polyuria": "POLYURIA",
+     "micturition": "MICTURITION",
+     "normal": "NORMAL"
+    }
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Secretions.Urine"
+    ],
+    "values": {
+     "off": "OFF",
+     "normal": "NORMAL"
+    }
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Secretions.Urine"
+    ],
+    "values": {
+     "off": "OFF",
+     "normal": "NORMAL"
+    }
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Secretions.Urine"
+    ],
+    "values": {
+     "off": "OFF",
+     "normal": "NORMAL"
+    }
+   }
+  },
+  "heartSound": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Heart.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "aortic-stenosis": "Aortic stenosis",
+     "mitral-valve-prolapse": "Mitral valve prolapse",
+     "diastolic-murmur": "Diastolic murmur",
+     "systolic-murmur": "Systolic murmur",
+     "austin-flint-murmur": "Austin Flint murmur",
+     "os70": "OS70",
+     "friction-rub": "Friction rub"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Heart.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "aortic-stenosis": "Aortic stenosis",
+     "mitral-valve-prolapse": "Mitral valve prolapse",
+     "diastolic-murmur": "Diastolic murmur",
+     "systolic-murmur": "Systolic murmur",
+     "austin-flint-murmur": "Austin Flint murmur",
+     "os70": "OS70",
+     "friction-rub": "Friction rub"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Heart.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "aortic-stenosis": "Aortic stenosis",
+     "mitral-valve-prolapse": "Mitral valve prolapse",
+     "diastolic-murmur": "Diastolic murmur",
+     "systolic-murmur": "Systolic murmur",
+     "austin-flint-murmur": "Austin Flint murmur",
+     "os70": "OS70",
+     "friction-rub": "Friction rub"
+    }
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Heart.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "aortic-stenosis": "Aortic stenosis",
+     "mitral-valve-prolapse": "Mitral valve prolapse",
+     "diastolic-murmur": "Diastolic murmur",
+     "systolic-murmur": "Systolic murmur",
+     "austin-flint-murmur": "Austin Flint murmur",
+     "os70": "OS70",
+     "friction-rub": "Friction rub"
+    }
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Heart.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "aortic-stenosis": "Aortic stenosis",
+     "mitral-valve-prolapse": "Mitral valve prolapse",
+     "diastolic-murmur": "Diastolic murmur",
+     "systolic-murmur": "Systolic murmur",
+     "austin-flint-murmur": "Austin Flint murmur",
+     "os70": "OS70",
+     "friction-rub": "Friction rub"
+    }
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Heart.Whole"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "aortic-stenosis": "AORTIC_STENOSIS",
+     "austin-flint-murmur": "AUSTIN_FLINT_MURMUR",
+     "friction-rub": "FRICTION_RUB",
+     "mitral-valve-prolapse": "MITRAL_VALVE_PROLAPSE",
+     "systolic-murmur": "SYSTOLIC_MURMUR",
+     "diastolic-murmur": "DIASTOLIC_MURMUR",
+     "os70": "OS70",
+     "no-sound": "NO_SOUND"
+    }
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Heart.Whole"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "aortic-stenosis": "AORTIC_STENOSIS",
+     "austin-flint-murmur": "AUSTIN_FLINT_MURMUR",
+     "systolic-murmur": "SYSTOLIC_MURMUR",
+     "stills-murmur": "STILLS_MURMUR",
+     "atrial-septal-defect": "ATRIAL_SEPTAL_DEFECT",
+     "ventricular-septal-defect": "VENTRICULAR_SEPTAL_DEFECT",
+     "no-sound": "NO_SOUND"
+    }
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Heart.Whole"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "early-systolic-murmur": "EARLY_SYSTOLIC_MURMUR",
+     "holosystolic-murmur": "HOLOSYSTOLIC_MURMUR",
+     "diastolic-murmur": "DIASTOLIC_MURMUR",
+     "continous-murmur": "CONTINOUS_MURMUR",
+     "gallop": "GALLOP",
+     "aortic-stenosis": "AORTIC_STENOSIS",
+     "ventricular-septal-defect": "VENTRICULAR_SEPTAL_DEFECT",
+     "atrial-septal-defect": "ATRIAL_SEPTAL_DEFECT",
+     "pulmonary-stenosis": "PULMONARY_STENOSIS",
+     "no-sound": "NO_SOUND"
+    }
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Heart.Whole"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "aortic-stenosis": "AORTIC_STENOSIS",
+     "systolic-murmur": "SYSTOLIC_MURMUR",
+     "diastolic-murmur": "DIASTOLIC_MURMUR",
+     "atrial-septal-defect": "ATRIAL_SEPTAL_DEFECT",
+     "ventricular-septal-defect": "VENTRICULAR_SEPTAL_DEFECT",
+     "pulmonary-stenosis": "PULMONARY_STENOSIS",
+     "no-sound": "NO_SOUND"
+    }
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Heart.Whole"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "aortic-stenosis": "AORTIC_STENOSIS",
+     "austin-flint-murmur": "AUSTIN_FLINT_MURMUR",
+     "friction-rub": "FRICTION_RUB",
+     "mitral-valve-prolapse": "MITRAL_VALVE_PROLAPSE",
+     "systolic-murmur": "SYSTOLIC_MURMUR",
+     "diastolic-murmur": "DIASTOLIC_MURMUR",
+     "os70": "OS70",
+     "no-sound": "NO_SOUND"
+    }
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Heart.Whole"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "aortic-stenosis": "AORTIC_STENOSIS",
+     "austin-flint-murmur": "AUSTIN_FLINT_MURMUR",
+     "friction-rub": "FRICTION_RUB",
+     "mitral-valve-prolapse": "MITRAL_VALVE_PROLAPSE",
+     "systolic-murmur": "SYSTOLIC_MURMUR",
+     "diastolic-murmur": "DIASTOLIC_MURMUR",
+     "os70": "OS70",
+     "no-sound": "NO_SOUND"
+    }
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Heart.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "aortic-stenosis": "Aortic stenosis",
+     "mitral-valve-prolapse": "Mitral valve prolapse",
+     "diastolic-murmur": "Diastolic murmur",
+     "systolic-murmur": "Systolic murmur",
+     "austin-flint-murmur": "Austin Flint murmur",
+     "os70": "OS70",
+     "friction-rub": "Friction rub"
+    }
+   }
+  },
+  "lungLeft": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungLeft.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "stridor": "Stridor",
+     "wheezes": "Wheezes",
+     "pleural-rub": "Pleural rub",
+     "rhonchi": "Rhonchi",
+     "pneumonia": "Pneumonia",
+     "coarse-crackles": "Coarse crackles",
+     "fine-crackles": "Fine crackles"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungLeft.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "stridor": "Stridor",
+     "wheezes": "Wheezes",
+     "pleural-rub": "Pleural rub",
+     "rhonchi": "Rhonchi",
+     "pneumonia": "Pneumonia",
+     "coarse-crackles": "Coarse crackles",
+     "fine-crackles": "Fine crackles"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungLeft.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "stridor": "Stridor",
+     "wheezes": "Wheezes",
+     "pleural-rub": "Pleural rub",
+     "rhonchi": "Rhonchi",
+     "pneumonia": "Pneumonia",
+     "coarse-crackles": "Coarse crackles",
+     "fine-crackles": "Fine crackles"
+    }
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungLeft.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "stridor": "Stridor",
+     "wheezes": "Wheezes",
+     "pleural-rub": "Pleural rub",
+     "rhonchi": "Rhonchi",
+     "pneumonia": "Pneumonia",
+     "coarse-crackles": "Coarse crackles",
+     "fine-crackles": "Fine crackles"
+    }
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungLeft.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "stridor": "Stridor",
+     "wheezes": "Wheezes",
+     "pleural-rub": "Pleural rub",
+     "rhonchi": "Rhonchi",
+     "pneumonia": "Pneumonia",
+     "coarse-crackles": "Coarse crackles",
+     "fine-crackles": "Fine crackles"
+    }
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungLeft.AnteriorWhole",
+     "Laerdal.Response.Auscultation.LungLeft.PosteriorWhole"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "coarse-crackles": "COARSE_CRACKLES",
+     "fine-crackles": "FINE_CRACKLES",
+     "pleural-rub": "PLEURAL_RUB",
+     "pneumonia": "PNEUMONIA",
+     "rhonchi": "RHONCHI",
+     "stridor": "STRIDOR",
+     "wheezes": "WHEEZES",
+     "no-sound": "NO_SOUND"
+    }
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungLeft.Whole"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "coarse-crackles": "COARSE_CRACKLES",
+     "fine-crackles": "FINE_CRACKLES",
+     "pleural-rub": "PLEURAL_RUB",
+     "pneumonia": "PNEUMONIA",
+     "rhonchi": "RHONCHI",
+     "stridor": "STRIDOR",
+     "wheezes": "WHEEZES",
+     "no-sound": "NO_SOUND"
+    }
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungLeft.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "stridor": "Stridor",
+     "wheezes": "Wheezes",
+     "pleural-rub": "Pleural rub",
+     "rhonchi": "Rhonchi",
+     "pneumonia": "Pneumonia",
+     "coarse-crackles": "Coarse crackles",
+     "fine-crackles": "Fine crackles"
+    }
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungLeft.Whole"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "coarse-crackles": "COARSE_CRACKLES",
+     "rhonchi": "RHONCHI",
+     "stridor": "STRIDOR",
+     "wheezes": "WHEEZES",
+     "no-sound": "NO_SOUND"
+    }
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungLeft.Whole"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "coarse-crackles": "COARSE_CRACKLES",
+     "fine-crackles": "FINE_CRACKLES",
+     "pleural-rub": "PLEURAL_RUB",
+     "pneumonia": "PNEUMONIA",
+     "rhonchi": "RHONCHI",
+     "stridor": "STRIDOR",
+     "wheezes": "WHEEZES",
+     "no-sound": "NO_SOUND"
+    }
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungLeft.Whole"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "coarse-crackles": "COARSE_CRACKLES",
+     "fine-crackles": "FINE_CRACKLES",
+     "pleural-rub": "PLEURAL_RUB",
+     "pneumonia": "PNEUMONIA",
+     "rhonchi": "RHONCHI",
+     "stridor": "STRIDOR",
+     "wheezes": "WHEEZES",
+     "no-sound": "NO_SOUND"
+    }
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungLeft.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "stridor": "Stridor",
+     "wheezes": "Wheezes",
+     "pleural-rub": "Pleural rub",
+     "rhonchi": "Rhonchi",
+     "pneumonia": "Pneumonia",
+     "coarse-crackles": "Coarse crackles",
+     "fine-crackles": "Fine crackles"
+    }
+   }
+  },
+  "lungRight": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungRight.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "stridor": "Stridor",
+     "wheezes": "Wheezes",
+     "pleural-rub": "Pleural rub",
+     "rhonchi": "Rhonchi",
+     "pneumonia": "Pneumonia",
+     "coarse-crackles": "Coarse crackles",
+     "fine-crackles": "Fine crackles"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungRight.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "stridor": "Stridor",
+     "wheezes": "Wheezes",
+     "pleural-rub": "Pleural rub",
+     "rhonchi": "Rhonchi",
+     "pneumonia": "Pneumonia",
+     "coarse-crackles": "Coarse crackles",
+     "fine-crackles": "Fine crackles"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungRight.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "stridor": "Stridor",
+     "wheezes": "Wheezes",
+     "pleural-rub": "Pleural rub",
+     "rhonchi": "Rhonchi",
+     "pneumonia": "Pneumonia",
+     "coarse-crackles": "Coarse crackles",
+     "fine-crackles": "Fine crackles"
+    }
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungRight.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "stridor": "Stridor",
+     "wheezes": "Wheezes",
+     "pleural-rub": "Pleural rub",
+     "rhonchi": "Rhonchi",
+     "pneumonia": "Pneumonia",
+     "coarse-crackles": "Coarse crackles",
+     "fine-crackles": "Fine crackles"
+    }
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungRight.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "stridor": "Stridor",
+     "wheezes": "Wheezes",
+     "pleural-rub": "Pleural rub",
+     "rhonchi": "Rhonchi",
+     "pneumonia": "Pneumonia",
+     "coarse-crackles": "Coarse crackles",
+     "fine-crackles": "Fine crackles"
+    }
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungRight.AnteriorWhole",
+     "Laerdal.Response.Auscultation.LungRight.PosteriorWhole"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "coarse-crackles": "COARSE_CRACKLES",
+     "fine-crackles": "FINE_CRACKLES",
+     "pleural-rub": "PLEURAL_RUB",
+     "pneumonia": "PNEUMONIA",
+     "rhonchi": "RHONCHI",
+     "stridor": "STRIDOR",
+     "wheezes": "WHEEZES",
+     "no-sound": "NO_SOUND"
+    }
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungRight.Whole"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "coarse-crackles": "COARSE_CRACKLES",
+     "fine-crackles": "FINE_CRACKLES",
+     "pleural-rub": "PLEURAL_RUB",
+     "pneumonia": "PNEUMONIA",
+     "rhonchi": "RHONCHI",
+     "stridor": "STRIDOR",
+     "wheezes": "WHEEZES",
+     "no-sound": "NO_SOUND"
+    }
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungRight.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "stridor": "Stridor",
+     "wheezes": "Wheezes",
+     "pleural-rub": "Pleural rub",
+     "rhonchi": "Rhonchi",
+     "pneumonia": "Pneumonia",
+     "coarse-crackles": "Coarse crackles",
+     "fine-crackles": "Fine crackles"
+    }
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungRight.Whole"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "coarse-crackles": "COARSE_CRACKLES",
+     "rhonchi": "RHONCHI",
+     "stridor": "STRIDOR",
+     "wheezes": "WHEEZES",
+     "no-sound": "NO_SOUND"
+    }
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungRight.Whole"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "coarse-crackles": "COARSE_CRACKLES",
+     "fine-crackles": "FINE_CRACKLES",
+     "pleural-rub": "PLEURAL_RUB",
+     "pneumonia": "PNEUMONIA",
+     "rhonchi": "RHONCHI",
+     "stridor": "STRIDOR",
+     "wheezes": "WHEEZES",
+     "no-sound": "NO_SOUND"
+    }
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungRight.Whole"
+    ],
+    "values": {
+     "normal": "NORMAL",
+     "coarse-crackles": "COARSE_CRACKLES",
+     "fine-crackles": "FINE_CRACKLES",
+     "pleural-rub": "PLEURAL_RUB",
+     "pneumonia": "PNEUMONIA",
+     "rhonchi": "RHONCHI",
+     "stridor": "STRIDOR",
+     "wheezes": "WHEEZES",
+     "no-sound": "NO_SOUND"
+    }
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Auscultation.LungRight.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "stridor": "Stridor",
+     "wheezes": "Wheezes",
+     "pleural-rub": "Pleural rub",
+     "rhonchi": "Rhonchi",
+     "pneumonia": "Pneumonia",
+     "coarse-crackles": "Coarse crackles",
+     "fine-crackles": "Fine crackles"
+    }
+   }
+  },
+  "bowelSound": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Bowel.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "hyperactive": "Hyperactive",
+     "hypoactive": "Hypoactive",
+     "borborygmus": "Borborygmus",
+     "no-sound": "No sound"
+    }
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Bowel.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "hyperactive": "Hyperactive",
+     "hypoactive": "Hypoactive",
+     "borborygmus": "Borborygmus",
+     "no-sound": "No sound"
+    }
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Bowel.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "hyperactive": "Hyperactive",
+     "hypoactive": "Hypoactive",
+     "borborygmus": "Borborygmus",
+     "no-sound": "No sound"
+    }
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Bowel.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "hyperactive": "Hyperactive",
+     "hypoactive": "Hypoactive",
+     "borborygmus": "Borborygmus",
+     "no-sound": "No sound"
+    }
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Bowel.PresetName"
+    ],
+    "values": {
+     "normal": "Normal",
+     "hyperactive": "Hyperactive",
+     "hypoactive": "Hypoactive",
+     "borborygmus": "Borborygmus",
+     "no-sound": "No sound"
+    }
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Bowel.Whole"
+    ],
+    "values": {
+     "fetal-heart": "FETAL_HEART",
+     "normal": "NORMAL",
+     "hyperactive": "HYPERACTIVE",
+     "borborygmus": "BORBORYGMUS",
+     "hypoactive": "HYPOACTIVE",
+     "no-sound": "NO_SOUND"
+    }
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Bowel.Whole"
+    ],
+    "values": {
+     "fetal-heart": "FETAL_HEART",
+     "normal": "NORMAL",
+     "hyperactive": "HYPERACTIVE",
+     "borborygmus": "BORBORYGMUS",
+     "hypoactive": "HYPOACTIVE",
+     "no-sound": "NO_SOUND"
+    }
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Auscultation.Bowel.Whole"
+    ],
+    "values": {
+     "fetal-heart": "FETAL_HEART",
+     "normal": "NORMAL",
+     "hyperactive": "HYPERACTIVE",
+     "borborygmus": "BORBORYGMUS",
+     "hypoactive": "HYPOACTIVE",
+     "no-sound": "NO_SOUND"
+    }
+   }
+  },
+  "temp": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Temp.TBlood_Celcius"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Temp.TBlood_Celcius"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Temp.TBlood_Celcius"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Temp.TBlood_Celcius"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Temp.TBlood_Celcius"
+    ]
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.Temp.TBlood_Celcius"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Temp.TBlood_Celcius"
+    ]
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Temp.TBlood_Celcius"
+    ]
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.Temp.TBlood_Celcius"
+    ]
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Temp.TBlood_Celcius"
+    ]
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Temp.TBlood_Celcius"
+    ]
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Temp.TBlood_Celcius"
+    ]
+   }
+  },
+  "tempPeri": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.Temp.TPeri_Celcius"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.Temp.TPeri_Celcius"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.Temp.TPeri_Celcius"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.Temp.TPeri_Celcius"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.Temp.TPeri_Celcius"
+    ]
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.Temp.TPeri_Celcius"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.Temp.TPeri_Celcius"
+    ]
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.Temp.TPeri_Celcius"
+    ]
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.Temp.TPeri_Celcius"
+    ]
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.Temp.TPeri_Celcius"
+    ]
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.Temp.TPeri_Celcius"
+    ]
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.Temp.TPeri_Celcius"
+    ]
+   }
+  },
+  "cvp": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.CVP.Value_mmHg"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.CVP.Value_mmHg"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.CVP.Value_mmHg"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.CVP.Value_mmHg"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.CVP.Value_mmHg"
+    ]
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.CVP.Value_mmHg"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.CVP.Value_mmHg"
+    ]
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.CVP.Value_mmHg"
+    ]
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.CVP.Value_mmHg"
+    ]
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.CVP.Value_mmHg"
+    ]
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.CVP.Value_mmHg"
+    ]
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.CVP.Value_mmHg"
+    ]
+   }
+  },
+  "icp": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.ICP_mmHg"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.ICP_mmHg"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.ICP_mmHg"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.ICP_mmHg"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.ICP_mmHg"
+    ]
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.ICP_mmHg"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.ICP_mmHg"
+    ]
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.ICP_mmHg"
+    ]
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.ICP_mmHg"
+    ]
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.ICP_mmHg"
+    ]
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.ICP_mmHg"
+    ]
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.ICP_mmHg"
+    ]
+   }
+  },
+  "papSys": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.PAP.Systolic_mmHg"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.PAP.Systolic_mmHg"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.PAP.Systolic_mmHg"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.PAP.Systolic_mmHg"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.PAP.Systolic_mmHg"
+    ]
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.PAP.Systolic_mmHg"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.PAP.Systolic_mmHg"
+    ]
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.PAP.Systolic_mmHg"
+    ]
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.PAP.Systolic_mmHg"
+    ]
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.PAP.Systolic_mmHg"
+    ]
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.PAP.Systolic_mmHg"
+    ]
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.PAP.Systolic_mmHg"
+    ]
+   }
+  },
+  "papDia": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.PAP.Diastolic_mmHg"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.PAP.Diastolic_mmHg"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.PAP.Diastolic_mmHg"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.PAP.Diastolic_mmHg"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.PAP.Diastolic_mmHg"
+    ]
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.PAP.Diastolic_mmHg"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.PAP.Diastolic_mmHg"
+    ]
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.PAP.Diastolic_mmHg"
+    ]
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.PAP.Diastolic_mmHg"
+    ]
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.PAP.Diastolic_mmHg"
+    ]
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.PAP.Diastolic_mmHg"
+    ]
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.PAP.Diastolic_mmHg"
+    ]
+   }
+  },
+  "wedge": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.PAP.Wedge_mmHg"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.PAP.Wedge_mmHg"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.PAP.Wedge_mmHg"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.PAP.Wedge_mmHg"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.PAP.Wedge_mmHg"
+    ]
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.PAP.Wedge_mmHg"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.PAP.Wedge_mmHg"
+    ]
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.PAP.Wedge_mmHg"
+    ]
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.PAP.Wedge_mmHg"
+    ]
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.PAP.Wedge_mmHg"
+    ]
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.PAP.Wedge_mmHg"
+    ]
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.PAP.Wedge_mmHg"
+    ]
+   }
+  },
+  "cardiacOutput": {
+   "SimMan3G": {
+    "ids": [
+     "Laerdal.Response.CardiacOutput.Value_LiterPerMinute"
+    ]
+   },
+   "SimMan3GMystic": {
+    "ids": [
+     "Laerdal.Response.CardiacOutput.Value_LiterPerMinute"
+    ]
+   },
+   "SimMan3GTrauma": {
+    "ids": [
+     "Laerdal.Response.CardiacOutput.Value_LiterPerMinute"
+    ]
+   },
+   "SimMan3GEssential": {
+    "ids": [
+     "Laerdal.Response.CardiacOutput.Value_LiterPerMinute"
+    ]
+   },
+   "SimMan3GEssentialBleeding": {
+    "ids": [
+     "Laerdal.Response.CardiacOutput.Value_LiterPerMinute"
+    ]
+   },
+   "SimManALS": {
+    "ids": [
+     "Laerdal.Response.CardiacOutput.Value_LiterPerMinute"
+    ]
+   },
+   "SimJunior2": {
+    "ids": [
+     "Laerdal.Response.CardiacOutput.Value_LiterPerMinute"
+    ]
+   },
+   "SimBaby2": {
+    "ids": [
+     "Laerdal.Response.CardiacOutput.Value_LiterPerMinute"
+    ]
+   },
+   "SimNewB2": {
+    "ids": [
+     "Laerdal.Response.CardiacOutput.Value_LiterPerMinute"
+    ]
+   },
+   "SimMomManualDelivery": {
+    "ids": [
+     "Laerdal.Response.CardiacOutput.Value_LiterPerMinute"
+    ]
+   },
+   "SimMomAutomaticDelivery": {
+    "ids": [
+     "Laerdal.Response.CardiacOutput.Value_LiterPerMinute"
+    ]
+   },
+   "MamaAnne": {
+    "ids": [
+     "Laerdal.Response.CardiacOutput.Value_LiterPerMinute"
+    ]
+   }
+  }
+ }
+}

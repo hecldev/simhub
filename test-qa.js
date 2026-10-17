@@ -807,6 +807,77 @@ async function runTests() {
     await request('/api/recycle-bin/scenario_imported_test', 'DELETE', null, adminToken);
 
     // -------------------------------------------------------------
+    // TEST 14: Versions and manikin export / import (LLEAP)
+    // -------------------------------------------------------------
+    console.log('\nTesting versions and LLEAP export and import...');
+    const { readZip } = require('./exporters/zip');
+    const mkCreate = await request('/api/scenarios', 'POST', {
+      code: 'QA-MK-01', title: 'QA manikin export', version: '1.0',
+      progression: [
+        { phaseName: 'Baseline', vitals: { hr: '110', rr: '24', spo2: '91', bp: '125/80', temp: '37.2' }, manikin: { trendSeconds: 0, notes: '', settings: { rhythm: 'sinus', etco2: 35 } } },
+        { phaseName: 'Arrest', vitals: { rr: '0' }, manikin: { trendSeconds: 60, notes: 'Start CPR', settings: { rhythm: 'vf' } } }
+      ],
+      manikin: { model: 'SimMan3G' }
+    }, adminToken);
+    assert(mkCreate.status === 201, 'A scenario with manikin settings saves');
+    const mkId = mkCreate.body.id;
+    await uploadFile(mkId, Buffer.from('%PDF-1.4 QA chart'), 'QA chart.pdf', adminToken);
+
+    const mkBadSettings = await request(`/api/scenarios/${mkId}`, 'PUT', { ...mkCreate.body, progression: [{ phaseName: 'X', manikin: { settings: { rhythm: 'made-up' } } }] }, adminToken);
+    assert(mkBadSettings.status === 400, 'An unknown rhythm is refused');
+
+    const mkExport = await rawRequest(`/api/scenarios/${mkId}/export/lleap`, 'GET', null, {}, adminToken);
+    assert(mkExport.status === 200, 'Export for LLEAP returns 200 OK');
+    assert(/QA-MK-01 - QA manikin export\.thx/.test(decodeURIComponent(mkExport.headers['content-disposition'] || '')), 'The theme is named after the code and title');
+    const mkFiles = readZip(mkExport.body).map(e => e.name);
+    assert(['Scenario.xml', 'ScenarioInfo.xml', 'ScenarioPatient.xml', 'SoundPresets.xml', 'Labs/QA chart.pdf'].every(n => mkFiles.includes(n)), 'The theme holds the Laerdal files and the attached PDF');
+
+    const mkFacultyExport = await rawRequest(`/api/scenarios/${mkId}/export/lleap`, 'GET', null, {}, facultyToken);
+    assert(mkFacultyExport.status === 200, 'Read-Only faculty can export a scenario in use');
+
+    const mkV2 = await request(`/api/scenarios/${mkId}`, 'PUT', { ...mkCreate.body, id: mkId, version: '2.0', progression: [{ ...mkCreate.body.progression[0], vitals: { ...mkCreate.body.progression[0].vitals, hr: '140' } }, mkCreate.body.progression[1]] }, adminToken);
+    assert(mkV2.status === 200, 'Changing the version saves');
+    const mkVersions = await request(`/api/scenarios/${mkId}/versions`, 'GET', null, adminToken);
+    assert(mkVersions.body.snapshots?.length === 1 && mkVersions.body.snapshots[0].version === '1.0', 'The previous version is kept');
+    const mkSame = await request(`/api/scenarios/${mkId}`, 'PUT', { ...mkV2.body }, adminToken);
+    assert(mkSame.status === 200 && (await request(`/api/scenarios/${mkId}/versions`, 'GET', null, adminToken)).body.snapshots.length === 1, 'Saving without a new version number keeps no extra copy');
+    const mkOld = await request(`/api/scenarios/${mkId}/versions/1`, 'GET', null, adminToken);
+    assert(mkOld.body.scenario?.progression[0].vitals.hr === '110', 'The kept version has its own content');
+    const mkOldExport = await rawRequest(`/api/scenarios/${mkId}/export/lleap?version=1`, 'GET', null, {}, adminToken);
+    const mkOldXml = readZip(mkOldExport.body).find(e => e.name === 'Scenario.xml').data.toString();
+    assert(mkOldExport.status === 200 && /AA:Id="Laerdal.Response.Ecg.HeartRate_bpm" NewValue="110"/.test(mkOldXml), 'An earlier version exports as it was');
+    const mkMissing = await request(`/api/scenarios/${mkId}/versions/99`, 'GET', null, adminToken);
+    assert(mkMissing.status === 404, 'A version that doesn\'t exist is 404');
+
+    const mkBroken = await request(`/api/scenarios/${mkId}`, 'PUT', { ...mkV2.body, progression: [{ phaseName: 'Bad', vitals: { bp: 'low' } }] }, adminToken);
+    assert(mkBroken.status === 200, 'A scenario with an unusable BP still saves');
+    const mkRefused = await request(`/api/scenarios/${mkId}/export/lleap`, 'GET', null, adminToken);
+    assert(mkRefused.status === 409 && Array.isArray(mkRefused.body.problems), 'Its export is refused with the problems listed');
+    await request(`/api/scenarios/${mkId}`, 'PUT', { ...mkV2.body }, adminToken);
+
+    const mkBulk = await rawRequest('/api/export/lleap', 'POST', Buffer.from(JSON.stringify({ scenarioIds: [mkId, 'scenario_does_not_exist'] })), { 'Content-Type': 'application/json' }, adminToken);
+    const mkBulkFiles = mkBulk.status === 200 ? readZip(mkBulk.body) : [];
+    assert(mkBulk.status === 200 && mkBulkFiles.some(e => e.name.endsWith('.thx')), 'Bulk export returns a ZIP of themes');
+    const mkManifest = mkBulkFiles.find(e => e.name === 'manifest.csv')?.data.toString() || '';
+    assert(/QA-MK-01/.test(mkManifest) && /was not found/.test(mkManifest), 'The manifest lists exported and skipped scenarios');
+    const mkBulkEmpty = await request('/api/export/lleap', 'POST', { scenarioIds: [] }, adminToken);
+    assert(mkBulkEmpty.status === 400, 'Bulk export needs at least one scenario');
+
+    const mkImport = await rawRequest('/api/import/lleap', 'POST', mkExport.body, { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent('QA-MK-01 - QA manikin export.thx') }, adminToken);
+    assert(mkImport.status === 201 && mkImport.json?.files === 1, 'Importing the theme creates a scenario with its file');
+    const mkImported = mkImport.json ? await request(`/api/scenarios/${mkImport.json.scenario.id}`, 'GET', null, adminToken) : { body: {} };
+    assert(mkImported.body.review?.status === 'draft' && mkImported.body.progression?.[1]?.manikin?.settings?.rhythm === 'vf', 'The import is a draft with the phases and rhythms');
+    const mkFacultyImport = await rawRequest('/api/import/lleap', 'POST', mkExport.body, { 'Content-Type': 'application/octet-stream' }, facultyToken);
+    assert(mkFacultyImport.status === 403, 'Read-Only faculty cannot import');
+    const mkJunk = await rawRequest('/api/import/lleap', 'POST', Buffer.from('not a theme'), { 'Content-Type': 'application/octet-stream' }, adminToken);
+    assert(mkJunk.status === 422, 'A file that isn\'t a theme is refused');
+
+    for (const id of [mkId, mkImport.json?.scenario?.id].filter(Boolean)) {
+      await request(`/api/scenarios/${id}`, 'DELETE', null, adminToken);
+      await request(`/api/recycle-bin/${id}`, 'DELETE', null, adminToken);
+    }
+
+    // -------------------------------------------------------------
     // SUMMARY OF INTEGRATION TEST
     // -------------------------------------------------------------
     console.log('\n=== QA INTEGRATION TEST COMPLETE ===');

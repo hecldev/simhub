@@ -18,6 +18,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 # any local data directory).
 COPY server.js seed.js scenario-schema.js ./
 COPY public ./public
+COPY exporters ./exporters
 
 # Persistent flat-file storage. Pre-create it owned by the unprivileged
 # `node` user so named volumes inherit sane ownership on first use.

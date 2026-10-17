@@ -401,5 +401,71 @@ const api = {
       method: 'POST',
       body: JSON.stringify({ targetScenarioId, mode })
     });
+  },
+
+  // --- Versions and manikin export ---
+  async getVersions(scenarioId) {
+    return this.request(`/api/scenarios/${scenarioId}/versions`);
+  },
+
+  async getVersion(scenarioId, seq) {
+    return this.request(`/api/scenarios/${scenarioId}/versions/${encodeURIComponent(seq)}`);
+  },
+
+  // Fetch a file the server sends as an attachment and save it under the
+  // name the server gives. Errors carry the server's message and, for an
+  // export that can't be built, its `problems`.
+  async download(url, options = {}) {
+    const response = await fetch(url, {
+      ...options,
+      headers: { 'Authorization': `Bearer ${this.token}`, ...(options.headers || {}) }
+    });
+    if (!response.ok) {
+      const errData = await response.json().catch(() => ({}));
+      const error = new Error(errData.error || `HTTP error! status: ${response.status}`);
+      error.status = response.status;
+      if (Array.isArray(errData.problems)) error.problems = errData.problems;
+      if (Array.isArray(errData.rows)) error.rows = errData.rows;
+      throw error;
+    }
+    const disposition = response.headers.get('Content-Disposition') || '';
+    const star = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+    const plain = /filename="([^"]+)"/i.exec(disposition);
+    let name = 'download';
+    try { name = star ? decodeURIComponent(star[1]) : plain ? plain[1] : name; } catch { /* keep default */ }
+    const blob = await response.blob();
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 1000);
+    return { name, size: blob.size, headers: response.headers };
+  },
+
+  async exportLleap(scenarioId, seq = null) {
+    return this.download(`/api/scenarios/${scenarioId}/export/lleap${seq ? `?version=${encodeURIComponent(seq)}` : ''}`);
+  },
+
+  async exportLleapBundle(scenarioIds) {
+    return this.download('/api/export/lleap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scenarioIds })
+    });
+  },
+
+  async importLleap(file, programmeId = null) {
+    return this.request('/api/import/lleap', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'X-File-Name': encodeURIComponent(file.name),
+        ...(programmeId ? { 'X-Programme-Id': programmeId } : {})
+      },
+      body: file
+    });
   }
 };

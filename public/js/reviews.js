@@ -301,7 +301,8 @@ Object.assign(components, {
         <button type="button" class="btn btn-secondary btn-sm" data-review-bulk="reschedule"><i class="fa-regular fa-calendar" aria-hidden="true"></i> Change due date</button>
         <button type="button" class="btn btn-secondary btn-sm" data-review-bulk="rename"><i class="fa-solid fa-i-cursor" aria-hidden="true"></i> Rename</button>
         <button type="button" class="btn btn-secondary btn-sm" data-review-bulk="copy"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-review-bulk="export"><i class="fa-solid fa-download" aria-hidden="true"></i> Export selected</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-review-bulk="export"><i class="fa-solid fa-download" aria-hidden="true"></i> Export CSV</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-review-bulk="lleap"><i class="fa-solid fa-file-export" aria-hidden="true"></i> Export for LLEAP</button>
         <button type="button" class="btn btn-ghost btn-sm" data-review-bulk="clear">Clear selection</button>
       </div>`;
   },
@@ -394,6 +395,7 @@ Object.assign(components, {
           case 'rename': this.openRenameModal(ids); break;
           case 'copy': this.openCopyModal(ids); break;
           case 'export': this.exportReviewsCsv(ids); break;
+          case 'lleap': this.openBulkLleapExport(ids); break;
           case 'view': this.openSelectionModal(); break;
           case 'clear': st.selected.clear(); this.renderReviews(); document.getElementById('review-search')?.focus(); break;
         }
