@@ -9,14 +9,14 @@
 # patch deadlines; Dependabot proposes new base images weekly.
 
 # --- Dependencies -----------------------------------------------------------
-FROM node:24-alpine AS deps
+FROM node:25-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 # --ignore-scripts: no install-time code from dependencies runs in the build.
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 # --- Runtime ----------------------------------------------------------------
-FROM node:24-alpine
+FROM node:25-alpine
 
 ENV NODE_ENV=production
 WORKDIR /app
