@@ -3336,7 +3336,7 @@ app.post('/api/backup/import', authenticate, requireAdmin, (req, res) => {
 
 // Serve Single Page Application for any unmatched route.
 // Unknown API paths must return a JSON 404, not the SPA shell.
-app.get('*', (req, res) => {
+app.get('/{*splat}', (req, res) => {
   if (req.path.startsWith('/api/')) {
     return res.status(404).json({ error: 'API endpoint not found.' });
   }
