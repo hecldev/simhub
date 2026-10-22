@@ -9,7 +9,7 @@ platform load balancer instead.
 
 - [ ] HTTPS only: a TLS proxy in front, `SIMHUB_REQUIRE_HTTPS=1`, port 3000 not reachable from users' networks
 - [ ] `TRUST_PROXY=1` (one proxy hop), and the proxy **overwrites** `X-Forwarded-For` and `X-Forwarded-Proto`
-- [ ] First administrator created through the setup code or a secret file, not a password left in `.env`
+- [ ] Default administrator's password changed straight after the first start, or `SIMHUB_SEED_DEFAULT_ADMIN=0` with the setup code or a secret file (not a password left in `.env`)
 - [ ] Two-step sign-in: at least `SIMHUB_REQUIRE_MFA=admins`
 - [ ] Session limits agreed (`SIMHUB_SESSION_IDLE_HOURS`, `SIMHUB_SESSION_MAX_HOURS`)
 - [ ] Container logs (which carry the audit trail) shipped to a central store SimHub's host can't edit
@@ -24,7 +24,7 @@ platform load balancer instead.
 cd deploy
 cp ../.env.example .env     # set SIMHUB_DOMAIN and SIMHUB_ACME_EMAIL
 docker compose -f compose.https.yaml up -d
-docker compose -f compose.https.yaml logs simhub   # the one-time setup code
+docker compose -f compose.https.yaml logs simhub   # confirm it started
 ```
 
 What it sets up:

@@ -192,11 +192,11 @@ cp .env.example .env    # then edit if you need TRUST_PROXY, a different port, e
 
 docker compose up -d                     # start (pulls the image)
 docker compose ps                        # confirm STATUS shows "(healthy)"
-docker compose logs simhub               # shows the one-time setup code
+docker compose logs simhub               # confirm it started
 docker compose exec simhub node seed.js  # optional: load the example scenario
 ```
 
-Open **`http://<server>:3000`** and create the first administrator — see
+Open **`http://<server>:3000`** and sign in as the default administrator — see
 [First sign-in](#first-sign-in) below. You do not need the source checked out on
 the server.
 
@@ -250,11 +250,11 @@ git clone https://github.com/authorTom/simhub.git
 cd simhub
 npm install
 npm run seed     # loads a complete worked example scenario
-npm start        # prints a one-time setup code
+npm start
 ```
 
-Open **<http://localhost:3000>** and create the first administrator with the
-setup code. The seeded example — a full Acute Pulmonary
+Open **<http://localhost:3000>** and sign in as the default administrator (see
+[First sign-in](#first-sign-in)). The seeded example — a full Acute Pulmonary
 Embolism scenario ("Sam Phillips") mapped to an undergraduate curriculum — is a
 good way to explore every feature before writing your own.
 
@@ -263,16 +263,27 @@ good way to explore every feature before writing your own.
 
 ### First sign-in
 
-SimHub ships with **no default accounts or passwords**. On first start it
-prints a one-time **setup code** in its log (`docker compose logs simhub`, or
-the terminal running `npm start`). Open SimHub, enter the code, and choose the
-first administrator's name, email and password. Only someone who can read the
-server's log can do this, so nobody else who reaches the site can claim it
-first. The code stops working once an administrator exists.
+A new install starts with one administrator:
 
-To provision the administrator without the browser step (automated installs),
-set `SIMHUB_ADMIN_EMAIL` and `SIMHUB_ADMIN_PASSWORD_FILE` (a Docker secret) or
-`SIMHUB_ADMIN_PASSWORD` before the first start.
+| Email | Password |
+| :--- | :--- |
+| `admin@simhub.local` | `admin123@` |
+
+The first sign-in must choose a new password before anything else works, and
+the default password then stops working. Until that happens, anyone who can
+reach the site and knows the default can take the administrator account, so
+**sign in and change it straight after deploying**. The default is only
+created when the data folder holds no accounts at all; a restart never resets
+an existing password.
+
+To start with your own administrator instead, set `SIMHUB_ADMIN_EMAIL` and
+`SIMHUB_ADMIN_PASSWORD_FILE` (a Docker secret) or `SIMHUB_ADMIN_PASSWORD`
+before the first start. To have no default account at all, set
+`SIMHUB_SEED_DEFAULT_ADMIN=0`: SimHub then prints a one-time **setup code** in
+its log (`docker compose logs simhub`, or the terminal running `npm start`).
+Open SimHub, enter the code, and choose the first administrator's name, email
+and password. Only someone who can read the server's log can do this, and the
+code stops working once an administrator exists.
 
 Everyone else is added by an administrator on the **Users** page. Passwords an
 administrator sets are **provisional**: the owner must choose their own at
@@ -305,7 +316,8 @@ sign-in** (a code from an authenticator app) from the account menu, and
 | `SIMHUB_REQUIRE_MFA` | `off` | `admins` or `all` makes two-step sign-in compulsory |
 | `SIMHUB_SESSION_IDLE_HOURS` | `8` | Sign out after this long without activity |
 | `SIMHUB_SESSION_MAX_HOURS` | `12` | Sign out this long after sign-in, however active |
-| `SIMHUB_ADMIN_EMAIL`, `SIMHUB_ADMIN_PASSWORD(_FILE)` | *(unset)* | First administrator, instead of the setup code |
+| `SIMHUB_ADMIN_EMAIL`, `SIMHUB_ADMIN_PASSWORD(_FILE)` | *(unset)* | First administrator, instead of the default one |
+| `SIMHUB_SEED_DEFAULT_ADMIN` | `1` | `0` starts a new install with a one-time setup code instead of `admin@simhub.local` |
 | `SIMHUB_AUDIT_STDOUT` | `1` | `0` keeps audit entries out of stdout |
 | `SIMHUB_DATA_DIR` | `./data` | Where all data is kept |
 | `SIMHUB_BACKUP_KEY(_FILE)` | *(unset)* | Key for encrypted backups |

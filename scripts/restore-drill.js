@@ -35,7 +35,7 @@ async function bootServer(dir) {
   const port = 4600 + Math.floor(Math.random() * 300);
   const started = Date.now();
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: { ...process.env, PORT: String(port), SIMHUB_DATA_DIR: dir, SIMHUB_AUDIT_STDOUT: '0', SIMHUB_ADMIN_EMAIL: '', SIMHUB_ADMIN_PASSWORD: '' },
+    env: { ...process.env, PORT: String(port), SIMHUB_DATA_DIR: dir, SIMHUB_AUDIT_STDOUT: '0', SIMHUB_ADMIN_EMAIL: '', SIMHUB_ADMIN_PASSWORD: '', SIMHUB_SEED_DEFAULT_ADMIN: '0' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   let out = '';
