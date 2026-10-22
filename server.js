@@ -490,6 +490,14 @@ const USERS_FILE = path.join(DATA_DIR, 'users.json');
 // setup) sets a new password.
 const PUBLISHED_DEFAULTS = { 'admin@simhub.local': 'admin123', 'faculty@simhub.local': 'faculty123' };
 
+// The administrator a brand-new install starts with (see bootstrapFirstAdmin).
+// It must set a new password at its first sign-in before it can do anything else.
+const DEFAULT_ADMIN = { email: 'admin@simhub.local', password: 'admin123@' };
+
+function isKnownDefaultPassword(password) {
+  return password === DEFAULT_ADMIN.password || Object.values(PUBLISHED_DEFAULTS).includes(password);
+}
+
 // --- Multi-factor authentication policy ---
 // SIMHUB_REQUIRE_MFA: "off" (default; anyone may opt in), "admins" or "all".
 // Accounts it applies to must enrol at their next sign-in before they can
@@ -597,8 +605,11 @@ function hasUsableAdmin() {
 // With no usable Admin (a new install, or one whose only admins are locked
 // on published defaults) SimHub needs a first administrator. Either:
 //   1. the operator supplies one: SIMHUB_ADMIN_EMAIL plus SIMHUB_ADMIN_PASSWORD
-//      (or SIMHUB_ADMIN_PASSWORD_FILE for a Docker secret), applied once; or
-//   2. the server prints a one-time setup code to its log, and whoever can
+//      (or SIMHUB_ADMIN_PASSWORD_FILE for a Docker secret), applied once;
+//   2. an install with no accounts at all is seeded with DEFAULT_ADMIN, which
+//      must change its password at first sign-in. SIMHUB_SEED_DEFAULT_ADMIN=0
+//      turns this off; or
+//   3. the server prints a one-time setup code to its log, and whoever can
 //      read the log enters it on the setup page. Someone who can merely reach
 //      the website cannot claim the server.
 const SETUP = { code: null };
@@ -634,6 +645,23 @@ function bootstrapFirstAdmin() {
     saveUsers();
     audit.record('setup.admin_provisioned', null, { target: { email }, details: { via: 'environment' } });
     console.log(`Provisioned administrator ${email} from SIMHUB_ADMIN_EMAIL. You can now remove the password from the environment.`);
+    return;
+  }
+  // Only a brand-new install: never reset an existing account to a known password.
+  if (Object.keys(USERS).length === 0 && process.env.SIMHUB_SEED_DEFAULT_ADMIN !== '0') {
+    USERS[DEFAULT_ADMIN.email] = {
+      email: DEFAULT_ADMIN.email,
+      password: hashPasswordSync(DEFAULT_ADMIN.password),
+      role: 'Admin',
+      name: 'Administrator',
+      createdAt: new Date().toISOString(),
+      lastLogin: null,
+      programmeIds: [],
+      mustChangePassword: true
+    };
+    saveUsers();
+    audit.record('setup.admin_provisioned', null, { target: { email: DEFAULT_ADMIN.email }, details: { via: 'default' } });
+    console.log(`New install: sign in as ${DEFAULT_ADMIN.email} with the default password, then choose a new one.`);
     return;
   }
   SETUP.code = process.env.SIMHUB_SETUP_CODE || generateSetupCode();
@@ -1250,8 +1278,8 @@ app.post('/api/setup', async (req, res) => {
   if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
     return res.status(400).json({ error: `Choose a password of at least ${MIN_PASSWORD_LENGTH} characters.`, field: 'password' });
   }
-  if (Object.values(PUBLISHED_DEFAULTS).includes(password)) {
-    return res.status(400).json({ error: 'Choose a password other than SimHub’s old default.', field: 'password' });
+  if (isKnownDefaultPassword(password)) {
+    return res.status(400).json({ error: 'Choose a password other than SimHub’s default.', field: 'password' });
   }
 
   const existing = USERS[normalizedEmail];

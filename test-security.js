@@ -77,7 +77,7 @@ async function run() {
     // ------------------------------------------------------------------
     console.log('\nFirst-admin provisioning');
     const dirA = tempDir();
-    const A = await startServer(dirA);
+    const A = await startServer(dirA, { SIMHUB_SEED_DEFAULT_ADMIN: '0' });
     servers.push(A);
     check(A.output().includes(SETUP_CODE), 'A new install prints a one-time setup code to the log');
     check(!fs.existsSync(path.join(dirA, 'users.json')) || Object.keys(JSON.parse(fs.readFileSync(path.join(dirA, 'users.json')))).length === 0, 'No default accounts are created');
@@ -291,6 +291,34 @@ async function run() {
     tampered.splice(2, 1);
     fs.writeFileSync(file, tampered.join('\n'));
     check(!verifyAuditDir(path.join(dirA, 'audit')).ok, 'Removing an entry breaks the chain');
+
+    // ------------------------------------------------------------------
+    console.log('\nDefault administrator on a new install');
+    const dirE = tempDir();
+    let E = await startServer(dirE);
+    servers.push(E);
+    check(!E.output().includes(SETUP_CODE), 'A new install is seeded instead of offering a setup code');
+    r = await call(E.base, 'GET', '/api/setup');
+    check(r.body?.setupRequired === false, 'No first-time setup is needed');
+    r = await call(E.base, 'POST', '/api/login', { body: { email: 'admin@simhub.local', password: 'admin123@' } });
+    check(r.status === 200 && r.body?.user?.role === 'Admin', 'The default administrator can sign in');
+    check(r.body?.user?.mustChangePassword === true, 'It is told to change its password');
+    const defaultToken = r.body?.token;
+    r = await call(E.base, 'GET', '/api/scenarios', { token: defaultToken });
+    check(r.status === 403 && r.body?.mustChangePassword === true, 'Nothing else works until the password is changed');
+    r = await call(E.base, 'POST', '/api/me/password', { token: defaultToken, body: { currentPassword: 'admin123@', newPassword: 'admin123@' } });
+    check(r.status === 400, 'The default cannot be kept as the new password');
+    r = await call(E.base, 'POST', '/api/me/password', { token: defaultToken, body: { currentPassword: 'admin123@', newPassword: 'my-own-passphrase' } });
+    check(r.status === 200, 'The password can be changed');
+    r = await call(E.base, 'GET', '/api/scenarios', { token: defaultToken });
+    check(r.status === 200, 'The account works normally afterwards');
+    E.child.kill();
+    E = await startServer(dirE);
+    servers.push(E);
+    r = await call(E.base, 'POST', '/api/login', { body: { email: 'admin@simhub.local', password: 'admin123@' } });
+    check(r.status === 401, 'A restart does not put the default password back');
+    r = await call(E.base, 'POST', '/api/login', { body: { email: 'admin@simhub.local', password: 'my-own-passphrase' } });
+    check(r.status === 200 && r.body?.user?.mustChangePassword === false, 'The new password survives a restart');
 
     // ------------------------------------------------------------------
     console.log('\nFail-closed account storage');

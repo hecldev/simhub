@@ -4,6 +4,11 @@ All notable changes to SimHub are documented in this file, newest first.
 
 ---
 
+## [2026-10-22] - Default Administrator
+
+*   **Default Administrator**: A new install now starts with `admin@simhub.local` / `admin123@`, so there's no setup code to find in the server log. The first sign-in has to choose a new password before anything else works, and the default stops working once it has. It is only created when there are no accounts at all, so a restart never resets an existing password. `SIMHUB_SEED_DEFAULT_ADMIN=0` brings back the one-time setup code, and `SIMHUB_ADMIN_EMAIL` still sets your own administrator instead.
+*   **Express 5**: The catch-all route that serves the app uses the Express 5 wildcard syntax, which stops the server crashing at startup.
+
 ## [2026-10-17] - Security Hardening
 
 *   **No Default Accounts**: SimHub no longer creates `admin@simhub.local` / `faculty@simhub.local` with published passwords. On first start it prints a one-time **setup code** in its log; whoever enters it on the new **Set up SimHub** screen creates the first administrator, so nobody who merely reaches the site can claim it. Automated installs can set `SIMHUB_ADMIN_EMAIL` with `SIMHUB_ADMIN_PASSWORD_FILE` (a Docker secret) instead. A default account from an earlier release that never had its password changed is locked until an administrator gives it a new one, and the Users page marks it **Default password**.
