@@ -323,12 +323,12 @@
     'patientInfo.background.presentingComplaint': { label: 'Presenting complaint', step: 'tab-patient', input: 'form-patPC' },
     'patientInfo.background.allergies': { label: 'Allergies', step: 'tab-patient', input: 'form-patAllergies' },
     'environment.setup.location': { label: 'Location / setting', step: 'tab-setup', input: 'form-setup-location' },
-    'debrief.reactions.question': { label: 'Reactions question', step: 'tab-debrief', input: 'form-debrief-reactions' },
-    'debrief.reactions.duration': { label: 'Reactions time', step: 'tab-debrief', input: 'form-debrief-reactions-dur' },
     'debrief.description.question': { label: 'Description question', step: 'tab-debrief', input: 'form-debrief-desc' },
     'debrief.description.duration': { label: 'Description time', step: 'tab-debrief', input: 'form-debrief-desc-dur' },
-    'debrief.summary.question': { label: 'Summary question', step: 'tab-debrief', input: 'form-debrief-sum' },
-    'debrief.summary.duration': { label: 'Summary time', step: 'tab-debrief', input: 'form-debrief-sum-dur' }
+    'debrief.transition.question': { label: 'Transition question', step: 'tab-debrief', input: 'form-debrief-transition' },
+    'debrief.transition.duration': { label: 'Transition time', step: 'tab-debrief', input: 'form-debrief-transition-dur' },
+    'debrief.application.question': { label: 'Application question', step: 'tab-debrief', input: 'form-debrief-app' },
+    'debrief.application.duration': { label: 'Application time', step: 'tab-debrief', input: 'form-debrief-app-dur' }
   };
 
   function fieldLabel(path) {
@@ -689,10 +689,10 @@
       intro: 'How learners are prepared, and the debrief plan.',
       criteria: [
         { label: 'Prebrief lead', path: 'prebrief.lead', done: s => has(s, 'prebrief.lead') },
-        { label: 'Reactions question', path: 'debrief.reactions.question', done: s => has(s, 'debrief.reactions.question') },
         { label: 'Description question', path: 'debrief.description.question', done: s => has(s, 'debrief.description.question') },
-        { label: 'An analysis or take-home point', target: 'debrief-analysis-repeater', done: s => anyRow(s?.debrief?.analysis, 'point', 'question') || (s?.debrief?.summary?.points || []).some(p => String(p).trim()) },
-        { label: 'Summary question', path: 'debrief.summary.question', done: s => has(s, 'debrief.summary.question') }
+        { label: 'Transition question', path: 'debrief.transition.question', done: s => has(s, 'debrief.transition.question') },
+        { label: 'An analysis or take-home point', target: 'debrief-analysis-repeater', done: s => anyRow(s?.debrief?.analysis, 'point', 'question') || (s?.debrief?.application?.points || []).some(p => String(p).trim()) },
+        { label: 'Application question', path: 'debrief.application.question', done: s => has(s, 'debrief.application.question') }
       ]
     },
     {
@@ -729,11 +729,44 @@
   // New scenarios start blank, from a setup-only structure, or as a copy of
   // an existing scenario. None of them adds clinical content.
 
-  const PEARLS_QUESTIONS = {
-    reactions: 'How are you feeling?',
-    description: 'Can someone summarise what happened?',
-    summary: 'What are the key take-home points?'
+  // The Diamond debrief (Jaye, Thomas & Reedy, 2015): description, a
+  // transition that acknowledges how it felt, analysis of technical and
+  // non-technical skills, then application to practice.
+  const DIAMOND_QUESTIONS = {
+    description: 'Can you describe what happened?',
+    transition: 'How did that feel?',
+    application: 'What will you take from this into your clinical practice?'
   };
+  const ANALYSIS_FOCUS = ['Technical skills', 'Non-technical skills'];
+
+  function emptyDebrief() {
+    return { description: { question: '', duration: 3 }, transition: { question: '', duration: 3 }, analysis: [], application: { question: '', points: [], duration: 4 } };
+  }
+
+  // Scenarios saved before the Diamond debrief used PEARLS: their reactions
+  // question (how it felt) becomes the transition, the summary becomes
+  // application, and the PEARLS analysis strategy is dropped. Returns true
+  // if anything changed.
+  function normaliseDebrief(scenario) {
+    const d = scenario && scenario.debrief;
+    if (!d || typeof d !== 'object' || Array.isArray(d)) return false;
+    let changed = false;
+    if ('reactions' in d) { if (!('transition' in d)) d.transition = d.reactions; delete d.reactions; changed = true; }
+    if ('summary' in d) { if (!('application' in d)) d.application = d.summary; delete d.summary; changed = true; }
+    if (Array.isArray(d.analysis)) {
+      for (const a of d.analysis) {
+        if (a && typeof a === 'object' && 'strategy' in a) { delete a.strategy; changed = true; }
+      }
+    }
+    if (changed) {
+      // Keep the stored order the same as the debrief runs.
+      const ordered = {};
+      for (const k of ['description', 'transition', 'analysis', 'application']) if (k in d) ordered[k] = d[k];
+      for (const k of Object.keys(d)) if (!(k in ordered)) ordered[k] = d[k];
+      scenario.debrief = ordered;
+    }
+    return changed;
+  }
   const PREBRIEF_CHECKLIST = ['Introductions and housekeeping', 'Fiction contract', 'Basic assumption', 'Confidentiality', 'Orientation to the simulator and environment'];
 
   function initialVersion(today, author, change = 'Initial version') {
@@ -756,7 +789,7 @@
       environment: { setup: {}, equipment: [], medications: [] },
       progression: [],
       prebrief: { lead: '', duration: 10, notes: '', checklist: [] },
-      debrief: { reactions: { question: '', duration: 3 }, description: { question: '', duration: 3 }, analysis: [], summary: { question: '', points: [], duration: 4 } },
+      debrief: emptyDebrief(),
       aspihMapping: [],
       references: { guidelines: '', evidenceBase: '', preLearning: '', relatedScenarios: '' },
       versionHistory: initialVersion(today, author)
@@ -764,7 +797,7 @@
   }
 
   // Setup structure only: three named, empty phases, the prebrief safety
-  // checklist, the PEARLS opening questions and two faculty roles.
+  // checklist, the Diamond debrief questions and two faculty roles.
   function structureTemplate(opts = {}) {
     const s = blankScenario(opts);
     const phase = (phaseName) => ({
@@ -775,9 +808,9 @@
     });
     s.progression = [phase('Baseline'), phase('Deterioration'), phase('Resolution')];
     s.prebrief.checklist = [...PREBRIEF_CHECKLIST];
-    s.debrief.reactions.question = PEARLS_QUESTIONS.reactions;
-    s.debrief.description.question = PEARLS_QUESTIONS.description;
-    s.debrief.summary.question = PEARLS_QUESTIONS.summary;
+    s.debrief.description.question = DIAMOND_QUESTIONS.description;
+    s.debrief.transition.question = DIAMOND_QUESTIONS.transition;
+    s.debrief.application.question = DIAMOND_QUESTIONS.application;
     s.faculty.facilitators = [
       { role: 'Lead facilitator / debriefer', responsibilities: '', required: 'Essential' },
       { role: 'Simulation technician (control room)', responsibilities: '', required: 'Essential' }
@@ -793,6 +826,7 @@
   function copyForNewScenario(source, { today, author } = {}) {
     const s = JSON.parse(JSON.stringify(source || {}));
     for (const key of ['id', 'review', 'deletedAt', 'createdAt', 'reviewLog']) delete s[key];
+    normaliseDebrief(s);
     s.id = '';
     s.title = s.title ? `${s.title} (copy)` : '';
     s.code = s.code ? `${s.code}-COPY` : '';
@@ -879,7 +913,7 @@
     ASPIH_STATES, ASPIH_CRITERIA, LEGACY_ASPIH_EVIDENCE, aspihAssessment, aspihStateLabel, aspihEntries, aspihRecord, normaliseAspih, aspihSummary,
     sessionTiming, phaseSummary, copyPhase,
     SECTIONS, sectionStatus,
-    PEARLS_QUESTIONS, PREBRIEF_CHECKLIST, blankScenario, structureTemplate, copyForNewScenario,
+    DIAMOND_QUESTIONS, ANALYSIS_FOCUS, normaliseDebrief, PREBRIEF_CHECKLIST, blankScenario, structureTemplate, copyForNewScenario,
     matchesAll, searchLibrary, highlightRuns
   };
 });

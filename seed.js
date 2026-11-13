@@ -78,7 +78,7 @@ const samPhillipsScenario = {
   faculty: {
     facilitators: [
       { role: 'Session Director / Control Room', responsibilities: 'Operate the simulator, adjust vitals based on learner actions, play the voice of the patient, and coordinate cues.', required: 'Essential' },
-      { role: 'Lead Debriefer', responsibilities: 'Observe team performance against outcomes and facilitate the PEARLS debrief session.', required: 'Essential' }
+      { role: 'Lead Debriefer', responsibilities: 'Observe team performance against outcomes and facilitate the Diamond debrief session.', required: 'Essential' }
     ],
     inScenarioRoles: [
       { role: 'Bedside Staff Nurse (Confederate)', purpose: 'Provide clinical assistance, fetch equipment, prepare medications, and deliver rescue prompts if learners are stuck.', script: 'If learners have not exposed the patient or considered PE by 6 minutes, prompt: "I noticed Sam has a very red, swollen left calf. Could that be relevant?"' }
@@ -204,33 +204,33 @@ const samPhillipsScenario = {
     notes: 'Ensure learners understand that the monitor will only display parameters they have actually checked or asked the bedside nurse to connect.'
   },
   debrief: {
-    reactions: {
-      question: 'Let\'s start with how you are feeling. Can you tell us what that experience was like for you?',
+    description: {
+      question: 'Can you describe what happened, from the moment you arrived at the bedside?',
       duration: 3
     },
-    description: {
-      question: 'In your own words, could someone summarise the clinical case and the main challenges you faced?',
+    transition: {
+      question: 'How did that feel? Is there anything that felt particularly challenging?',
       duration: 3
     },
     analysis: [
       {
         point: 'Recognising Pulmonary Embolism & Risk Factors',
-        strategy: 'Advocacy-Inquiry',
+        focus: 'Technical skills',
         question: 'I noticed that the exposure of the patient\'s legs and investigation of the DVT signs happened around 8 minutes into the scenario. I am curious about what you were thinking and weighing up during the initial assessment?'
       },
       {
         point: 'Oxygen Therapy in Acute Hypoxemia',
-        strategy: 'Directive Feedback',
+        focus: 'Technical skills',
         question: 'Let\'s review the target oxygen saturations for an acutely hypoxic patient without chronic lung disease. Why is high-flow 15L oxygen via a non-rebreathe mask the first-line treatment, and how does it affect the ventilation-perfusion mismatch in PE?'
       },
       {
         point: 'Escalation and SBAR Communication',
-        strategy: 'Plus-Delta',
-        question: 'How did you feel the SBAR handover to the registrar went? What went particularly well, and what details could we refine to make the escalation even more effective under pressure?'
+        focus: 'Non-technical skills',
+        question: 'Why do you think the SBAR handover to the registrar went the way it did? What helped, and what would make the escalation even more effective under pressure?'
       }
     ],
-    summary: {
-      question: 'To wrap up, let\'s go around the room. What are the key take-home points you will apply to your practice?',
+    application: {
+      question: 'To wrap up, let\'s go around the room. What will you take from this into your clinical practice?',
       points: [
         'Perform a rapid, complete ABCDE exposure of the patient to find diagnostic clues (like calf swelling).',
         'Initiate empirical treatment (high-flow oxygen and LMWH discussion) early when PE is strongly suspected.',
@@ -244,14 +244,14 @@ const samPhillipsScenario = {
     { domain: 'Faculty — trained, competent, continuously developing', coveredBy: 'All facilitators are certified simulation debriefers with yearly peer review.', status: true },
     { domain: 'Simulated participants trained for role', coveredBy: 'Bedside nurse played by a trained clinical confederate following script cues.', status: true },
     { domain: 'Activity — needs-based, aligned learning outcomes', coveredBy: 'Aimed at final year medical students to address curriculum gaps in managing acute VTE.', status: true },
-    { domain: 'Activity — evidence-informed design', coveredBy: 'Designed using the PEARLS debrief framework and mapped to current BTS and NICE PE guidelines.', status: true },
-    { domain: 'Activity — structured prebrief and debrief', coveredBy: 'Features dedicated 10-minute structured prebrief and 30-minute PEARLS debrief plan.', status: true },
+    { domain: 'Activity — evidence-informed design', coveredBy: 'Designed using the Diamond debrief structure and mapped to current BTS and NICE PE guidelines.', status: true },
+    { domain: 'Activity — structured prebrief and debrief', coveredBy: 'Features dedicated 10-minute structured prebrief and 30-minute Diamond debrief plan.', status: true },
     { domain: 'Resources — equipment and environment fit for purpose', coveredBy: 'Set in a fully equipped mock ward using a high-fidelity simulator.', status: true },
     { domain: 'Governance — review, sign-off, version control', coveredBy: 'Complete governance block signed off by Consultant and Sim Director with version 1.0 control.', status: true }
   ],
   references: {
     guidelines: 'NICE Guideline NG158: Venous thromboembolic diseases: diagnosis, management and thrombophilia testing (2020, updated 2023). British Thoracic Society (BTS) guidelines for the management of suspected acute pulmonary embolism.',
-    evidenceBase: 'Eppich, W. & Cheng, A. (2015). Promoting Excellence and Reflective Learning in Simulation (PEARLS): a blended approach for debriefing in healthcare education. Simulation in Healthcare, 10(2), 106-115.',
+    evidenceBase: 'Jaye, P., Thomas, L. & Reedy, G. (2015). \'The Diamond\': a structure for simulation debrief. The Clinical Teacher, 12(3), 171-175.',
     preLearning: 'ASPiH Standards Framework for Simulation-Based Practice (2023). University Moodle Portal: Module 4 - Acute Cardiorespiratory Care.',
     relatedScenarios: 'Scenario UHB-UG-DVT-02 (Deep Vein Thrombosis in Outpatients); Scenario UHB-PG-SEPSIS-01 (Septic Shock Secondary to DVT Infection).'
   },

@@ -194,22 +194,22 @@ const SCENARIO_SCHEMA = {
       checklist: list('Safety and orientation checklist items.', text('One item.', 1000), 50)
     }),
 
-    debrief: obj('PEARLS debrief plan.', {
-      reactions: obj('Reactions phase.', {
-        question: text('Opening question.'),
+    debrief: obj('Diamond debrief plan (Jaye, Thomas & Reedy, 2015): description, transition, analysis, application.', {
+      description: obj('Description phase: learners describe what happened, facts before analysis.', {
+        question: text('Question that establishes what happened, e.g. "Can you describe what happened?".'),
         duration: minutes('Minutes.')
       }),
-      description: obj('Description phase.', {
-        question: text('Question that establishes what happened.'),
+      transition: obj('Transition phase: acknowledge how it felt and move from what happened to why.', {
+        question: text('Transition question, e.g. "How did that feel?".'),
         duration: minutes('Minutes.')
       }),
-      analysis: list('Analysis points, each with a matched strategy.', obj('One learning point.', {
+      analysis: list('Analysis points, exploring technical and non-technical skills.', obj('One learning point.', {
         point: text('The learning point.'),
-        strategy: shortText('e.g. "Learner self-assessment", "Focused facilitation", "Directive feedback".'),
+        focus: shortText('"Technical skills" or "Non-technical skills".'),
         question: text('Suggested question or script.')
       }), 30),
-      summary: obj('Summary phase.', {
-        question: text('Closing question.'),
+      application: obj('Application phase: how learners will apply the learning to their practice.', {
+        question: text('Closing question, e.g. "What will you take from this into your clinical practice?".'),
         points: list('Faculty take-home points.', text('One point.', 2000), 30),
         duration: minutes('Minutes.')
       })

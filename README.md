@@ -4,7 +4,7 @@
 teams.**
 
 Write your scenarios once in a structured, ASPiH-aligned format, organise them
-into course programmes, and plan each debrief with a built-in PEARLS structure —
+into course programmes, and plan each debrief with a built-in Diamond structure —
 all from one web app that runs entirely on your own hardware.
 
 It is built for simulation centres, clinical skills departments and education
@@ -31,7 +31,7 @@ paying for a commercial platform — here is what SimHub offers:
 | **Your data** | Stays on your own machine or server | Vendor's cloud | Scattered, versioning by filename |
 | **Users and scenarios** | Unlimited | Often tiered | Unlimited |
 | **Structure and governance** | Enforced ASPiH-aligned template, version history, review dates | Varies | Manual, inconsistent |
-| **Scenario detail** | Phase-by-phase vitals, cues, expected actions and PEARLS debrief plan in one document, exportable to PDF | Usually yes | Printed sheets |
+| **Scenario detail** | Phase-by-phase vitals, cues, expected actions and Diamond debrief plan in one document, exportable to PDF | Usually yes | Printed sheets |
 | **If the vendor disappears** | Nothing changes — you have the code and the data | Migration project | — |
 
 Because your entire scenario library lives in plain, human-readable JSON files
@@ -60,7 +60,7 @@ first, then learning outcomes (technical and non-technical), patient
 demographics and clinical background, SBAR handovers, faculty and
 simulated-participant roles with scripts, equipment and medication checklists,
 environment setup, multi-phase clinical progression with target vitals, the
-prebrief and PEARLS debrief, and finally governance, sign-off and an explicit
+prebrief and Diamond debrief, and finally governance, sign-off and an explicit
 review of each ASPiH standard. Each step says what "complete" means; drafts
 save at any time, and a final Review step lists what's still needed and
 previews the faculty brief before the scenario is marked ready for use. Start
@@ -159,10 +159,17 @@ objectives, equipment, phases with their observations and manikin settings, and
 the learner documents as attached files, ready for review. Settings SimHub
 doesn't support yet are listed rather than silently dropped.
 
-**Debrief** — Each scenario carries a debrief plan based on the
-[PEARLS](https://debrief2learn.org/pearls-debriefing-tool/) framework:
-reactions, description, analysis points with matched strategies, and take-home
-messages.
+**Import from iRIS** — Administrators can migrate scenarios authored in iRIS:
+drop any number of its "All / Technical Briefing" PDFs onto **Import from
+iRIS**, check what was read (patient, learners, phases and readings, SBAR,
+faculty, equipment, debrief points), pick a programme for each, and import
+them as drafts with the original PDF attached. PDFs are read in the browser
+with pdf.js served by SimHub; nothing leaves your server.
+
+**Debrief** — Each scenario carries a debrief plan based on the Diamond
+structure (Jaye, Thomas & Reedy, 2015): description, a transition that
+acknowledges how it felt, analysis points on technical and non-technical
+skills, and application to practice with take-home messages.
 
 **Govern** — Role-based access (Admin / programme-scoped Editor / Read-Only),
 full user administration with bulk operations, forced password rotation for

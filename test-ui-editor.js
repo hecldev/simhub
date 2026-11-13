@@ -54,7 +54,7 @@ const LEGACY = {
   environment: { setup: { location: 'Room 1', simulator: '', position: '', monitorSetup: '', vascularAccess: '', oxygenAtStart: '', fluidsRunning: '', moulage: '' }, equipment: [{ category: 'Imaging', item: 'Fictional scanner', qty: '1' }], medications: [] },
   progression: [{ phaseName: 'Only phase', trigger: 'Start', duration: '5 min', vitals: { hr: '80', rr: '', spo2: '', bp: '', temp: '', gcs: '' }, patientPresentation: { appearance: '', mood: '', communication: '', keyLines: '' }, investigations: [], expectedActions: [], cues: [] }],
   prebrief: { lead: 'Lead', duration: 10, notes: '', checklist: ['Fiction contract'] },
-  debrief: { reactions: { question: 'Q1', duration: 3 }, description: { question: 'Q2', duration: 3 }, analysis: [{ point: 'P', strategy: 'Learner self-assessment', question: 'Q' }], summary: { question: 'Q4', points: ['Point'], duration: 4 } },
+  debrief: { description: { question: 'Q1', duration: 3 }, transition: { question: 'Q2', duration: 3 }, analysis: [{ point: 'P', focus: 'Technical skills', question: 'Q' }], application: { question: 'Q4', points: ['Point'], duration: 4 } },
   aspihMapping: [
     { domain: CORE, coveredBy: 'Addresses requirements in relevant scenario protocols.', status: true },
     { domain: FACULTY, coveredBy: 'Fictional faculty evidence', status: false },
