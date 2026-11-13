@@ -89,6 +89,12 @@ async function run() {
   const shot = async (name, opts = {}) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, name), ...opts }); };
   const rowFor = (id) => `#reviews-root tr[data-sid="${id}"]`;
   const rowText = (id) => page.$eval(rowFor(id), el => el.innerText).catch(() => '');
+
+    // Bulk actions close their dialog, then clear the selection, re-fetch and
+    // redraw: wait for the redraw's result, not a fixed time.
+    const settled = () => page.waitForFunction(() => { const b = document.getElementById('reviews-bulk-bar'); return !b || b.hidden || !/selected/.test(b.innerText); }, { timeout: 15000 });
+    const rowShows = (id, re) => page.waitForFunction((sel, src, flags) => new RegExp(src, flags).test(document.querySelector(sel)?.innerText || ''), { timeout: 15000 }, rowFor(id), re.source, re.flags);
+    const selectedCount = (n) => page.waitForFunction((n) => new RegExp(`${n} selected`).test(document.getElementById('reviews-bulk-bar')?.innerText || ''), { timeout: 15000 }, n);
   const visibleIds = () => page.$$eval('#reviews-root tbody tr[data-sid]', els => els.map(e => e.dataset.sid));
   const setSearch = async (q) => {
     await page.$eval('#review-search', (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }, q);
@@ -182,7 +188,8 @@ async function run() {
     await shot('reviews-record.png');
     await page.click('#rv-review-submit');
     await page.waitForFunction(() => document.getElementById('modal-container').style.display === 'none');
-    await wait(600);
+    await settled();
+    await rowShows(F.over.id, /Dr Browser/);
     const overAfter = (await api('GET', `/api/scenarios/${F.over.id}`, null, token)).body;
     check(overAfter.lastReviewed === TODAY && overAfter.lastReviewedBy === 'Dr Browser, ED consultant' && overAfter.nextReviewDue === expectedDue, 'The review is saved with its date, reviewer and next due date');
     check(overAfter.reviewLog?.length === 1 && overAfter.reviewLog[0].outcome === 'minor-updates', 'The review is in the history');
@@ -192,7 +199,7 @@ async function run() {
     console.log('\nBulk actions');
     await page.click(`[data-review-select="${F.soon.id}"]`);
     await page.click(`[data-review-select="${F.later.id}"]`);
-    await wait(150);
+    await selectedCount(2);
     check(/2 selected/.test(await page.$eval('#reviews-bulk-bar', el => el.innerText)), 'Selecting rows shows the bulk bar');
     await shot('reviews-bulk.png');
     await page.click('[data-review-bulk="reschedule"]');
@@ -201,8 +208,9 @@ async function run() {
     await page.type('#rv-reason', 'Waiting for the national guideline');
     await page.click('#rv-reschedule-submit');
     await page.waitForFunction(() => document.getElementById('modal-container').style.display === 'none');
-    await wait(500);
     const yearOn = rules.addMonths(TODAY, 12);
+    await settled();
+    await rowShows(F.soon.id, new RegExp(rules.formatDate(yearOn).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     const soonAfter = (await api('GET', `/api/scenarios/${F.soon.id}`, null, token)).body;
     const laterAfter = (await api('GET', `/api/scenarios/${F.later.id}`, null, token)).body;
     check(soonAfter.nextReviewDue === yearOn && laterAfter.nextReviewDue === yearOn, 'Both due dates move');
@@ -211,25 +219,25 @@ async function run() {
     // --- 5. Bulk rename with preview and Undo
     await page.click(`[data-review-select="${F.soon.id}"]`);
     await page.click(`[data-review-select="${F.later.id}"]`);
-    await wait(150);
+    await selectedCount(2);
     await page.click('[data-review-bulk="rename"]');
     await page.waitForSelector('#rv-rename-form');
     check(await page.$eval('#rv-rename-submit', el => el.disabled), 'Rename waits until something would change');
     await page.type('#rv-find', 'RVUI ');
     await page.type('#rv-replace', 'RVUI Renamed ');
-    await wait(150);
+    await page.waitForFunction(() => /RVUI Renamed/.test(document.getElementById('rv-preview-list')?.innerText || ''), { timeout: 5000 }).catch(() => {});
     const preview = await page.$eval('#rv-preview-list', el => el.innerText);
     check(/RVUI Renamed Soon sepsis/.test(preview) && /RVUI Renamed Later stroke/.test(preview), 'The preview shows each new name');
     check(/2 of 2 will change/.test(await page.$eval('#rv-preview-count', el => el.textContent)), 'The preview counts the changes');
     await shot('reviews-rename.png');
     await page.click('#rv-rename-submit');
     await page.waitForFunction(() => document.getElementById('modal-container').style.display === 'none');
-    await wait(500);
+    await rowShows(F.soon.id, /RVUI Renamed Soon sepsis/);
     check((await api('GET', `/api/scenarios/${F.soon.id}`, null, token)).body.title === 'RVUI Renamed Soon sepsis', 'Bulk rename saves');
     const undo = await page.$('.toast .toast-action');
     check(!!undo && (await undo.evaluate(el => el.textContent)) === 'Undo', 'The rename offers Undo');
     await undo.click();
-    await wait(800);
+    await rowShows(F.soon.id, new RegExp(F.soon.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     check((await api('GET', `/api/scenarios/${F.soon.id}`, null, token)).body.title === F.soon.title && (await api('GET', `/api/scenarios/${F.later.id}`, null, token)).body.title === F.later.title, 'Undo restores the old names');
 
     // Prefix codes
