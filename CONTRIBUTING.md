@@ -51,7 +51,7 @@ npm run seed
 Use clear prefixes for your branch names:
 *   `feature/` for new features (e.g., `feature/custom-vitals-waveforms`)
 *   `bugfix/` for bug fixes (e.g., `bugfix/fix-auth-header-caching`)
-*   `docs/` for documentation updates (e.g., `docs/add-pearls-citations`)
+*   `docs/` for documentation updates (e.g., `docs/add-debrief-citations`)
 *   `refactor/` for non-functional code improvements (e.g., `refactor/modularise-express-routes`)
 
 ### 3. Frontend & Styling Rules

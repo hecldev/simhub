@@ -20,4 +20,4 @@ A clear and concise description of any alternative solutions or workarounds you'
 If applicable, describe or paste a mockup of the proposed UI modifications.
 
 **Additional Context**
-Add any other context, medical education references, or PEARLS framework citations about the feature request here.
+Add any other context, medical education references, or debriefing framework citations about the feature request here.

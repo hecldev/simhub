@@ -14,7 +14,8 @@
   const ROOTS = {
     app: () => app,
     components: () => components,
-    tour: () => tour
+    tour: () => tour,
+    irisImport: () => (typeof irisImport === 'undefined' ? null : irisImport)
   };
 
   function invoke(el, attr, event) {

@@ -490,10 +490,6 @@ const app = {
       }
     });
 
-    // The dashboard's tool sidebar is admin-only; without it the programme
-    // grid takes the full width.
-    document.querySelector('.dashboard-grid')?.classList.toggle('has-sidebar', isAdmin);
-
     // New scenario navbar nav-button — also available to Editors who hold at
     // least one programme allocation (the .admin-only loop above hid/disabled
     // it for non-admins, so re-enable it here when appropriate).
@@ -585,6 +581,8 @@ const app = {
       components.renderAdminUsersView();
     } else if (viewId === 'recycle-bin') {
       components.renderRecycleBinView();
+    } else if (viewId === 'iris-import') {
+      irisImport.render();
     }
 
     this.updateDocumentTitle(viewId);
@@ -601,7 +599,7 @@ const app = {
   //   #/scenarios/<id>/edit      the editor
   //   #/scenarios/new            a new scenario
   //   #/reviews                  the review schedule, ?status= ?q= ?programme=
-  //   #/organiser  #/users  #/recycle-bin
+  //   #/organiser  #/users  #/recycle-bin  #/import (Admins: import from iRIS)
 
   parseRoute(hash) {
     const [path, query = ''] = String(hash || '').replace(/^#/, '').split('?');
@@ -617,6 +615,7 @@ const app = {
     if (parts[0] === 'reviews') return { name: 'reviews', status: params.get('status') || 'all', q, programme: params.get('programme') || 'all' };
     if (parts[0] === 'users') return { name: 'admin-users' };
     if (parts[0] === 'recycle-bin') return { name: 'recycle-bin' };
+    if (parts[0] === 'import') return { name: 'iris-import' };
     return { name: 'unknown' };
   },
 
@@ -647,6 +646,7 @@ const app = {
       }
       case 'admin-users': return '#/users';
       case 'recycle-bin': return '#/recycle-bin';
+      case 'iris-import': return '#/import';
       default: return null;
     }
   },
@@ -706,6 +706,9 @@ const app = {
         case 'recycle-bin':
           this.navigate(api.isAdmin() ? 'recycle-bin' : 'dashboard');
           break;
+        case 'iris-import':
+          this.navigate(api.isAdmin() ? 'iris-import' : 'dashboard');
+          break;
         case 'planner':
           this.navigate('planner');
           break;
@@ -748,6 +751,7 @@ const app = {
       reviews: 'Reviews',
       'admin-users': 'Users',
       'recycle-bin': 'Recycle bin',
+      'iris-import': 'Import from iRIS',
       'scenario-form': text('#editor-title'),
       'scenario-detail': text('#scenario-detail-content .doc-title'),
       'not-found': 'Not found'

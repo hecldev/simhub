@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const rules = require('./public/js/rules.js');
+const { validateScenario } = require('./scenario-schema.js');
 
 const TODAY = '2026-10-10';
 
@@ -474,4 +475,28 @@ test('reviews: a recorded review cannot be older than a target\'s last review', 
   const ok = { reviewer: 'Dr A', nextReviewDue: '2027-06-01' };
   assert.match(rules.reviewRecordProblems({ ...ok, date: '2025-12-31' }, TODAY, targets)[0].message, /“A” already has a more recent review/);
   assert.deepEqual(rules.reviewRecordProblems({ ...ok, date: '2026-01-01' }, TODAY, targets), [], 'the same day is fine');
+});
+
+test('debrief: a PEARLS debrief moves to the Diamond shape', () => {
+  const s = { debrief: {
+    reactions: { question: 'How are you feeling?', duration: 2 },
+    description: { question: 'What happened?', duration: 3 },
+    analysis: [{ point: 'P', strategy: 'Plus-Delta', question: 'Q' }],
+    summary: { question: 'Take-homes?', points: ['One'], duration: 5 }
+  } };
+  assert.equal(rules.normaliseDebrief(s), true);
+  assert.deepEqual(Object.keys(s.debrief), ['description', 'transition', 'analysis', 'application']);
+  assert.deepEqual(s.debrief.transition, { question: 'How are you feeling?', duration: 2 });
+  assert.deepEqual(s.debrief.application, { question: 'Take-homes?', points: ['One'], duration: 5 });
+  assert.deepEqual(s.debrief.analysis, [{ point: 'P', question: 'Q' }]);
+  assert.equal(rules.normaliseDebrief(s), false, 'already Diamond: unchanged');
+  assert.equal(rules.normaliseDebrief({}), false);
+});
+
+test('debrief: the standard structure starts with the Diamond questions', () => {
+  const s = rules.structureTemplate();
+  assert.equal(s.debrief.description.question, rules.DIAMOND_QUESTIONS.description);
+  assert.equal(s.debrief.transition.question, rules.DIAMOND_QUESTIONS.transition);
+  assert.equal(s.debrief.application.question, rules.DIAMOND_QUESTIONS.application);
+  assert.deepEqual(validateScenario({ code: 'X', title: 'Y', debrief: s.debrief }), []);
 });

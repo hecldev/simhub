@@ -234,7 +234,7 @@ app.use('/api', (req, res, next) => {
 const jsonDefault = express.json({ limit: '2mb' });
 const jsonLarge = express.json({ limit: '50mb' });
 app.use((req, res, next) => {
-  (req.path === '/api/backup/import' ? jsonLarge : jsonDefault)(req, res, next);
+  (req.path === '/api/backup/import' || req.path.startsWith('/api/import/iris') ? jsonLarge : jsonDefault)(req, res, next);
 });
 // Asset versioning. The page asks for its stylesheets and scripts with
 // "?v=<build>", a hash of their contents taken at startup, so after an
@@ -953,6 +953,7 @@ function takeClientScenario(body) {
   delete scenario.programmeId;
   delete scenario.saveAs;
   SERVER_OWNED_FIELDS.forEach(field => delete scenario[field]);
+  rules.normaliseDebrief(scenario); // a PEARLS-shaped debrief from an older client
   return { scenario, programmeId, saveAs };
 }
 
@@ -2489,15 +2490,24 @@ app.post('/api/import/lleap', authenticate, (req, res, next) => {
   const { scenario, attachments, notes } = imported;
   const errors = checkScenario(scenario);
   if (errors.length) return validationFailure(res, errors);
-
-  const programmeId = String(req.get('X-Programme-Id') || '') || null;
-  scenario.id = `scenario_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-  scenario.review = { ...editorDraftReview(req.user, programmeId), createdVia: 'import', importedFrom: fileName.slice(0, 200) };
-  scenario.createdAt = new Date().toISOString();
   scenario.versionHistory = [{ version: scenario.version, date: todayIso(), author: req.user.name || req.user.email, change: `Imported from LLEAP theme “${fileName || 'theme'}”.` }];
+  commitImportedScenario(req, res, {
+    scenario, attachments, notes,
+    programmeId: String(req.get('X-Programme-Id') || '') || null,
+    fileName, auditEvent: 'import.lleap'
+  });
+});
+
+// Save an imported scenario as a draft with its attached files, answering the
+// request. Shared by the LLEAP and iRIS imports. `attachments` are
+// { name, data: Buffer }; files SimHub doesn't store are noted, not saved.
+function commitImportedScenario(req, res, { scenario, attachments, notes, programmeId, fileName, auditEvent, extraDetails = {} }) {
+  scenario.id = `scenario_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  scenario.review = { ...editorDraftReview(req.user, programmeId), createdVia: 'import', importedFrom: String(fileName || '').slice(0, 200) };
+  scenario.createdAt = new Date().toISOString();
 
   const files = [];
-  for (const a of attachments) {
+  for (const a of attachments || []) {
     const kind = FILE_TYPES.find(t => t.test(a.data));
     if (!kind) { notes.push(`“${a.name}” wasn't imported: SimHub stores PDF, PNG, JPEG, GIF and WebP files only.`); continue; }
     if (a.data.length > MAX_FILE_BYTES) { notes.push(`“${a.name}” wasn't imported: files can be up to 25 MB.`); continue; }
@@ -2515,12 +2525,131 @@ app.post('/api/import/lleap', authenticate, (req, res, next) => {
       writeManifest(scenario.id, files.map(f => f.file));
     }
     writeJsonAtomic(path.join(SCENARIOS_DIR, `${scenario.id}.json`), scenario);
-    audit.record('import.lleap', req, { target: { scenarioId: scenario.id, code: scenario.code }, details: { files: files.length } });
+    audit.record(auditEvent, req, { target: { scenarioId: scenario.id, code: scenario.code }, details: { files: files.length, ...extraDetails } });
     res.status(201).json({ scenario: { id: scenario.id, code: scenario.code, title: scenario.title }, files: files.length, notes });
   } catch (err) {
     fs.rmSync(scenarioFilesDir(scenario.id), { recursive: true, force: true });
     res.status(500).json({ error: 'Failed to save the imported scenario: ' + err.message });
   }
+}
+
+// --- IMPORT FROM iRIS ---
+// Admin only. The browser reads each iRIS briefing PDF with pdf.js and sends
+// its text as pages of lines (see importers/iris.js); the parser maps it to a
+// scenario. /parse is the dry run behind the review table; the import itself
+// saves a draft, intended for the chosen programme, with the PDF attached.
+
+const iris = require('./importers/iris');
+const MAX_IRIS_PAGES = 400;
+
+// Bound what the parser is given: so many pages, lines, parts and characters.
+function cleanIrisPages(pages) {
+  if (!Array.isArray(pages) || !pages.length || pages.length > MAX_IRIS_PAGES) return null;
+  return pages.map(page => (Array.isArray(page) ? page : []).slice(0, 3000).map(l => {
+    if (typeof l === 'string') return l.slice(0, 4000);
+    if (!l || typeof l !== 'object') return '';
+    return {
+      text: String(l.text || '').slice(0, 4000),
+      parts: Array.isArray(l.parts) ? l.parts.slice(0, 300).map(q => ({ x: Number(q && q.x) || 0, text: String(q && q.text || '').slice(0, 1000) })) : null
+    };
+  }));
+}
+
+// Every live scenario's code (upper-cased) with its id and title.
+function existingScenarioCodes() {
+  const map = new Map();
+  for (const file of fs.readdirSync(SCENARIOS_DIR)) {
+    if (!file.endsWith('.json')) continue;
+    const data = readJsonSafe(path.join(SCENARIOS_DIR, file));
+    if (data && data.code) map.set(String(data.code).toUpperCase(), { id: data.id, code: data.code, title: data.title || '' });
+  }
+  return map;
+}
+
+function uniqueScenarioCode(base, taken) {
+  const root = String(base || 'IRIS-SCEN').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 40) || 'IRIS-SCEN';
+  let code = root, n = 2;
+  while (taken.has(code)) code = `${root}-${n++}`;
+  return code;
+}
+
+function irisPreview(scenario, parsed) {
+  const count = (a) => (Array.isArray(a) ? a.length : 0);
+  return {
+    title: scenario.title,
+    authors: scenario.authors,
+    created: parsed.meta.created,
+    patient: scenario.patientInfo.demographics.name,
+    targetLearners: scenario.overview.targetLearners,
+    duration: scenario.overview.duration,
+    debriefDuration: scenario.overview.debriefDuration,
+    phases: scenario.progression.map(p => ({ name: p.phaseName, vitals: p.vitals })),
+    counts: {
+      technical: count(scenario.learningOutcomes.technical),
+      nonTechnical: count(scenario.learningOutcomes.nonTechnical),
+      handover: count(scenario.handover),
+      facilitators: count(scenario.faculty.facilitators),
+      roles: count(scenario.faculty.inScenarioRoles),
+      equipment: count(scenario.environment.equipment),
+      medications: count(scenario.environment.medications),
+      debriefPoints: count(scenario.debrief.analysis)
+    },
+    missing: (rules.readiness(scenario).missing || []).map(m => ({ path: m.path, label: m.label }))
+  };
+}
+
+function parseIrisRequest(req, res) {
+  const pages = cleanIrisPages(req.body && req.body.pages);
+  if (!pages) { res.status(400).json({ error: 'Send the briefing as pages of text lines.' }); return null; }
+  const fileName = String(req.body && req.body.fileName || '').replace(/[\u0000-\u001f\u007f/\\]/g, '').slice(0, 200) || 'iRIS briefing.pdf';
+  const parsed = iris.parseBriefing({ fileName, pages });
+  if (!parsed.scenario) { res.status(422).json({ error: parsed.notes[0] || 'This PDF could not be read as an iRIS briefing.', notes: parsed.notes }); return null; }
+  return { parsed, fileName };
+}
+
+app.post('/api/import/iris/parse', authenticate, requireAdmin, (req, res) => {
+  const got = parseIrisRequest(req, res);
+  if (!got) return;
+  const { parsed, fileName } = got;
+  const codes = existingScenarioCodes();
+  const code = uniqueScenarioCode(parsed.scenario.code, codes);
+  const title = String(parsed.scenario.title || '').trim().toLowerCase();
+  const duplicateOf = title ? [...codes.values()].find(x => String(x.title).trim().toLowerCase() === title) || null : null;
+  const errors = checkScenario({ ...parsed.scenario, code });
+  res.json({ fileName, code, suggestedCode: code, preview: irisPreview(parsed.scenario, parsed), notes: parsed.notes, duplicateOf, errors });
+});
+
+app.post('/api/import/iris', authenticate, requireAdmin, (req, res) => {
+  const got = parseIrisRequest(req, res);
+  if (!got) return;
+  const { parsed, fileName } = got;
+  const { scenario, notes } = parsed;
+
+  const programmeId = String(req.body.programmeId || '') || null;
+  if (programmeId && !existingProgrammeIds().has(programmeId)) return res.status(404).json({ error: 'Programme not found.' });
+
+  const codes = existingScenarioCodes();
+  const wanted = String(req.body.code || '').trim();
+  if (wanted) {
+    if (codes.has(wanted.toUpperCase())) return res.status(409).json({ error: `The code ${wanted} is already used by “${codes.get(wanted.toUpperCase()).title}”. Choose another.`, field: 'code' });
+    scenario.code = wanted.slice(0, 500);
+  } else {
+    scenario.code = uniqueScenarioCode(scenario.code, codes);
+  }
+  const author = req.user.name || req.user.email;
+  scenario.versionHistory = (scenario.versionHistory || []).map(v => (v.author ? v : { ...v, author }));
+
+  const errors = checkScenario(scenario);
+  if (errors.length) return validationFailure(res, errors);
+
+  const attachments = [];
+  if (typeof req.body.pdf === 'string' && req.body.pdf) {
+    let data;
+    try { data = Buffer.from(req.body.pdf, 'base64'); } catch { data = null; }
+    if (!data || !data.length) return res.status(400).json({ error: 'The PDF could not be read.' });
+    attachments.push({ name: fileName, data });
+  }
+  commitImportedScenario(req, res, { scenario, attachments, notes, programmeId, fileName, auditEvent: 'import.iris', extraDetails: { pages: req.body.pages.length } });
 });
 
 // --- PROGRAMME CATEGORIES ---
@@ -3264,6 +3393,7 @@ app.post('/api/recycle-bin/:id/restore', authenticate, requireAdmin, (req, res) 
   try {
     const data = JSON.parse(fs.readFileSync(binPath, 'utf8'));
     delete data.deletedAt;
+    rules.normaliseDebrief(data);
 
     writeJsonAtomic(filePath, data);
     fs.unlinkSync(binPath);
@@ -3348,6 +3478,7 @@ app.post('/api/backup/import', authenticate, requireAdmin, (req, res) => {
           return;
         }
         const filePath = path.join(SCENARIOS_DIR, `${scenario.id}.json`);
+        rules.normaliseDebrief(scenario);
         writeJsonAtomic(filePath, scenario);
         importCount++;
       }
@@ -3383,6 +3514,27 @@ app.use((err, req, res, next) => {
     : 'Invalid request body.';
   res.status(status).json({ error: message });
 });
+
+// Scenarios saved before the Diamond debrief carry a PEARLS debrief
+// (reactions / summary / analysis strategies). Rewrite them once at startup,
+// including the recycle bin and frozen versions, so every reader sees one shape.
+function migrateLegacyDebriefs() {
+  const jsonFiles = (dir) => fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.json')).map(f => path.join(dir, f)) : [];
+  let migrated = 0;
+  for (const file of [...jsonFiles(SCENARIOS_DIR), ...jsonFiles(RECYCLE_BIN_DIR)]) {
+    const data = readJsonSafe(file);
+    if (data && rules.normaliseDebrief(data)) { writeJsonAtomic(file, data); migrated++; }
+  }
+  const versionDirs = fs.existsSync(VERSIONS_DIR) ? fs.readdirSync(VERSIONS_DIR).filter(d => isValidId(d)) : [];
+  for (const id of versionDirs) {
+    for (const file of jsonFiles(versionsDir(id))) {
+      const snap = readJsonSafe(file);
+      if (snap && snap.scenario && rules.normaliseDebrief(snap.scenario)) { writeJsonAtomic(file, snap); migrated++; }
+    }
+  }
+  if (migrated) console.log(`Moved ${migrated} scenario file(s) from the PEARLS debrief to the Diamond debrief.`);
+}
+try { migrateLegacyDebriefs(); } catch (err) { console.error('Debrief migration failed:', err.message); }
 
 const server = app.listen(PORT, () => {
   audit.record('system.start', null, { details: { node: process.version, mfaPolicy: MFA_POLICY, requireHttps: REQUIRE_HTTPS, sessionIdleHours: SESSION_IDLE_MS / 3600000, sessionMaxHours: SESSION_MAX_MS / 3600000, setupRequired: setupRequired() } });

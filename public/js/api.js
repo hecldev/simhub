@@ -526,6 +526,15 @@ const api = {
     });
   },
 
+  // Import from iRIS: a dry run that maps a briefing's text to a scenario
+  // (for the review table), then the import itself.
+  async parseIris(payload) {
+    return this.request('/api/import/iris/parse', { method: 'POST', body: JSON.stringify(payload) });
+  },
+  async importIris(payload) {
+    return this.request('/api/import/iris', { method: 'POST', body: JSON.stringify(payload) });
+  },
+
   async importLleap(file, programmeId = null) {
     return this.request('/api/import/lleap', {
       method: 'POST',

@@ -86,3 +86,11 @@ PDFs, LLEAP themes, CSV exports and the scenario-library backup are downloaded
 to the device of the person who asks for them. From then on they are ordinary
 files under your normal device and file-sharing controls. Every export is
 recorded in the audit log with who made it.
+
+## Import from iRIS
+
+An Administrator importing iRIS briefing PDFs reads them **in their own
+browser** with pdf.js, which SimHub serves itself (`public/vendor/pdfjs`); no
+request goes to Mozilla or anyone else. The text, and the PDF so it can be
+attached to the scenario, go only to your SimHub server over the same
+connection as everything else.
