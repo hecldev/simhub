@@ -229,8 +229,111 @@ const components = {
   renderDashboard() {
     this.renderGreeting();
     this.renderDashboardStats();
+    this.renderRecent();
     this.renderDraftsPanel();
     this.renderProgrammeCards();
+    this.bindDashboardTools();
+  },
+
+  // One-time wiring for the dashboard: the Admin's ⋯ library-tools menu, and
+  // the search's keyboard flow (↓ moves into the results, Enter opens the
+  // first scenario found).
+  bindDashboardTools() {
+    if (this._dashboardBound) return;
+    this._dashboardBound = true;
+    const more = document.getElementById('btn-library-tools');
+    if (more) more.addEventListener('click', () => this.openLibraryToolsMenu(more));
+    this.bindSearchKeys('programme-search', 'programmes-grid');
+    this.bindSearchKeys('scenario-search', 'scenarios-list');
+  },
+
+  bindSearchKeys(inputId, listId) {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    const firstResult = () => document.querySelector(`#${listId} [data-open-scenario], #${listId} .scenario-row, #${listId} .card-link`);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') {
+        const first = firstResult();
+        if (first) { e.preventDefault(); first.focus(); }
+      } else if (e.key === 'Enter' && input.value.trim()) {
+        const first = firstResult();
+        if (first) { e.preventDefault(); first.click(); }
+      }
+    });
+  },
+
+  openLibraryToolsMenu(anchor) {
+    this.openMenu(anchor, [
+      { icon: 'fa-file-import', label: 'Import from iRIS…', onClick: () => irisImport.open() },
+      { icon: 'fa-trash-can', label: 'Recycle bin', onClick: () => app.navigate('recycle-bin') },
+      'sep',
+      { icon: 'fa-download', label: 'Export library', onClick: () => this.exportBackup() },
+      { icon: 'fa-upload', label: 'Import backup', onClick: () => this.triggerImportBackup() }
+    ]);
+  },
+
+  // --- Recently opened (this browser only) ---------------------------------
+  RECENT_KEY: 'simhub.recentScenarios',
+
+  recentIds() {
+    try {
+      const ids = JSON.parse(localStorage.getItem(this.RECENT_KEY) || '[]');
+      return Array.isArray(ids) ? ids.filter(x => typeof x === 'string') : [];
+    } catch { return []; }
+  },
+
+  rememberRecent(id) {
+    const ids = [id, ...this.recentIds().filter(x => x !== id)].slice(0, 8);
+    try { localStorage.setItem(this.RECENT_KEY, JSON.stringify(ids)); } catch { /* per-browser only */ }
+  },
+
+  // Up to five scenarios opened recently in this browser, one click away.
+  // Hidden while a search is showing, and never lists a scenario that's gone.
+  renderRecent() {
+    const box = document.getElementById('dashboard-recent');
+    if (!box) return;
+    const byId = new Map(this.allScenarios.map(s => [s.id, s]));
+    const items = this.recentIds().map(id => byId.get(id)).filter(Boolean).slice(0, 5);
+    box.hidden = items.length === 0;
+    if (!items.length) { box.innerHTML = ''; return; }
+    box.innerHTML = `
+      <section class="recent-row" aria-labelledby="recent-title">
+        <h2 class="recent-head" id="recent-title"><i class="fa-regular fa-clock" aria-hidden="true"></i> Recently opened</h2>
+        <ul class="recent-list">
+          ${items.map(s => `
+          <li>
+            <button type="button" class="recent-chip" data-recent-scenario="${esc(s.id)}" title="${esc(s.title)}">
+              <span class="scenario-code">${esc(s.code)}</span>
+              <span class="recent-chip-title">${esc(s.title)}</span>
+              ${s.status === 'draft' ? '<span class="badge badge-warning">Draft</span>' : ''}
+            </button>
+          </li>`).join('')}
+        </ul>
+      </section>`;
+    box.querySelectorAll('[data-recent-scenario]').forEach(b => b.addEventListener('click', () => this.viewScenarioDetail(b.dataset.recentScenario)));
+  },
+
+  // "F1" for "Foundation Year 1 Induction", "U5" for "Undergraduate Medicine
+  // Year 5", "PN" for "Paediatric Nursing": the first letter, then the first
+  // digit in the name or the next word's first letter.
+  programmeMonogram(name) {
+    const words = String(name || '').trim().split(/[\s/–-]+/).filter(Boolean);
+    if (!words.length) return '?';
+    const first = words[0][0].toUpperCase();
+    const digit = (String(name).match(/\d/) || [])[0];
+    const second = digit || (words[1] ? words[1][0].toUpperCase() : '');
+    return first + second;
+  },
+
+  openProgrammeMenu(anchor, id) {
+    const p = this.allProgrammes.find(x => x.id === id);
+    if (!p) return;
+    this.openMenu(anchor, [
+      { icon: 'fa-folder-open', label: 'Open programme', onClick: () => this.openProgramme(id) },
+      { icon: 'fa-pen', label: 'Edit programme', onClick: () => this.openProgrammeModal(id) },
+      'sep',
+      { icon: 'fa-trash', label: 'Delete programme', danger: true, onClick: () => this.deleteProgramme(id) }
+    ]);
   },
 
   // Drafts waiting for review (only drafts this user can edit are listed by the server).
@@ -331,46 +434,49 @@ const components = {
     this.syncSearchClear('programme-search');
     if (app.currentView === 'dashboard') app.syncUrl('dashboard');
 
+    const isAdmin = api.isAdmin();
+    let order = 0;
+    // A programme card: a category-tinted cover with a typographic monogram
+    // and the category's name, then the name, description, totals and the
+    // first three scenarios. Admin actions sit in one ⋯ menu.
     const cardFor = (p, q = '') => {
       const scenarios = this.programmeScenarios(p);
       const category = this.programmeCategory(p);
-      const shown = scenarios.slice(0, 4);
+      const shown = scenarios.slice(0, 3);
       const more = scenarios.length - shown.length;
-      const adminButtons = api.isAdmin() ? `
-            <div class="programme-card-tools">
-              <button class="icon-btn" data-click="components.openProgrammeModal" data-arg="${esc(p.id)}" aria-label="Edit ${esc(p.name)}" title="Edit programme">
-                <i class="fa-solid fa-pen" aria-hidden="true"></i>
-              </button>
-              <button class="icon-btn danger" data-click="components.deleteProgramme" data-arg="${esc(p.id)}" aria-label="Delete ${esc(p.name)}" title="Delete programme">
-                <i class="fa-solid fa-trash" aria-hidden="true"></i>
-              </button>
-            </div>` : '';
-
+      const i = Math.min(order++, 8);
       return `
-        <article class="panel programme-card ${category ? `has-category cat-${esc(category.color)}` : ''}">
-          <div class="programme-card-head">
-            <h3><button class="card-link" data-click="components.openProgramme" data-arg="${esc(p.id)}">${q ? this.highlight(p.name, q) : esc(p.name)}</button></h3>
-            <span class="badge badge-neutral">${scenarios.length} scenario${scenarios.length === 1 ? '' : 's'}</span>
+        <article class="panel programme-card ${category ? `has-category cat-${esc(category.color)}` : ''} ${isAdmin ? 'has-menu' : ''}" style="--i: ${i}">
+          <div class="programme-cover">
+            <span class="programme-monogram" aria-hidden="true">${esc(this.programmeMonogram(p.name))}</span>
+            ${category ? `<span class="programme-cat"><span class="cat-dot" aria-hidden="true"></span>${esc(category.name)}</span>` : ''}
           </div>
-          <p class="programme-card-desc">${p.description ? (q ? this.highlight(p.description, q) : esc(p.description)) : 'No description provided.'}</p>
-
-          <ul class="programme-scenarios">
-            ${shown.map(s => `
-              <li class="programme-scenario-row">
-                <span class="row-title"><span class="scenario-code">${esc(s.code)}</span> <span>${esc(s.title)}</span></span>
-                <span class="text-xs muted nowrap" title="Scenario run time">${esc(s.duration)} min</span>
-              </li>
-            `).join('') || '<li class="empty-note programme-scenario-row">No scenarios assigned yet.</li>'}
-            ${more > 0 ? `<li class="programme-more">+ ${more} more</li>` : ''}
-          </ul>
-
-          <div class="programme-card-foot">
-            <span class="text-xs text-2" title="Scenario run times, and whole sessions including debrief and prebrief, each scenario counted once"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${scenarios.length ? this.timingText(scenarios) : 'No scenarios yet'}</span>
-            ${adminButtons}
+          ${isAdmin ? `
+          <button type="button" class="icon-btn programme-card-menu" data-prog-menu="${esc(p.id)}" aria-label="Actions for ${esc(p.name)}" aria-haspopup="menu" aria-expanded="false" title="Open, edit or delete">
+            <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+          </button>` : ''}
+          <div class="programme-card-body">
+            <div class="programme-card-head">
+              <h3><button class="card-link" data-click="components.openProgramme" data-arg="${esc(p.id)}">${q ? this.highlight(p.name, q) : esc(p.name)}</button></h3>
+            </div>
+            <p class="programme-card-desc">${p.description ? (q ? this.highlight(p.description, q) : esc(p.description)) : 'No description yet.'}</p>
+            <p class="programme-facts" title="Scenario run times, and whole sessions including debrief and prebrief, each scenario counted once">
+              <strong>${scenarios.length}</strong> scenario${scenarios.length === 1 ? '' : 's'}${scenarios.length ? ` <span aria-hidden="true">·</span> ${esc(this.timingText(scenarios))}` : ''}
+            </p>
+            <ul class="programme-scenarios">
+              ${shown.map(s => `
+                <li class="programme-scenario-row">
+                  <span class="row-title"><span class="scenario-code">${esc(s.code)}</span> <span>${esc(s.title)}</span></span>
+                  <span class="text-xs muted nowrap" title="Scenario run time">${esc(s.duration)} min</span>
+                </li>
+              `).join('') || '<li class="empty-note programme-scenario-row">No scenarios assigned yet.</li>'}
+              ${more > 0 ? `<li class="programme-more">+ ${more} more</li>` : ''}
+            </ul>
           </div>
         </article>
       `;
     };
+    const bindMenus = () => grid.querySelectorAll('[data-prog-menu]').forEach(b => b.addEventListener('click', () => this.openProgrammeMenu(b, b.dataset.progMenu)));
 
     const countEl = document.getElementById('programme-results-count');
 
@@ -381,7 +487,10 @@ const components = {
       const { scenarios: hits, programmes: progHits } = simRules.searchLibrary(rawQ, this.allScenarios, this.allProgrammes);
       const progInScope = progHits.filter(p => active === 'all' || categoryOf(p) === active);
       const hidden = progHits.length - progInScope.length;
-      if (countEl) countEl.textContent = `${hits.length} scenario${hits.length === 1 ? '' : 's'} · ${progInScope.length} programme${progInScope.length === 1 ? '' : 's'}`;
+      if (countEl) countEl.textContent = `${hits.length} scenario${hits.length === 1 ? '' : 's'} · ${progInScope.length} programme${progInScope.length === 1 ? '' : 's'} match “${rawQ}”`;
+      grid.classList.add('is-searching');
+      const recent = document.getElementById('dashboard-recent');
+      if (recent) recent.hidden = true;
 
       const hitRow = ({ scenario: s, programmes }) => `
         <li>
@@ -431,6 +540,7 @@ const components = {
         </div>` : `<p class="search-note">${searched}</p>`}`;
 
       grid.querySelectorAll('[data-open-scenario]').forEach(b => b.addEventListener('click', () => this.viewScenarioDetail(b.dataset.openScenario)));
+      bindMenus();
       document.getElementById('btn-search-in-all')?.addEventListener('click', () => this.openProgramme(null, { q: rawQ }));
       document.getElementById('btn-search-all-categories')?.addEventListener('click', () => {
         this.activeCategory = 'all';
@@ -440,21 +550,24 @@ const components = {
     }
 
     // --- Browsing
+    grid.classList.remove('is-searching');
+    this.renderRecent();
     const programmes = this.allProgrammes.filter(p => active === 'all' || categoryOf(p) === active)
       .sort((a, b) => String(a.name).localeCompare(String(b.name)));
-    if (countEl) {
-      const n = programmes.length;
-      countEl.textContent = `${n} programme${n === 1 ? '' : 's'}`;
-    }
+    if (countEl) countEl.textContent = '';
+    const headCount = document.getElementById('programmes-count');
+    if (headCount) headCount.textContent = programmes.length ? String(programmes.length) : '';
 
-    // "All" groups programmes under their categories (in category order);
-    // a category tab shows just its programmes.
+    // "All" groups programmes under their categories (in category order)
+    // when there's more than one group; a category tab shows just its programmes.
     let cards;
     const categories = this.allCategories || [];
-    if (active === 'all' && categories.length) {
-      const groups = [...categories, { id: 'none', name: 'Uncategorised' }]
+    const groups = active === 'all' && categories.length
+      ? [...categories, { id: 'none', name: 'Uncategorised' }]
         .map(g => ({ g, items: programmes.filter(p => categoryOf(p) === g.id) }))
-        .filter(x => x.items.length);
+        .filter(x => x.items.length)
+      : [];
+    if (groups.length > 1) {
       cards = groups.map(({ g, items }) => `
         <h3 class="programme-group-head ${g.color ? `cat-${esc(g.color)}` : ''}">
           ${g.color ? '<span class="cat-dot" aria-hidden="true"></span>' : ''}${esc(g.name)}
@@ -468,16 +581,15 @@ const components = {
     // Scenarios outside every programme stay reachable through this card.
     const assigned = new Set(this.allProgrammes.flatMap(p => Array.isArray(p.scenarioIds) ? p.scenarioIds : []));
     const unassigned = this.allScenarios.filter(s => !assigned.has(s.id)).length;
+    const total = this.allScenarios.length;
     const allCard = `
-        <article class="panel programme-card programme-card-all">
-          <div class="programme-card-head">
+        <article class="panel programme-card programme-card-all" style="--i: ${Math.min(order, 8)}">
+          <span class="library-icon" aria-hidden="true"><i class="fa-solid fa-layer-group"></i></span>
+          <div class="library-text">
             <h3><button class="card-link" data-click="components.openProgramme">All scenarios</button></h3>
-            <span class="badge badge-neutral">${this.allScenarios.length} scenario${this.allScenarios.length === 1 ? '' : 's'}</span>
+            <p>${total ? `Every scenario in the library, ${total} in all${unassigned ? `, including ${unassigned} not yet in a programme` : ''}.` : 'Every scenario in the library.'}</p>
           </div>
-          <p class="programme-card-desc">Every scenario in the library${unassigned ? `, including ${unassigned} not yet in a programme` : ''}.</p>
-          <div class="programme-card-foot">
-            <span class="text-xs text-2"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Browse the full library</span>
-          </div>
+          <span class="library-go" aria-hidden="true">Browse <i class="fa-solid fa-arrow-right"></i></span>
         </article>`;
 
     let lead = '';
@@ -500,6 +612,7 @@ const components = {
     }
 
     grid.innerHTML = lead + cards + (active === 'all' ? allCard : '');
+    bindMenus();
   },
 
   // Search boxes get a clear (×) button while they hold text.
@@ -556,11 +669,14 @@ const components = {
 
     const countIn = (id) => this.allProgrammes.filter(p => (this.programmeCategory(p)?.id || 'none') === id).length;
     const uncategorised = countIn('none');
+    // Only categories with programmes in them become tabs; the rest are
+    // still listed under Manage categories and in the programme form.
     const tabs = categories.length ? [
       { id: 'all', name: 'All', count: this.allProgrammes.length },
-      ...categories.map(c => ({ ...c, count: countIn(c.id) })),
+      ...categories.map(c => ({ ...c, count: countIn(c.id) })).filter(c => c.count > 0),
       ...(uncategorised ? [{ id: 'none', name: 'Uncategorised', count: uncategorised }] : [])
     ] : [];
+    if (this.activeCategory !== 'all' && !tabs.some(t => t.id === this.activeCategory)) this.activeCategory = 'all';
     const active = this.activeCategory;
 
     tabsEl.innerHTML = tabs.length ? tabs.map(t => `
@@ -765,10 +881,77 @@ const components = {
     }
     const importBtn = document.getElementById('btn-import-lleap');
     if (importBtn) importBtn.style.display = api.canCreateScenarios() ? '' : 'none';
+    const irisBtn = document.getElementById('btn-import-iris');
+    if (irisBtn) {
+      irisBtn.style.display = api.isAdmin() ? '' : 'none';
+      irisBtn.onclick = () => irisImport.open(prog ? prog.id : null);
+    }
     const exportBtn = document.getElementById('btn-export-lleap');
     if (exportBtn) exportBtn.disabled = scenarios.length === 0;
 
+    const facts = document.getElementById('catalog-facts');
+    if (facts) {
+      facts.textContent = scenarios.length
+        ? `${scenarios.length} scenario${scenarios.length === 1 ? '' : 's'} · ${this.timingText(scenarios)}`
+        : 'No scenarios yet';
+    }
+    this.bindScenarioLayoutSwitch();
     this.renderScenariosList(scenarios);
+  },
+
+  // Cards or a dense list, remembered per browser.
+  get scenarioLayout() {
+    try { return localStorage.getItem('simhub.scenarioLayout') === 'list' ? 'list' : 'cards'; } catch { return 'cards'; }
+  },
+  set scenarioLayout(layout) {
+    try { localStorage.setItem('simhub.scenarioLayout', layout); } catch { /* per-browser only */ }
+  },
+
+  bindScenarioLayoutSwitch() {
+    const box = document.getElementById('scenario-layout-switch');
+    if (!box || box.dataset.bound) return;
+    box.dataset.bound = '1';
+    const buttons = [...box.querySelectorAll('[data-layout]')];
+    const choose = (btn, focus = false) => {
+      this.scenarioLayout = btn.dataset.layout;
+      this.renderScenariosList();
+      if (focus) btn.focus();
+    };
+    buttons.forEach((btn, i) => {
+      btn.addEventListener('click', () => choose(btn));
+      btn.addEventListener('keydown', (e) => {
+        const next = e.key === 'ArrowRight' ? buttons[(i + 1) % buttons.length]
+          : e.key === 'ArrowLeft' ? buttons[(i - 1 + buttons.length) % buttons.length] : null;
+        if (!next) return;
+        e.preventDefault();
+        choose(next, true);
+      });
+    });
+  },
+
+  syncScenarioLayoutSwitch(layout) {
+    document.querySelectorAll('#scenario-layout-switch [data-layout]').forEach(btn => {
+      const on = btn.dataset.layout === layout;
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      btn.tabIndex = on ? 0 : -1;
+    });
+  },
+
+  // Sort keys for a programme's list. "Review due first": overdue, due soon,
+  // invalid and missing dates, then current, each by date.
+  sortScenarios(list, key) {
+    const title = (a, b) => String(a.title || '').localeCompare(String(b.title || ''), undefined, { sensitivity: 'base' });
+    const rank = { overdue: 0, soon: 1, invalid: 2, missing: 3, current: 4 };
+    const due = (s) => simRules.readDate(s.nextReviewDue).iso || '9999';
+    const run = (s) => parseInt(s.duration) || 0;
+    const by = {
+      title,
+      code: (a, b) => String(a.code || '').localeCompare(String(b.code || ''), undefined, { numeric: true, sensitivity: 'base' }) || title(a, b),
+      review: (a, b) => (rank[simRules.reviewStatus(a.nextReviewDue).state] - rank[simRules.reviewStatus(b.nextReviewDue).state])
+        || due(a).localeCompare(due(b)) || title(a, b),
+      run: (a, b) => run(b) - run(a) || title(a, b)
+    };
+    return [...list].sort(by[key] || title);
   },
 
   renderScenariosList(source = null) {
@@ -781,16 +964,20 @@ const components = {
     }
 
     const searchQuery = (document.getElementById('scenario-search')?.value || '').trim();
-    const filtered = searchQuery ? source.filter(s => this.scenarioMatches(s, searchQuery)) : source;
+    const sortKey = document.getElementById('scenario-sort')?.value || 'title';
+    const layout = this.scenarioLayout;
+    this.syncScenarioLayoutSwitch(layout);
+    const filtered = this.sortScenarios(searchQuery ? source.filter(s => this.scenarioMatches(s, searchQuery)) : source, sortKey);
     this.syncSearchClear('scenario-search');
+    container.classList.toggle('is-list', layout === 'list');
+    container.classList.toggle('is-searching', !!searchQuery);
     if (app.currentView === 'programme') app.syncUrl('programme');
 
     const countEl = document.getElementById('scenario-results-count');
     if (countEl) {
       countEl.textContent = searchQuery
-        ? `${filtered.length} of ${source.length} scenario${source.length === 1 ? '' : 's'}`
-        : `${source.length} scenario${source.length === 1 ? '' : 's'}${source.length ? ` · ${this.timingText(source)}` : ''}`;
-      countEl.title = 'Scenario run times, and whole sessions including debrief and prebrief';
+        ? `${filtered.length} of ${source.length} scenario${source.length === 1 ? '' : 's'} match`
+        : `${source.length} scenario${source.length === 1 ? '' : 's'}`;
     }
 
     if (filtered.length === 0) {
@@ -812,11 +999,33 @@ const components = {
       return;
     }
 
-    container.innerHTML = filtered.map(s => `
-      <article class="panel scenario-card">
+    const chips = (s) => `${s.status === 'draft' ? this.stateBadge(s) : this.reviewChip(s.nextReviewDue)}${s.state === 'incomplete' ? this.stateBadge(s) : ''}`;
+
+    if (layout === 'list') {
+      container.innerHTML = `
+        <ul class="scenario-rows">
+          ${filtered.map((s, i) => `
+          <li style="--i: ${Math.min(i, 8)}">
+            <button type="button" class="scenario-row" data-click="components.viewScenarioDetail" data-arg="${esc(s.id)}">
+              <span class="scenario-code">${searchQuery ? this.highlight(s.code, searchQuery) : esc(s.code)}</span>
+              <span class="scenario-row-main">
+                <span class="scenario-row-title">${searchQuery ? this.highlight(s.title, searchQuery) : esc(s.title)}</span>
+                <span class="scenario-row-sub">${esc(s.targetLearners) || 'Learners not specified'}${s.modality ? ` <span aria-hidden="true">·</span> ${esc(s.modality)}` : ''}</span>
+              </span>
+              <span class="scenario-row-time" title="Scenario run time, and the whole session including debrief and prebrief">${esc(this.timingText(s))}</span>
+              <span class="scenario-row-state">${chips(s)}</span>
+              <span class="scenario-row-go" aria-hidden="true"><i class="fa-solid fa-chevron-right"></i></span>
+            </button>
+          </li>`).join('')}
+        </ul>`;
+      return;
+    }
+
+    container.innerHTML = filtered.map((s, i) => `
+      <article class="panel scenario-card" style="--i: ${Math.min(i, 8)}">
         <div>
           <div class="scenario-card-header">
-            <span class="scenario-code">${esc(s.code)}</span>
+            <span class="scenario-code">${searchQuery ? this.highlight(s.code, searchQuery) : esc(s.code)}</span>
             ${s.status === 'draft'
               ? '<span class="badge badge-warning"><i class="fa-solid fa-file-circle-exclamation" aria-hidden="true"></i> Draft</span>'
               : `<span class="scenario-modality" title="${esc(s.modality)}">${esc(s.modality)}</span>`}
@@ -825,15 +1034,16 @@ const components = {
           <p class="scenario-summary-text">${s.summary ? (searchQuery ? this.highlight(s.summary, searchQuery) : esc(s.summary)) : 'No summary provided.'}</p>
         </div>
 
-        <div class="scenario-meta-row">
-          <span class="scenario-meta-item">
-            <i class="fa-solid fa-users" aria-hidden="true"></i> ${esc(s.targetLearners) || 'Learners not specified'}
+        <div class="scenario-card-foot">
+          <span class="scenario-learners" title="${esc(s.targetLearners) || ''}">
+            <i class="fa-solid fa-users" aria-hidden="true"></i> <span>${esc(s.targetLearners) || 'Learners not specified'}</span>
           </span>
-          <span class="scenario-meta-item" title="Scenario run time, and the whole session including debrief and prebrief">
-            <i class="fa-regular fa-clock" aria-hidden="true"></i> ${esc(this.timingText(s))}
-          </span>
-          ${s.status === 'draft' ? '' : this.reviewChip(s.nextReviewDue)}
-          ${s.state === 'incomplete' ? this.stateBadge(s) : ''}
+          <div class="scenario-meta-row">
+            <span class="scenario-meta-item" title="Scenario run time, and the whole session including debrief and prebrief">
+              <i class="fa-regular fa-clock" aria-hidden="true"></i> ${esc(this.timingText(s))}
+            </span>
+            <span class="scenario-chips">${s.status === 'draft' ? '' : this.reviewChip(s.nextReviewDue)}${s.state === 'incomplete' ? this.stateBadge(s) : ''}</span>
+          </div>
         </div>
       </article>
     `).join('');
@@ -1128,6 +1338,7 @@ const components = {
         throw err;
       }
       this.currentScenarioId = id;
+      this.rememberRecent(id);
       const scenario = deepEscape(raw);
       const container = document.getElementById('scenario-detail-content');
       if (!container) return;
@@ -1406,35 +1617,35 @@ const components = {
             </tbody>
           </table>`)}
 
-          ${section(9, 'debrief', 'Debrief plan (PEARLS)', `
+          ${section(9, 'debrief', 'Debrief plan (Diamond)', `
           <div class="debrief-guidance">
-            <h4>Promoting Excellence and Reflective Learning in Simulation</h4>
-            <p>Blended debriefing framework (Eppich &amp; Cheng, 2015). Focus on clinical reasoning, communication and crisis resource management.</p>
+            <h4>The Diamond debrief</h4>
+            <p>Description, transition, analysis and application (Jaye, Thomas &amp; Reedy, 2015). Separates what happened from why it happened, then explores technical and non-technical skills before applying the learning to practice.</p>
           </div>
 
           <div class="card-inset debrief-phase">
-            <h4>1 · Reactions <span class="text-sm muted">≈ ${scenario.debrief?.reactions?.duration || '3'} min</span></h4>
-            <p class="phase-purpose">Surface feelings and let the group decompress in a psychologically safe space.</p>
-            ${scenario.debrief?.reactions?.question ? `<p class="prompt-line">“${scenario.debrief?.reactions?.question}”</p>` : '<p class="prompt-line muted">Not entered</p>'}
-          </div>
-          <div class="card-inset debrief-phase">
-            <h4>2 · Description <span class="text-sm muted">≈ ${scenario.debrief?.description?.duration || '3'} min</span></h4>
-            <p class="phase-purpose">Establish a shared clinical baseline of what happened.</p>
+            <h4>1 · Description <span class="text-sm muted">≈ ${scenario.debrief?.description?.duration ?? '3'} min</span></h4>
+            <p class="phase-purpose">Learners describe what happened, facts only, to build a shared account before any analysis.</p>
             ${scenario.debrief?.description?.question ? `<p class="prompt-line">“${scenario.debrief?.description?.question}”</p>` : '<p class="prompt-line muted">Not entered</p>'}
           </div>
           <div class="card-inset debrief-phase">
-            <h4>3 · Analysis <span class="text-sm muted">≈ 20 min</span></h4>
-            <p class="phase-purpose">Work through the key learning objectives, matching strategy to topic.</p>
+            <h4>2 · Transition <span class="text-sm muted">≈ ${scenario.debrief?.transition?.duration ?? '3'} min</span></h4>
+            <p class="phase-purpose">Acknowledge how it felt and move the group from what happened to why.</p>
+            ${scenario.debrief?.transition?.question ? `<p class="prompt-line">“${scenario.debrief?.transition?.question}”</p>` : '<p class="prompt-line muted">Not entered</p>'}
+          </div>
+          <div class="card-inset debrief-phase">
+            <h4>3 · Analysis</h4>
+            <p class="phase-purpose">Explore the technical and non-technical skills behind what happened, linked to the learning outcomes.</p>
             <div class="table-scroll" style="margin-bottom:0;">
               <table class="meta-table" style="background: var(--color-surface);">
                 <thead>
-                  <tr><th>Learning point</th><th style="width:160px;">Strategy</th><th>Suggested question / script</th></tr>
+                  <tr><th>Learning point</th><th style="width:160px;">Focus</th><th>Suggested question / script</th></tr>
                 </thead>
                 <tbody>
                   ${scenario.debrief?.analysis?.map(a => `
                     <tr>
                       <td class="strong-cell">${a.point}</td>
-                      <td><span class="badge badge-neutral">${a.strategy}</span></td>
+                      <td>${a.focus ? `<span class="badge badge-neutral">${a.focus}</span>` : '<span class="muted">Not set</span>'}</td>
                       <td class="script-cell">${a.question}</td>
                     </tr>
                   `).join('') || '<tr><td colspan="3" class="empty-note">No analysis points created.</td></tr>'}
@@ -1443,12 +1654,12 @@ const components = {
             </div>
           </div>
           <div class="card-inset debrief-phase">
-            <h4>4 · Summary <span class="text-sm muted">≈ ${scenario.debrief?.summary?.duration || '4'} min</span></h4>
-            <p class="phase-purpose">Consolidate take-aways and lessons learned.</p>
-            ${scenario.debrief?.summary?.question ? `<p class="prompt-line">“${scenario.debrief?.summary?.question}”</p>` : '<p class="prompt-line muted">Not entered</p>'}
+            <h4>4 · Application <span class="text-sm muted">≈ ${scenario.debrief?.application?.duration ?? '4'} min</span></h4>
+            <p class="phase-purpose">Learners say how they will apply the learning in their own clinical practice.</p>
+            ${scenario.debrief?.application?.question ? `<p class="prompt-line">“${scenario.debrief?.application?.question}”</p>` : '<p class="prompt-line muted">Not entered</p>'}
             <span class="subhead" style="margin-top: var(--space-sm);">Faculty take-home points</span>
             <ul class="plain-list">
-              ${scenario.debrief?.summary?.points?.map(p => `<li>${p}</li>`).join('') || '<li>None</li>'}
+              ${scenario.debrief?.application?.points?.map(p => `<li>${p}</li>`).join('') || '<li>None</li>'}
             </ul>
           </div>`)}
 
@@ -2388,7 +2599,7 @@ const components = {
   // Timing fields are checked as soon as each is changed, with the reason
   // on the field (the same rules the save applies).
   TIMING_PATHS: ['prebrief.duration', 'overview.duration', 'overview.debriefDuration', 'overview.totalSessionTime',
-    'debrief.reactions.duration', 'debrief.description.duration', 'debrief.summary.duration'],
+    'debrief.description.duration', 'debrief.transition.duration', 'debrief.application.duration'],
 
   validateTimingFields() {
     this.updateTimingUI(); // a worked-out total first takes its new value
@@ -2405,15 +2616,15 @@ const components = {
     this.updateTimingUI();
   },
 
-  // "Reactions 3 + description 3 + summary 4 = 10 min, leaving 20 min of the
-  // 30 min debrief for analysis."
+  // "Description 3 + transition 3 + application 4 = 10 min, leaving 20 min
+  // of the 30 min debrief for analysis."
   updateDebriefHint() {
     const el = document.getElementById('debrief-hint');
     if (!el) return;
-    const r = this.readMinutes('form-debrief-reactions-dur'), d = this.readMinutes('form-debrief-desc-dur'), s = this.readMinutes('form-debrief-sum-dur');
+    const d = this.readMinutes('form-debrief-desc-dur'), t = this.readMinutes('form-debrief-transition-dur'), a = this.readMinutes('form-debrief-app-dur');
     const total = this.readMinutes('form-debriefDuration');
-    const used = (r || 0) + (d || 0) + (s || 0);
-    let text = `Reactions ${r ?? 0} + description ${d ?? 0} + summary ${s ?? 0} = ${used} min`;
+    const used = (d || 0) + (t || 0) + (a || 0);
+    let text = `Description ${d ?? 0} + transition ${t ?? 0} + application ${a ?? 0} = ${used} min`;
     let warn = false;
     if (total !== null && used > total) { text += `, more than the ${total} min debrief.`; warn = true; }
     else if (total !== null) text += `, leaving ${total - used} min of the ${total} min debrief for analysis.`;
@@ -2617,16 +2828,17 @@ const components = {
       ${this.rowField('Notes', `<textarea class="med-notes auto-grow" rows="1" placeholder="e.g. Check weight and allergies first">${esc(notes)}</textarea>`, 'span-all')}`);
   },
 
-  addDebriefAnalysisRow(point = '', strategy = 'Advocacy-Inquiry', question = '') {
-    const strategies = [['Advocacy-Inquiry', 'Advocacy-Inquiry (blended)'], ['Plus-Delta', 'Plus-Delta (action focused)'], ['Directive Feedback', 'Directive feedback (lecture / review)']];
-    const known = strategies.some(([v]) => v === strategy);
+  addDebriefAnalysisRow(point = '', focus = '', question = '') {
+    const options = simRules.ANALYSIS_FOCUS;
+    const known = !focus || options.includes(focus);
     return this.repeaterRow('debrief-analysis-repeater', 'form-row-2', 'question', `
       ${this.rowField('Learning point / outcome link', `<input type="text" class="debrief-analysis-point" value="${esc(point)}" placeholder="e.g. Early recognition of VTE">`)}
-      ${this.rowField('Debrief strategy', `<select class="debrief-analysis-strategy">
-          ${strategies.map(([v, label]) => `<option value="${esc(v)}" ${strategy === v ? 'selected' : ''}>${esc(label)}</option>`).join('')}
-          ${known ? '' : `<option value="${esc(strategy)}" selected>${esc(strategy || 'Not set')}</option>`}
+      ${this.rowField('Focus', `<select class="debrief-analysis-focus">
+          <option value="" ${focus ? '' : 'selected'}>Not set</option>
+          ${options.map(v => `<option value="${esc(v)}" ${focus === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}
+          ${known ? '' : `<option value="${esc(focus)}" selected>${esc(focus)}</option>`}
         </select>`)}
-      ${this.rowField('Suggested question or script', `<textarea class="debrief-analysis-question auto-grow" rows="2" placeholder="I noticed that… I’m curious what you were weighing up?">${esc(question)}</textarea>`, 'span-all')}`);
+      ${this.rowField('Suggested question or script', `<textarea class="debrief-analysis-question auto-grow" rows="2" placeholder="Why do you think that happened? What was the team weighing up?">${esc(question)}</textarea>`, 'span-all')}`);
   },
 
   addVersionRow(version = '', date = '', author = '', change = '') {
@@ -3212,7 +3424,7 @@ const components = {
     const note = kind === 'copy' && source
       ? `<p class="start-note"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copied from <strong>${esc([source.code, source.title].filter(Boolean).join(' – '))}</strong>. Review dates, sign-off and ASPiH reviews start again; attached files aren’t copied.</p>`
       : kind === 'structure'
-        ? '<p class="start-note"><i class="fa-solid fa-list-ol" aria-hidden="true"></i> Added: three empty phases, the prebrief safety checklist, the PEARLS opening questions and two faculty roles. No clinical content.</p>'
+        ? '<p class="start-note"><i class="fa-solid fa-list-ol" aria-hidden="true"></i> Added: three empty phases, the prebrief safety checklist, the Diamond debrief questions and two faculty roles. No clinical content.</p>'
         : '';
     return `
       <div class="start-point" id="start-point" role="group" aria-labelledby="start-point-title">
@@ -3698,35 +3910,35 @@ const components = {
           <p class="form-help" id="form-prebrief-checklist-help">One item per line.</p>
         </div>
 
-        <h3 class="form-section-title">Debrief (PEARLS)</h3>
+        <h3 class="form-section-title">Debrief (Diamond)</h3>
         <p class="timing-note" id="debrief-time-note"></p>
         <div class="field-row">
           <div class="form-group grow">
-            <label for="form-debrief-reactions">1 · Reactions question</label>
-            <input type="text" id="form-debrief-reactions" value="${esc(s.debrief?.reactions?.question || '')}" placeholder="e.g. How are you feeling?">
-          </div>
-          ${minutesField('form-debrief-reactions-dur', '<span class="sr-only">Reactions </span>Time', s.debrief?.reactions?.duration ?? 3, { cls: 'w-time' })}
-        </div>
-        <div class="field-row">
-          <div class="form-group grow">
-            <label for="form-debrief-desc">2 · Description question</label>
-            <input type="text" id="form-debrief-desc" value="${esc(s.debrief?.description?.question || '')}" placeholder="e.g. Can someone summarise what happened?">
+            <label for="form-debrief-desc">1 · Description question</label>
+            <input type="text" id="form-debrief-desc" value="${esc(s.debrief?.description?.question || '')}" placeholder="e.g. Can you describe what happened?">
           </div>
           ${minutesField('form-debrief-desc-dur', '<span class="sr-only">Description </span>Time', s.debrief?.description?.duration ?? 3, { cls: 'w-time' })}
         </div>
-        ${repeater('debrief-analysis-repeater', '3 · Analysis questions', 'Add an analysis question', 'analysis')}
         <div class="field-row">
           <div class="form-group grow">
-            <label for="form-debrief-sum">4 · Summary question</label>
-            <input type="text" id="form-debrief-sum" value="${esc(s.debrief?.summary?.question || '')}" placeholder="e.g. What are the key take-home points?">
+            <label for="form-debrief-transition">2 · Transition question</label>
+            <input type="text" id="form-debrief-transition" value="${esc(s.debrief?.transition?.question || '')}" placeholder="e.g. How did that feel?">
           </div>
-          ${minutesField('form-debrief-sum-dur', '<span class="sr-only">Summary </span>Time', s.debrief?.summary?.duration ?? 4, { cls: 'w-time' })}
+          ${minutesField('form-debrief-transition-dur', '<span class="sr-only">Transition </span>Time', s.debrief?.transition?.duration ?? 3, { cls: 'w-time' })}
+        </div>
+        ${repeater('debrief-analysis-repeater', '3 · Analysis: technical and non-technical skills', 'Add an analysis question', 'analysis')}
+        <div class="field-row">
+          <div class="form-group grow">
+            <label for="form-debrief-app">4 · Application question</label>
+            <input type="text" id="form-debrief-app" value="${esc(s.debrief?.application?.question || '')}" placeholder="e.g. What will you take from this into your clinical practice?">
+          </div>
+          ${minutesField('form-debrief-app-dur', '<span class="sr-only">Application </span>Time', s.debrief?.application?.duration ?? 4, { cls: 'w-time' })}
         </div>
         <p class="form-help" id="debrief-hint" aria-live="polite"></p>
         <div class="form-group">
-          <label for="form-debrief-sum-points">Faculty take-home points</label>
-          <textarea id="form-debrief-sum-points" class="auto-grow" rows="3" aria-describedby="form-debrief-sum-points-help" placeholder="Complete an A–E assessment before escalating&#10;Know the local anticoagulation guideline">${esc((s.debrief?.summary?.points || []).join('\n'))}</textarea>
-          <p class="form-help" id="form-debrief-sum-points-help">One point per line.</p>
+          <label for="form-debrief-app-points">Faculty take-home points</label>
+          <textarea id="form-debrief-app-points" class="auto-grow" rows="3" aria-describedby="form-debrief-app-points-help" placeholder="Complete an A–E assessment before escalating&#10;Know the local anticoagulation guideline">${esc((s.debrief?.application?.points || []).join('\n'))}</textarea>
+          <p class="form-help" id="form-debrief-app-points-help">One point per line.</p>
         </div>
       </div>
 
@@ -3828,7 +4040,7 @@ const components = {
     (s.faculty?.inScenarioRoles || []).forEach(sp => this.addActorRow(sp.role, sp.purpose, sp.script));
     (s.environment?.equipment || []).forEach(e => this.addEquipmentRow(e.category, e.item, e.qty));
     (s.environment?.medications || []).forEach(m => this.addMedicationRow(m.drug, m.route, m.strength, m.notes));
-    (s.debrief?.analysis || []).forEach(a => this.addDebriefAnalysisRow(a.point, a.strategy, a.question));
+    (s.debrief?.analysis || []).forEach(a => this.addDebriefAnalysisRow(a.point, a.focus, a.question));
     this._phaseSel = null;
     (s.progression || []).forEach(p => this.addPhaseRow(p));
     (s.versionHistory || []).forEach(v => this.addVersionRow(v.version, v.date, v.author, v.change));
@@ -3908,7 +4120,7 @@ const components = {
     const medications = rows('medications-repeater', row => ({ drug: q(row, 'med-drug'), route: q(row, 'med-route'), strength: q(row, 'med-strength'), notes: q(row, 'med-notes') }));
     const versionHistory = rows('history-repeater', row => ({ version: q(row, 'hist-ver'), date: q(row, 'hist-date'), author: q(row, 'hist-auth'), change: q(row, 'hist-change') }));
     const analysis = rows('debrief-analysis-repeater', row => ({
-      point: q(row, 'debrief-analysis-point'), strategy: q(row, 'debrief-analysis-strategy'), question: q(row, 'debrief-analysis-question')
+      point: q(row, 'debrief-analysis-point'), focus: q(row, 'debrief-analysis-focus'), question: q(row, 'debrief-analysis-question')
     }));
 
     // Every standard with its review state and notes (see simRules.aspihRecord).
@@ -3987,10 +4199,10 @@ const components = {
         checklist: lines('form-prebrief-checklist')
       },
       debrief: {
-        reactions: { question: value('form-debrief-reactions'), duration: minutesOr('form-debrief-reactions-dur', 3) },
         description: { question: value('form-debrief-desc'), duration: minutesOr('form-debrief-desc-dur', 3) },
+        transition: { question: value('form-debrief-transition'), duration: minutesOr('form-debrief-transition-dur', 3) },
         analysis,
-        summary: { question: value('form-debrief-sum'), points: lines('form-debrief-sum-points'), duration: minutesOr('form-debrief-sum-dur', 4) }
+        application: { question: value('form-debrief-app'), points: lines('form-debrief-app-points'), duration: minutesOr('form-debrief-app-dur', 4) }
       },
       aspihMapping,
       references: {
@@ -4187,6 +4399,7 @@ const components = {
     'export.lleap': 'Exported a LLEAP theme',
     'export.lleap_bulk': 'Exported LLEAP themes',
     'import.lleap': 'Imported a LLEAP theme',
+    'import.iris': 'Imported an iRIS briefing',
     'backup.export': 'Downloaded a backup',
     'backup.import': 'Restored from a backup',
     'scenario.delete': 'Moved a scenario to the recycle bin',
