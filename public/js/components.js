@@ -168,42 +168,64 @@ const components = {
 
     // The review tile opens the Reviews page, filtered to what needs doing.
     const reviewLink = (status, label) => `<button type="button" class="stat-link" data-click="components.openReviews" data-arg="${status}">${label} <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>`;
+    // Each figure sits beside an icon square; the review tile keeps its
+    // status colour in the figure and words, never in the icon alone.
+    const icon = (name) => `<span class="stat-icon" aria-hidden="true"><i class="fa-solid ${name}"></i></span>`;
+    const reviewIcon = icon('fa-calendar-check');
     let reviewTile;
     if (due > 0) {
       reviewTile = `
       <div class="stat-tile stat-warn">
-        ${reviewLink(overdue ? 'overdue' : 'due30', overdue ? 'See overdue reviews' : 'See reviews')}
-        <span class="stat-label">Review due within ${this.REVIEW_SOON_DAYS} days${overdue ? ` · ${overdue} overdue` : ''}${undated ? ` · ${plural(undated, 'scenario')} without a valid date` : ''}</span>
-        <span class="stat-value">${due}</span>
+        ${reviewIcon}
+        <div class="stat-text">
+          ${reviewLink(overdue ? 'overdue' : 'due30', overdue ? 'See overdue reviews' : 'See reviews')}
+          <span class="stat-label">Review due within ${this.REVIEW_SOON_DAYS} days${overdue ? ` · ${overdue} overdue` : ''}${undated ? ` · ${plural(undated, 'scenario')} without a valid date` : ''}</span>
+          <span class="stat-value">${due}</span>
+        </div>
       </div>`;
     } else if (undated > 0) {
       reviewTile = `
       <div class="stat-tile stat-attention">
-        ${reviewLink('undated', 'See reviews')}
-        <span class="stat-label">${undated === 1 ? 'Scenario has' : 'Scenarios have'} no valid review date</span>
-        <span class="stat-value">${undated}</span>
+        ${reviewIcon}
+        <div class="stat-text">
+          ${reviewLink('undated', 'See reviews')}
+          <span class="stat-label">${undated === 1 ? 'Scenario has' : 'Scenarios have'} no valid review date</span>
+          <span class="stat-value">${undated}</span>
+        </div>
       </div>`;
     } else {
       reviewTile = `
       <div class="stat-tile stat-ok">
-        ${this.allScenarios.length ? reviewLink('all', 'Review schedule') : ''}
-        <span class="stat-label">${this.allScenarios.length ? `Nothing due in ${this.REVIEW_SOON_DAYS} days` : 'No scenarios to review yet'}</span>
-        <span class="stat-value"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> All current</span>
+        ${reviewIcon}
+        <div class="stat-text">
+          ${this.allScenarios.length ? reviewLink('all', 'Review schedule') : ''}
+          <span class="stat-label">${this.allScenarios.length ? `Nothing due in ${this.REVIEW_SOON_DAYS} days` : 'No scenarios to review yet'}</span>
+          <span class="stat-value"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> All current</span>
+        </div>
       </div>`;
     }
 
     strip.innerHTML = `
       <div class="stat-tile">
-        <span class="stat-label">Scenarios in the library</span>
-        <span class="stat-value">${this.allScenarios.length}</span>
+        ${icon('fa-file-medical')}
+        <div class="stat-text">
+          <span class="stat-label">Scenarios in the library</span>
+          <span class="stat-value">${this.allScenarios.length}</span>
+        </div>
       </div>
       <div class="stat-tile">
-        <span class="stat-label">Programmes</span>
-        <span class="stat-value">${this.allProgrammes.length}</span>
+        ${icon('fa-graduation-cap')}
+        <div class="stat-text">
+          <span class="stat-label">Programmes</span>
+          <span class="stat-value">${this.allProgrammes.length}</span>
+        </div>
       </div>
       <div class="stat-tile" title="The scenario run times added up, each scenario counted once. Debrief and prebrief are not included.">
-        <span class="stat-label">Scenario run time, all scenarios</span>
-        <span class="stat-value">${runMinutes}<span class="stat-unit">min</span></span>
+        ${icon('fa-stopwatch')}
+        <div class="stat-text">
+          <span class="stat-label">Scenario run time, all scenarios</span>
+          <span class="stat-value">${runMinutes}<span class="stat-unit">min</span></span>
+        </div>
       </div>
       ${reviewTile}
     `;
@@ -232,6 +254,7 @@ const components = {
     this.renderRecent();
     this.renderDraftsPanel();
     this.renderProgrammeCards();
+    this.renderExplore();
     this.bindDashboardTools();
   },
 
@@ -287,30 +310,112 @@ const components = {
     try { localStorage.setItem(this.RECENT_KEY, JSON.stringify(ids)); } catch { /* per-browser only */ }
   },
 
-  // Up to five scenarios opened recently in this browser, one click away.
-  // Hidden while a search is showing, and never lists a scenario that's gone.
+  // An icon for how a scenario is delivered, read from its modality text.
+  // Decoration beside the words, never the only way the modality is shown.
+  modalityIcon(modality) {
+    const m = String(modality || '').toLowerCase();
+    if (/infant|baby|neonat|newborn/.test(m)) return 'fa-baby';
+    if (/part[- ]task|task trainer|skills? trainer/.test(m)) return 'fa-syringe';
+    if (/actor|simulated patient|standardi[sz]ed patient|role[- ]?play/.test(m)) return 'fa-masks-theater';
+    if (/virtual|\bvr\b|screen|online|remote/.test(m)) return 'fa-display';
+    if (/table[- ]?top|discussion|workshop/.test(m)) return 'fa-people-group';
+    if (/manikin|mannequin|fidelity|simman|anne/.test(m)) return 'fa-bed-pulse';
+    return 'fa-file-medical';
+  },
+
+  // The scenarios row under the hero: "Jump back in" with up to four
+  // scenarios opened recently in this browser, or, before anything has been
+  // opened here (a first sign-in), "Latest in the library" with the four most
+  // recently written. Hidden while a search is showing, and never lists a
+  // scenario that's gone.
   renderRecent() {
     const box = document.getElementById('dashboard-recent');
     if (!box) return;
     const byId = new Map(this.allScenarios.map(s => [s.id, s]));
-    const items = this.recentIds().map(id => byId.get(id)).filter(Boolean).slice(0, 5);
+    let items = this.recentIds().map(id => byId.get(id)).filter(Boolean).slice(0, 4);
+    const recent = items.length > 0;
+    if (!recent) {
+      items = this.allScenarios.filter(s => s.status !== 'draft')
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(a.title).localeCompare(String(b.title)))
+        .slice(0, 4);
+    }
     box.hidden = items.length === 0;
     if (!items.length) { box.innerHTML = ''; return; }
+    const programmesOf = (s) => this.allProgrammes.filter(p => Array.isArray(p.scenarioIds) && p.scenarioIds.includes(s.id));
     box.innerHTML = `
-      <section class="recent-row" aria-labelledby="recent-title">
-        <h2 class="recent-head" id="recent-title"><i class="fa-regular fa-clock" aria-hidden="true"></i> Recently opened</h2>
-        <ul class="recent-list">
-          ${items.map(s => `
-          <li>
-            <button type="button" class="recent-chip" data-recent-scenario="${esc(s.id)}" title="${esc(s.title)}">
-              <span class="scenario-code">${esc(s.code)}</span>
-              <span class="recent-chip-title">${esc(s.title)}</span>
-              ${s.status === 'draft' ? '<span class="badge badge-warning">Draft</span>' : ''}
+      <section class="home-section" aria-labelledby="recent-title">
+        <div class="home-section-head">
+          <div>
+            <h2 class="home-section-title" id="recent-title">${recent ? 'Jump back in' : 'Latest in the library'}</h2>
+            <p class="home-section-sub">${recent ? 'Scenarios you opened recently on this device.' : 'The scenarios written most recently.'}</p>
+          </div>
+          <button type="button" class="btn btn-ghost" data-click="components.openProgramme">All scenarios <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+        </div>
+        <ul class="scn-tiles">
+          ${items.map((s, i) => {
+            const progs = programmesOf(s);
+            const where = progs.length ? `${progs[0].name}${progs.length > 1 ? ` + ${progs.length - 1} more` : ''}` : 'Not in a programme';
+            return `
+          <li style="--i: ${i}">
+            <button type="button" class="scn-tile" data-recent-scenario="${esc(s.id)}">
+              <span class="scn-tile-top">
+                <span class="scn-tile-icon" aria-hidden="true"><i class="fa-solid ${this.modalityIcon(s.modality)}"></i></span>
+                <span class="scenario-code">${esc(s.code)}</span>
+                ${s.status === 'draft' ? '<span class="badge badge-warning">Draft</span>' : ''}
+              </span>
+              <span class="scn-tile-title">${esc(s.title)}</span>
+              <span class="scn-tile-meta"><i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> <span>${esc(where)}</span></span>
+              <span class="scn-tile-foot">
+                <span class="scn-tile-time">${esc(this.timingText(s))}</span>
+                <span class="scn-tile-go" aria-hidden="true"><i class="fa-solid fa-arrow-right"></i></span>
+              </span>
             </button>
-          </li>`).join('')}
+          </li>`;
+          }).join('')}
         </ul>
       </section>`;
     box.querySelectorAll('[data-recent-scenario]').forEach(b => b.addEventListener('click', () => this.viewScenarioDetail(b.dataset.recentScenario)));
+  },
+
+  // "Explore SimHub": every page this person can use, as a card with a real
+  // picture of the page (public/img/home, from scripts/capture-home-art.js),
+  // its icon, name and one line on what it's for.
+  renderExplore() {
+    const box = document.getElementById('dashboard-explore');
+    if (!box) return;
+    const features = [
+      { img: 'organiser', icon: 'fa-table-columns', name: 'Organiser', text: 'Arrange scenarios into programmes on a board or a matrix.', click: 'app.navigate', arg: 'planner' },
+      { img: 'reviews', icon: 'fa-calendar-check', name: 'Reviews', text: 'See which scenarios are due for review, and record reviews.', click: 'app.navigate', arg: 'reviews' },
+      { img: 'insights', icon: 'fa-chart-simple', name: 'Insights', text: 'Readiness, the review horizon and a year of activity.', click: 'app.navigate', arg: 'insights' },
+      api.canCreateScenarios() && { img: 'editor', icon: 'fa-pen-ruler', name: 'Scenario editor', text: 'Write a new scenario in eight guided steps.', click: 'app.navigate', arg: 'scenario-form-new' },
+      { img: 'guide', icon: 'fa-book-open', name: 'Guide', text: 'Step-by-step help for every page, and a one-minute tour.', click: 'guide.openHome' },
+      api.isAdmin() && { img: 'users', icon: 'fa-users', name: 'Users', text: 'Accounts, roles and who can edit each programme.', click: 'app.navigate', arg: 'admin-users' }
+    ].filter(Boolean);
+    box.innerHTML = `
+      <section class="home-section home-explore" aria-labelledby="explore-title">
+        <div class="home-section-head">
+          <div>
+            <h2 class="home-section-title" id="explore-title">Explore SimHub</h2>
+            <p class="home-section-sub">Everything you can do here, one tap away.</p>
+          </div>
+        </div>
+        <div class="feature-grid" data-count="${features.length}">
+          ${features.map(f => `
+          <article class="panel feature-card">
+            <div class="feature-shot" aria-hidden="true">
+              <img src="img/home/${f.img}.webp" width="800" height="500" alt="" loading="lazy" decoding="async">
+            </div>
+            <div class="feature-body">
+              <span class="feature-icon" aria-hidden="true"><i class="fa-solid ${f.icon}"></i></span>
+              <div class="feature-text">
+                <h3><button type="button" class="card-link" data-click="${f.click}"${f.arg ? ` data-arg="${f.arg}"` : ''}>${f.name}</button></h3>
+                <p>${f.text}</p>
+              </div>
+              <span class="feature-go" aria-hidden="true"><i class="fa-solid fa-arrow-right"></i></span>
+            </div>
+          </article>`).join('')}
+        </div>
+      </section>`;
   },
 
   // "F1" for "Foundation Year 1 Induction", "U5" for "Undergraduate Medicine
@@ -389,6 +494,16 @@ const components = {
     const date = document.getElementById('dash-date');
     if (greeting) greeting.textContent = `Good ${part}${first ? `, ${first}` : ''}`;
     if (date) date.textContent = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+    // One line on the library, in the reader's terms.
+    const lede = document.getElementById('dash-lede');
+    if (lede) {
+      const n = this.allScenarios.length, p = this.allProgrammes.length;
+      const count = (k, word) => `<strong>${k} ${word}${k === 1 ? '' : 's'}</strong>`;
+      lede.innerHTML = n || p
+        ? `Your library holds ${count(n, 'scenario')} in ${count(p, 'programme')}. Search it, or pick up below.`
+        : api.isAdmin() ? 'Your library is empty. Start with a scenario or a programme.'
+        : 'Nothing is in the library yet. Scenarios appear here as your faculty add them.';
+    }
   },
 
   // Re-fetch programmes and scenarios, then redraw whichever list is showing.
@@ -489,6 +604,9 @@ const components = {
       const hidden = progHits.length - progInScope.length;
       if (countEl) countEl.textContent = `${hits.length} scenario${hits.length === 1 ? '' : 's'} · ${progInScope.length} programme${progInScope.length === 1 ? '' : 's'} match “${rawQ}”`;
       grid.classList.add('is-searching');
+      // Results sit straight under the search: the figures, the scenarios
+      // row, drafts and Explore step aside while a search is showing.
+      document.getElementById('view-dashboard')?.classList.add('is-searching');
       const recent = document.getElementById('dashboard-recent');
       if (recent) recent.hidden = true;
 
@@ -551,6 +669,7 @@ const components = {
 
     // --- Browsing
     grid.classList.remove('is-searching');
+    document.getElementById('view-dashboard')?.classList.remove('is-searching');
     this.renderRecent();
     const programmes = this.allProgrammes.filter(p => active === 'all' || categoryOf(p) === active)
       .sort((a, b) => String(a.name).localeCompare(String(b.name)));
