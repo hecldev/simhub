@@ -38,6 +38,7 @@ COPY lib ./lib
 COPY scripts ./scripts
 COPY public ./public
 COPY exporters ./exporters
+COPY importers ./importers
 
 # Persistent flat-file storage: the only writable path. Pre-create it owned by
 # the unprivileged `node` user, owner-only, so named volumes inherit it.
