@@ -107,7 +107,10 @@ between programmes or make an independent duplicate (attached files included).
 time they sign in. It spotlights where things live (programmes, search,
 categories, a scenario's brief and full document, the organiser), with extra
 stops for what Editors and Admins can do. Anyone can replay it from the menu
-under their name.
+under their name. For more than the tour, the built-in **Guide** has
+step-by-step articles on every main feature, searchable and written for each
+role; the **?** button in the top bar opens the article for the page you're
+on.
 
 **Draft with AI** — Admins can issue API keys so scripts and AI assistants can
 work with the library. The bundled MCP server ([`mcp/`](mcp/README.md)) lets

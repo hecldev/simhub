@@ -16,7 +16,8 @@
     components: () => components,
     tour: () => tour,
     irisImport: () => (typeof irisImport === 'undefined' ? null : irisImport),
-    insights: () => (typeof insights === 'undefined' ? null : insights)
+    insights: () => (typeof insights === 'undefined' ? null : insights),
+    guide: () => (typeof guide === 'undefined' ? null : guide)
   };
 
   function invoke(el, attr, event) {

@@ -179,11 +179,18 @@ const tour = {
         body: `<p>Add faculty accounts, set each person’s role, and choose which programmes an Editor can change. API keys for scripts and AI assistants are here too.</p>`
       },
       {
+        id: 'guide',
+        view: 'dashboard',
+        target: () => document.getElementById('nav-btn-guide'),
+        title: 'Help on every page',
+        body: `<p>The <strong>?</strong> button opens the guide at the article for the page you’re on: step-by-step help with everything SimHub does, and a search to find any answer.</p>`
+      },
+      {
         id: 'account',
         view: 'dashboard',
         target: () => document.getElementById('user-chip'),
         title: 'Your account',
-        body: `<p>Change your password or sign out from this menu. You can take this tour again from here at any time.</p>`
+        body: `<p>Change your password or sign out from this menu. You can take this tour again, or open the <strong>Guide</strong>, from here at any time.</p>`
       }
     ];
     return steps.filter(Boolean);
