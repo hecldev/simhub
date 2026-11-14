@@ -131,6 +131,9 @@
       </nav>
 
       <div class="user-profile">
+        <button type="button" class="icon-btn header-help" id="nav-btn-guide" data-click="guide.openHelp" aria-label="Help with this page" title="Help with this page">
+          <i class="fa-regular fa-circle-question" aria-hidden="true"></i>
+        </button>
         <div class="user-menu" id="user-menu">
           <button class="user-chip-btn" id="user-chip" data-click="app.toggleUserMenu" data-pass="event" aria-expanded="false" aria-controls="user-dropdown">
             <span class="user-avatar" id="user-avatar" aria-hidden="true">?</span>
@@ -145,6 +148,9 @@
             </div>
             <button type="button" class="user-dropdown-item" data-click="app.replayTour">
               <i class="fa-solid fa-compass" aria-hidden="true"></i> Take the tour
+            </button>
+            <button type="button" class="user-dropdown-item" data-click="guide.openHome">
+              <i class="fa-solid fa-book-open" aria-hidden="true"></i> Guide
             </button>
             <button type="button" class="user-dropdown-item" aria-pressed="true" id="slash-shortcut-toggle" data-click="app.toggleSlashShortcut">
               <i class="fa-solid fa-keyboard" aria-hidden="true"></i> <span>Press <kbd>/</kbd> to search</span>
@@ -398,6 +404,11 @@
           </div>
         </div>
         <div id="insights-root" class="insights-root"></div>
+      </section>
+
+      <!-- VIEW: GUIDE (articles from guide-content.js, drawn by guide.js) -->
+      <section id="view-guide" class="view-section">
+        <div id="guide-root" class="guide-root"></div>
       </section>
 
       <!-- VIEW: USER ADMINISTRATION -->
@@ -738,6 +749,8 @@
   <script src="js/tour.js"></script>
   <script src="js/iris-import.js"></script>
   <script src="js/insights.js"></script>
+  <script src="js/guide-content.js"></script>
+  <script src="js/guide.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

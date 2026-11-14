@@ -534,6 +534,7 @@ const app = {
     }
 
     if (viewId !== this.currentView) this.clearActionToasts();
+    if (this.currentView === 'guide' && viewId !== 'guide') guide.leave();
     this.currentView = viewId;
     const backToTop = document.getElementById('btn-back-to-top');
     if (backToTop) backToTop.hidden = true;
@@ -547,8 +548,9 @@ const app = {
       : viewId === 'admin-users' ? 'nav-btn-admin-users'
       : viewId === 'planner' ? 'nav-btn-planner'
       : viewId === 'reviews' ? 'nav-btn-reviews'
-      : viewId === 'insights' ? 'nav-btn-insights' : null;
-    document.querySelectorAll('header nav button').forEach(btn => {
+      : viewId === 'insights' ? 'nav-btn-insights'
+      : viewId === 'guide' ? 'nav-btn-guide' : null;
+    document.querySelectorAll('header nav button, #nav-btn-guide').forEach(btn => {
       const on = btn.id === activeNavId;
       btn.classList.toggle('active', on);
       if (on) btn.setAttribute('aria-current', 'page');
@@ -586,6 +588,8 @@ const app = {
       irisImport.render();
     } else if (viewId === 'insights') {
       insights.open();
+    } else if (viewId === 'guide') {
+      guide.open();
     }
 
     this.updateDocumentTitle(viewId);
@@ -603,6 +607,8 @@ const app = {
   //   #/scenarios/new            a new scenario
   //   #/reviews                  the review schedule, ?status= ?q= ?programme=
   //   #/insights                 the library at a glance, ?programme=
+  //   #/guide                    the guide's home, ?q= keeps a search
+  //   #/guide/<article>          a guide article, ?section= scrolls to one part
   //   #/organiser  #/users  #/recycle-bin  #/import (Admins: import from iRIS)
 
   parseRoute(hash) {
@@ -618,6 +624,7 @@ const app = {
     if (parts[0] === 'organiser') return { name: 'planner' };
     if (parts[0] === 'reviews') return { name: 'reviews', status: params.get('status') || 'all', q, programme: params.get('programme') || 'all' };
     if (parts[0] === 'insights') return { name: 'insights', programme: params.get('programme') || 'all' };
+    if (parts[0] === 'guide') return { name: 'guide', article: parts[1] || null, section: params.get('section'), q };
     if (parts[0] === 'users') return { name: 'admin-users' };
     if (parts[0] === 'recycle-bin') return { name: 'recycle-bin' };
     if (parts[0] === 'import') return { name: 'iris-import' };
@@ -650,6 +657,7 @@ const app = {
         return query ? `#/reviews?${query}` : '#/reviews';
       }
       case 'insights': return insights.programme && insights.programme !== 'all' ? `#/insights?programme=${encodeURIComponent(insights.programme)}` : '#/insights';
+      case 'guide': return guide.route();
       case 'admin-users': return '#/users';
       case 'recycle-bin': return '#/recycle-bin';
       case 'iris-import': return '#/import';
@@ -722,6 +730,13 @@ const app = {
           insights.programme = route.programme;
           this.navigate('insights');
           break;
+        case 'guide':
+          if (route.article && !guide.article(route.article)) {
+            this.showNotFound('There’s no guide article at that address. It may have been renamed.');
+            break;
+          }
+          guide.show(route);
+          break;
         case 'reviews': {
           const st = components.reviewsState();
           const statuses = ['all', ...simRules.REVIEW_BUCKETS.map(b => b.value)];
@@ -760,6 +775,7 @@ const app = {
       planner: 'Organiser',
       reviews: 'Reviews',
       insights: 'Insights',
+      guide: guide.pageTitle(),
       'admin-users': 'Users',
       'recycle-bin': 'Recycle bin',
       'iris-import': 'Import from iRIS',
