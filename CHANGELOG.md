@@ -4,6 +4,10 @@ All notable changes to SimHub are documented in this file, newest first.
 
 ---
 
+## [2026-11-14] - Insights
+
+*   **Insights**: A new **Insights** page (top bar, after Reviews; `#/insights`) shows the library at a glance, for everyone, or for one programme picked at the top right (`?programme=`). Figures for scenarios, the share ready for use, the share of reviews in date, the hours of teaching the library holds and the changes made this year; then the **Library pulse**, a year of work (scenarios written, reviews recorded, new versions) drawn week by week as a heart trace on monitor paper, which you can read week by week with the pointer or the arrow keys, with the same figures as a month-by-month table. Below it: **Readiness** and the details most often missing, the **Review horizon** (overdue, no date, then the next 12 months, linking to the Reviews page filtered to match), **ASPiH standards** coverage per standard, the typical **Session shape** (prebrief, scenario, debrief, and how long debriefs run against the scenario), **Section completeness** for each editor step, **Modality**, **Programmes** and the **People** who write and review scenarios. Read-Only faculty never see drafts here, as elsewhere. `GET /api/insights` returns compact facts per scenario, never their content.
+
 ## [2026-11-13] - Diamond Debrief
 
 *   **Dependencies**: `body-parser` 2.4.0 (fixes CVE-2026-111181, a denial of service via an unhandled decompression error) and `qs` 6.17.1 (CVE-2026-110816), both pulled in by Express. The image scan that gates releases had been failing on the first of these.

@@ -11,7 +11,7 @@
     "dev": "node scripts/dev-server.js",
     "seed": "node seed.js",
     "test": "node test-qa.js",
-    "test:unit": "node --test test-unit.js test-manikin.js test-lib.js test-iris-import.js",
+    "test:unit": "node --test test-unit.js test-manikin.js test-lib.js test-iris-import.js test-insights.js",
     "test:security": "node test-security.js",
     "test:ui": "node test-ui-save.js",
     "test:ux": "node test-ui-ux.js",

@@ -546,7 +546,8 @@ const app = {
         ? (document.getElementById('form-scenario-id')?.value ? 'nav-btn-home' : 'nav-btn-new-scenario')
       : viewId === 'admin-users' ? 'nav-btn-admin-users'
       : viewId === 'planner' ? 'nav-btn-planner'
-      : viewId === 'reviews' ? 'nav-btn-reviews' : null;
+      : viewId === 'reviews' ? 'nav-btn-reviews'
+      : viewId === 'insights' ? 'nav-btn-insights' : null;
     document.querySelectorAll('header nav button').forEach(btn => {
       const on = btn.id === activeNavId;
       btn.classList.toggle('active', on);
@@ -583,6 +584,8 @@ const app = {
       components.renderRecycleBinView();
     } else if (viewId === 'iris-import') {
       irisImport.render();
+    } else if (viewId === 'insights') {
+      insights.open();
     }
 
     this.updateDocumentTitle(viewId);
@@ -599,6 +602,7 @@ const app = {
   //   #/scenarios/<id>/edit      the editor
   //   #/scenarios/new            a new scenario
   //   #/reviews                  the review schedule, ?status= ?q= ?programme=
+  //   #/insights                 the library at a glance, ?programme=
   //   #/organiser  #/users  #/recycle-bin  #/import (Admins: import from iRIS)
 
   parseRoute(hash) {
@@ -613,6 +617,7 @@ const app = {
     if (parts[0] === 'scenarios' && parts[1]) return { name: 'scenario', id: parts[1], view: params.get('view') };
     if (parts[0] === 'organiser') return { name: 'planner' };
     if (parts[0] === 'reviews') return { name: 'reviews', status: params.get('status') || 'all', q, programme: params.get('programme') || 'all' };
+    if (parts[0] === 'insights') return { name: 'insights', programme: params.get('programme') || 'all' };
     if (parts[0] === 'users') return { name: 'admin-users' };
     if (parts[0] === 'recycle-bin') return { name: 'recycle-bin' };
     if (parts[0] === 'import') return { name: 'iris-import' };
@@ -644,6 +649,7 @@ const app = {
         const query = params.toString();
         return query ? `#/reviews?${query}` : '#/reviews';
       }
+      case 'insights': return insights.programme && insights.programme !== 'all' ? `#/insights?programme=${encodeURIComponent(insights.programme)}` : '#/insights';
       case 'admin-users': return '#/users';
       case 'recycle-bin': return '#/recycle-bin';
       case 'iris-import': return '#/import';
@@ -712,6 +718,10 @@ const app = {
         case 'planner':
           this.navigate('planner');
           break;
+        case 'insights':
+          insights.programme = route.programme;
+          this.navigate('insights');
+          break;
         case 'reviews': {
           const st = components.reviewsState();
           const statuses = ['all', ...simRules.REVIEW_BUCKETS.map(b => b.value)];
@@ -749,6 +759,7 @@ const app = {
       programme: text('#catalog-title'),
       planner: 'Organiser',
       reviews: 'Reviews',
+      insights: 'Insights',
       'admin-users': 'Users',
       'recycle-bin': 'Recycle bin',
       'iris-import': 'Import from iRIS',

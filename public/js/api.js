@@ -200,6 +200,11 @@ const api = {
     return this.request('/api/scenarios');
   },
 
+  // Compact per-scenario facts for the Insights page: { today, scenarios }.
+  async getInsights() {
+    return this.request('/api/insights');
+  },
+
   async getScenario(id) {
     return this.request(`/api/scenarios/${id}`);
   },
