@@ -1,5 +1,17 @@
 [
   {
+    "date": "2026-11-14",
+    "scope": "app",
+    "macrostructure": "Workbench (home: welcome hero + scenarios row + programmes + Explore)",
+    "theme": "custom",
+    "theme_axes": "light / grotesk-sans / chromatic-other (teal)",
+    "vibe": "Apple-calm clinical precision, teal signal on cool grey",
+    "enrichment": "E1 clipped-edge real capture in the hero; real page captures on feature cards",
+    "nav": "N1b (frosted, pill tabs)",
+    "footer": "none (app)",
+    "brief": "SimHub · home page after sign-in: inviting welcome sheet with imagery, scenario tiles, picture-led Explore cards; desktop + iPad touch"
+  },
+  {
     "date": "2026-11-13",
     "scope": "app",
     "macrostructure": "Workbench (programmes dashboard + programme page)",

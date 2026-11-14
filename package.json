@@ -21,6 +21,7 @@
     "test:import": "node test-ui-import.js",
     "test:guide": "node test-ui-guide.js",
     "screenshots": "node capture-screenshots.js",
+    "home-art": "node scripts/capture-home-art.js",
     "backup": "node scripts/backup.js",
     "restore": "node scripts/restore.js",
     "restore:drill": "node scripts/restore-drill.js",

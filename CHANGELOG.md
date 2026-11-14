@@ -4,6 +4,10 @@ All notable changes to SimHub are documented in this file, newest first.
 
 ---
 
+## [2026-11-14] - Home Page
+
+*   **A New Home Page**: The page you land on after signing in has been redesigned to be more welcoming and quicker to find your way from, on a desktop or an iPad. It opens with a **welcome sheet**: the greeting, a line on what your library holds, the search, and (for Admins) the library tools, beside a picture of a faculty brief, with the four figures along its foot. Under it, **Jump back in** shows the last four scenarios you opened on this device as tiles with their code, programme and timings; until you've opened one, it shows **Latest in the library** instead. Programmes follow as before. At the foot, **Explore SimHub** has a card for each page you can use (Organiser, Reviews, Insights, the scenario editor, the Guide and Users, depending on your role), each with a real picture of that page. While you search, the results sit straight under the search box. The pictures are small, load only when needed and are made by `scripts/capture-home-art.js`.
+
 ## [2026-11-14] - Guide
 
 *   **Guide**: A built-in guide (`#/guide`) explains how to use SimHub's main features in 36 short articles across eight topics: getting started, finding and reading scenarios, writing scenarios, the manikin and LLEAP, programmes and the Organiser, reviews and Insights, administration, and help and reference (keyboard shortcuts and accessibility, a glossary and common problems). The home page has a search that finds articles and the section that answers you, as you type; a reading path for your role (Read-Only, Editor or Admin); every topic; and common questions. Articles have numbered steps, tips, a contents list that follows your reading, links straight to the page being described, related articles and previous / next. Each section has its own address to bookmark or share. Articles for Editors or Admins say so, and tell anyone else who to ask.

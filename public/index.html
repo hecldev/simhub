@@ -175,14 +175,24 @@
       <section id="view-dashboard" class="view-section active">
         <div class="dashboard-grid">
           <div class="main-catalog-panel">
-            <!-- Hero: date over greeting, the Admin's library tools at the
-                 right, then the search that reaches every programme and
-                 scenario. -->
-            <header class="dash-hero">
-              <div class="dash-hero-row">
-                <div class="dash-hero-text">
-                  <p class="dash-date" id="dash-date"></p>
-                  <h1 class="dash-greeting" id="dash-greeting">Welcome</h1>
+            <!-- Welcome hero: one raised sheet. Date over the greeting, a line
+                 on the library, the search that reaches every programme and
+                 scenario, and the Admin's library tools; a faculty brief on
+                 monitor paper beside it; the figures along its foot. -->
+            <header class="home-hero">
+              <div class="home-hero-main">
+                <p class="dash-date" id="dash-date"></p>
+                <h1 class="dash-greeting" id="dash-greeting">Welcome</h1>
+                <p class="home-lede" id="dash-lede"></p>
+                <div class="dash-search">
+                  <div class="search-box search-hero">
+                    <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
+                    <label for="programme-search" class="sr-only">Search programmes and scenarios</label>
+                    <input type="search" id="programme-search" placeholder="Find a scenario or programme" autocomplete="off" data-input="components.renderProgrammeCards">
+                    <button type="button" class="search-clear" aria-label="Clear search" hidden data-click="components.clearSearch" data-arg="programme-search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                    <kbd class="search-kbd" aria-hidden="true">/</kbd>
+                  </div>
+                  <p class="results-count dash-search-count" id="programme-results-count" aria-live="polite"></p>
                 </div>
                 <div class="dash-tools admin-only" id="dashboard-sidebar" role="group" aria-label="Library tools" style="display: none;">
                   <button class="btn btn-primary" data-click="app.navigate" data-arg="scenario-form-new">
@@ -197,26 +207,18 @@
                   <input type="file" id="backup-file-input" accept=".json" class="sr-only" tabindex="-1" aria-hidden="true" data-change="components.handleImportBackup" data-pass="event">
                 </div>
               </div>
-              <div class="dash-search">
-                <div class="search-box search-hero">
-                  <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
-                  <label for="programme-search" class="sr-only">Search programmes and scenarios</label>
-                  <input type="search" id="programme-search" placeholder="Find a scenario or programme" autocomplete="off" data-input="components.renderProgrammeCards">
-                  <button type="button" class="search-clear" aria-label="Clear search" hidden data-click="components.clearSearch" data-arg="programme-search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
-                  <kbd class="search-kbd" aria-hidden="true">/</kbd>
-                </div>
-                <p class="results-count dash-search-count" id="programme-results-count" aria-live="polite"></p>
+              <div class="home-hero-art" aria-hidden="true">
+                <img src="img/home/brief.webp" width="1440" height="900" alt="" decoding="async" fetchpriority="high">
+              </div>
+              <div class="stats-strip" id="dashboard-stats">
+                <!-- Dynamically populated stat tiles -->
               </div>
             </header>
-
-            <div class="stats-strip" id="dashboard-stats">
-              <!-- Dynamically populated stat tiles -->
-            </div>
 
             <div id="dashboard-recent" hidden></div>
             <div id="dashboard-drafts" hidden></div>
 
-            <div class="scenario-catalog-header">
+            <div class="scenario-catalog-header home-programmes-head">
               <div>
                 <h2 class="section-title">Programmes <span class="programme-group-count" id="programmes-count"></span></h2>
                 <p class="page-desc">Choose a programme to see its scenarios.</p>
@@ -238,6 +240,9 @@
             <div class="scenarios-grid programmes-grid" id="programmes-grid">
               <!-- Dynamically populated programme cards -->
             </div>
+
+            <!-- Every page SimHub has for this person, each with a picture of it -->
+            <div id="dashboard-explore"></div>
           </div>
         </div>
       </section>

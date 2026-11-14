@@ -124,16 +124,16 @@ const GUIDE_TOPICS = [
       {
         id: 'find-your-way',
         title: 'Finding your way around',
-        summary: 'The top bar, search, recently opened scenarios, links and the help button.',
+        summary: 'The top bar, the home page, search, recently opened scenarios, links and the help button.',
         audience: 'all',
         view: ['dashboard'],
-        keywords: 'navigation menu top bar home dashboard tabs recent recently opened bookmark link address back tour help',
+        keywords: 'navigation menu top bar home dashboard tabs recent recently opened jump back in latest explore features bookmark link address back tour help',
         related: ['search', 'programmes-browse', 'shortcuts'],
         body: `
 <h2 id="top-bar">The top bar</h2>
 <p>The bar along the top is on every page.</p>
 <ul>
-  <li><strong>Programmes</strong> is your home page: a greeting, the search, a few figures, recently opened scenarios and every programme.</li>
+  <li><strong>Programmes</strong> is your home page: a greeting, the search, a few figures, the scenarios you opened recently, every programme, and a picture of each of SimHub’s other pages.</li>
   <li><strong>Organiser</strong> shows every programme side by side with its scenarios.</li>
   <li><strong>Reviews</strong> is the review schedule for the whole library.</li>
   <li><strong>Insights</strong> shows how ready the library is and how the work is going.</li>
@@ -146,7 +146,10 @@ const GUIDE_TOPICS = [
 <p>The large search box on <strong>Programmes</strong> finds any scenario or programme. Press <kbd>/</kbd> to jump to it. See <a href="#/guide/search">Search the library</a>.</p>
 
 <h2 id="recent">Recently opened</h2>
-<p>Under the figures on the home page, <strong>Recently opened</strong> shows up to five scenarios you opened in this browser, one click away. They’re remembered on this computer only.</p>
+<p>Under the figures on the home page, <strong>Jump back in</strong> shows the last four scenarios you opened in this browser, one tap away, each with its code, programme and timings. They’re remembered on this device only. Until you’ve opened a scenario here, the row shows <strong>Latest in the library</strong> instead: the four scenarios written most recently.</p>
+
+<h2 id="explore">Explore SimHub</h2>
+<p>At the foot of the home page, <strong>Explore SimHub</strong> has a card for each page you can use (the Organiser, Reviews, Insights, the Guide, and the scenario editor and Users for the roles that have them), each with a picture of the page and a line on what it’s for. Select a card to open that page.</p>
 
 <h2 id="addresses">Every page has its own address</h2>
 <p>You can bookmark any page or send its address to a colleague: a programme, a scenario (including which tab is open), the editor, a filtered review list. Reloading keeps your place, and your browser’s Back and Forward buttons work as you’d expect.</p>
