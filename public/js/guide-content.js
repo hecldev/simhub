@@ -133,7 +133,7 @@ const GUIDE_TOPICS = [
 <h2 id="top-bar">The top bar</h2>
 <p>The bar along the top is on every page.</p>
 <ul>
-  <li><strong>Programmes</strong> is your home page: a greeting, the search, a few figures, the scenarios you opened recently, every programme, and a picture of each of SimHub’s other pages.</li>
+  <li><strong>Programmes</strong> is your home page: a greeting, the search, a few figures, the scenarios you opened recently, every programme, and a link to each of SimHub’s other pages.</li>
   <li><strong>Organiser</strong> shows every programme side by side with its scenarios.</li>
   <li><strong>Reviews</strong> is the review schedule for the whole library.</li>
   <li><strong>Insights</strong> shows how ready the library is and how the work is going.</li>
@@ -149,7 +149,7 @@ const GUIDE_TOPICS = [
 <p>Under the figures on the home page, <strong>Jump back in</strong> shows the last four scenarios you opened in this browser, one tap away, each with its code, programme and timings. They’re remembered on this device only. Until you’ve opened a scenario here, the row shows <strong>Latest in the library</strong> instead: the four scenarios written most recently.</p>
 
 <h2 id="explore">Explore SimHub</h2>
-<p>At the foot of the home page, <strong>Explore SimHub</strong> has a card for each page you can use (the Organiser, Reviews, Insights, the Guide, and the scenario editor and Users for the roles that have them), each with a picture of the page and a line on what it’s for. Select a card to open that page.</p>
+<p>At the foot of the home page, <strong>Explore SimHub</strong> has a card for each page you can use (the Organiser, Reviews, Insights, the Guide, and the scenario editor and Users for the roles that have them), each with an icon and a line on what it’s for. Select a card to open that page.</p>
 
 <h2 id="addresses">Every page has its own address</h2>
 <p>You can bookmark any page or send its address to a colleague: a programme, a scenario (including which tab is open), the editor, a filtered review list. Reloading keeps your place, and your browser’s Back and Forward buttons work as you’d expect.</p>
