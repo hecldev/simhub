@@ -6,6 +6,7 @@ const { SCENARIO_SCHEMA, SERVER_OWNED_FIELDS, validateScenario } = require('./sc
 // Cross-field rules shared with the editor and the tests (dates, timings,
 // readiness). The same file is served to the browser.
 const rules = require('./public/js/rules.js');
+const insightsModel = require('./public/js/insights-model.js');
 const { createAuditLog, verifyAuditDir } = require('./lib/audit');
 const totp = require('./lib/totp');
 
@@ -1475,6 +1476,24 @@ app.get('/api/scenarios', authenticate, (req, res) => {
     res.json(scenarios);
   } catch (err) {
     res.status(500).json({ error: 'Failed to retrieve scenarios: ' + err.message });
+  }
+});
+
+// Insights: one compact record per scenario for the Insights page (counts,
+// readiness, ASPiH answers, section completeness, timings and dated
+// activity), never the scenarios' content. Drafts follow the list's rule.
+app.get('/api/insights', authenticate, (req, res) => {
+  try {
+    const liveUser = getLiveUser(req);
+    const scenarios = fs.readdirSync(SCENARIOS_DIR)
+      .filter(file => file.endsWith('.json'))
+      .map(file => readJsonSafe(path.join(SCENARIOS_DIR, file)))
+      .filter(Boolean)
+      .filter(data => !isDraft(data) || userCanEditScenario(liveUser, data.id))
+      .map(data => insightsModel.facts(data, rules));
+    res.json({ today: todayIso(), scenarios });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to work out insights: ' + err.message });
   }
 });
 
