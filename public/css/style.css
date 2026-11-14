@@ -1032,59 +1032,51 @@ input[type="radio"] {
 .scn-tile-go { color: var(--color-ink-3); transition: color var(--dur-fast) var(--ease-out); }
 .scn-tile:hover .scn-tile-go { color: var(--color-accent); }
 
-/* Explore SimHub: a card per page, opening with a real picture of it */
+/* Explore SimHub: a quiet card per page. A 56px icon square, the name and
+   one line, an arrow at the right. The icon takes the accent on hover or
+   focus, as a nav tab's does when it's the active one. */
 .feature-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-md);
 }
-.feature-grid[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.feature-grid[data-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .feature-card {
   position: relative;
   display: flex;
-  flex-direction: column;
-  padding: 0;
-  overflow: hidden;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 112px;
+  padding: var(--space-md);
+  animation: card-in var(--dur-long) var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 30ms);
   transition: box-shadow var(--dur-base) var(--ease-out);
 }
 .feature-card:hover { box-shadow: var(--shadow-card-hover); }
 .feature-card:has(.card-link:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 3px; }
 .feature-card:has(.card-link:hover) .card-link { color: var(--color-accent); }
-.feature-shot {
-  aspect-ratio: 16 / 10;
-  background: var(--color-paper-2);
-  border-bottom: 1px solid var(--color-rule);
-  overflow: hidden;
-}
-.feature-shot img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: left top;
-}
-.feature-body {
-  flex: 1;
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-xs);
-  padding: var(--space-sm) var(--space-md) var(--space-md);
-}
 .feature-icon {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-lg);
   background: var(--color-paper-2);
-  color: var(--color-ink-2);
+  color: var(--color-ink);
+  font-size: 1.375rem;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.feature-card:hover .feature-icon,
+.feature-card:has(.card-link:focus-visible) .feature-icon {
+  background: var(--color-accent-tint);
+  color: var(--color-accent);
 }
 .feature-text { flex: 1; min-width: 0; }
 .feature-text h3 { font-size: var(--text-md); font-weight: 700; letter-spacing: -0.015em; line-height: 1.3; }
 .feature-text p { margin-top: 2px; font-size: var(--text-sm); color: var(--color-ink-2); }
-.feature-go { flex: none; padding-top: 3px; color: var(--color-ink-3); transition: color var(--dur-fast) var(--ease-out); }
+.feature-go { flex: none; color: var(--color-ink-3); transition: color var(--dur-fast) var(--ease-out); }
 .feature-card:hover .feature-go { color: var(--color-accent); }
 
 /* Home, narrower: iPad landscape keeps the picture; iPad portrait keeps it
@@ -1096,7 +1088,6 @@ input[type="radio"] {
   .home-hero .stat-tile { padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-lg); }
   .home-hero .stat-tile + .stat-tile { padding-left: var(--space-sm); }
   .scn-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .feature-grid[data-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 960px) {
   .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1117,11 +1108,15 @@ input[type="radio"] {
   .scn-tiles,
   .feature-grid,
   .feature-grid[data-count="4"] { grid-template-columns: minmax(0, 1fr); }
+  .feature-card { min-height: 0; padding: var(--space-sm); }
+  .feature-icon { width: 48px; height: 48px; border-radius: var(--radius-md); font-size: 1.25rem; }
   .stat-icon { display: none; }
 }
 /* Touch screens: nothing depends on hover, and targets stay 44px or more */
 @media (hover: none) {
   .scn-tile:hover, .feature-card:hover { box-shadow: var(--shadow-card); }
+  .feature-card:hover .feature-icon { background: var(--color-paper-2); color: var(--color-ink); }
+  .feature-card:hover .feature-go { color: var(--color-ink-3); }
   .home-section-head .btn { min-height: 44px; }
 }
 

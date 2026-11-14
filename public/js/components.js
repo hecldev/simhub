@@ -377,19 +377,18 @@ const components = {
     box.querySelectorAll('[data-recent-scenario]').forEach(b => b.addEventListener('click', () => this.viewScenarioDetail(b.dataset.recentScenario)));
   },
 
-  // "Explore SimHub": every page this person can use, as a card with a real
-  // picture of the page (public/img/home, from scripts/capture-home-art.js),
-  // its icon, name and one line on what it's for.
+  // "Explore SimHub": every page this person can use, as a quiet card: an
+  // icon square, the page's name, one line on what it's for and an arrow.
   renderExplore() {
     const box = document.getElementById('dashboard-explore');
     if (!box) return;
     const features = [
-      { img: 'organiser', icon: 'fa-table-columns', name: 'Organiser', text: 'Arrange scenarios into programmes on a board or a matrix.', click: 'app.navigate', arg: 'planner' },
-      { img: 'reviews', icon: 'fa-calendar-check', name: 'Reviews', text: 'See which scenarios are due for review, and record reviews.', click: 'app.navigate', arg: 'reviews' },
-      { img: 'insights', icon: 'fa-chart-simple', name: 'Insights', text: 'Readiness, the review horizon and a year of activity.', click: 'app.navigate', arg: 'insights' },
-      api.canCreateScenarios() && { img: 'editor', icon: 'fa-pen-ruler', name: 'Scenario editor', text: 'Write a new scenario in eight guided steps.', click: 'app.navigate', arg: 'scenario-form-new' },
-      { img: 'guide', icon: 'fa-book-open', name: 'Guide', text: 'Step-by-step help for every page, and a one-minute tour.', click: 'guide.openHome' },
-      api.isAdmin() && { img: 'users', icon: 'fa-users', name: 'Users', text: 'Accounts, roles and who can edit each programme.', click: 'app.navigate', arg: 'admin-users' }
+      { icon: 'fa-table-columns', name: 'Organiser', text: 'Arrange scenarios into programmes on a board or a matrix.', click: 'app.navigate', arg: 'planner' },
+      { icon: 'fa-calendar-check', name: 'Reviews', text: 'See which scenarios are due for review, and record reviews.', click: 'app.navigate', arg: 'reviews' },
+      { icon: 'fa-chart-line', name: 'Insights', text: 'Readiness, the review horizon and a year of activity.', click: 'app.navigate', arg: 'insights' },
+      api.canCreateScenarios() && { icon: 'fa-pen-to-square', name: 'Scenario editor', text: 'Write a new scenario in eight guided steps.', click: 'app.navigate', arg: 'scenario-form-new' },
+      { icon: 'fa-book-open', name: 'Guide', text: 'Step-by-step help for every page, and a one-minute tour.', click: 'guide.openHome' },
+      api.isAdmin() && { icon: 'fa-user-gear', name: 'Users', text: 'Accounts, roles and who can edit each programme.', click: 'app.navigate', arg: 'admin-users' }
     ].filter(Boolean);
     box.innerHTML = `
       <section class="home-section home-explore" aria-labelledby="explore-title">
@@ -400,19 +399,14 @@ const components = {
           </div>
         </div>
         <div class="feature-grid" data-count="${features.length}">
-          ${features.map(f => `
-          <article class="panel feature-card">
-            <div class="feature-shot" aria-hidden="true">
-              <img src="img/home/${f.img}.webp" width="800" height="500" alt="" loading="lazy" decoding="async">
+          ${features.map((f, i) => `
+          <article class="panel feature-card" style="--i: ${i}">
+            <span class="feature-icon" aria-hidden="true"><i class="fa-solid ${f.icon}"></i></span>
+            <div class="feature-text">
+              <h3><button type="button" class="card-link" data-click="${f.click}"${f.arg ? ` data-arg="${f.arg}"` : ''}>${f.name}</button></h3>
+              <p>${f.text}</p>
             </div>
-            <div class="feature-body">
-              <span class="feature-icon" aria-hidden="true"><i class="fa-solid ${f.icon}"></i></span>
-              <div class="feature-text">
-                <h3><button type="button" class="card-link" data-click="${f.click}"${f.arg ? ` data-arg="${f.arg}"` : ''}>${f.name}</button></h3>
-                <p>${f.text}</p>
-              </div>
-              <span class="feature-go" aria-hidden="true"><i class="fa-solid fa-arrow-right"></i></span>
-            </div>
+            <span class="feature-go" aria-hidden="true"><i class="fa-solid fa-arrow-right"></i></span>
           </article>`).join('')}
         </div>
       </section>`;
