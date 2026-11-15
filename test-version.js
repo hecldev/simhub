@@ -150,6 +150,30 @@ test('bumping sets the version everywhere and leaves a passing check', () => {
   assert.ok(fs.readFileSync(path.join(root, 'package.json'), 'utf8').endsWith('}\n'), 'keeps the trailing newline');
 });
 
+test('a feature release moves the compose files and docs to its release line', () => {
+  const root = scratchRepo();
+  fs.mkdirSync(path.join(root, 'deploy'));
+  fs.writeFileSync(path.join(root, 'compose.yaml'), 'image: ghcr.io/authortom/simhub:0.10\n');
+  fs.writeFileSync(path.join(root, 'deploy/compose.https.yaml'), 'image: ghcr.io/authortom/simhub:0.10\n');
+  fs.writeFileSync(path.join(root, 'README.md'), '`ghcr.io/authortom/simhub:0.10` newest; `ghcr.io/authortom/simhub:0.10.0` exact; `ghcr.io/authortom/simhub:latest` main\n');
+  assert.deepEqual(release.check({ root }).problems, []);
+
+  const { moved } = release.bump('minor', { root, date: '2026-12-01' });
+  assert.deepEqual(moved.sort(), ['README.md', 'compose.yaml', 'deploy/compose.https.yaml']);
+  assert.equal(fs.readFileSync(path.join(root, 'compose.yaml'), 'utf8'), 'image: ghcr.io/authortom/simhub:0.11\n');
+  assert.equal(fs.readFileSync(path.join(root, 'README.md'), 'utf8'),
+    '`ghcr.io/authortom/simhub:0.11` newest; `ghcr.io/authortom/simhub:0.11.0` exact; `ghcr.io/authortom/simhub:latest` main\n');
+  assert.deepEqual(release.check({ root }).problems, []);
+
+  // A fix release stays on its line.
+  fs.writeFileSync(path.join(root, 'CHANGELOG.md'), fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').replace('## [Unreleased]\n', '## [Unreleased]\n\n*   A fix.\n'));
+  assert.deepEqual(release.bump('patch', { root, date: '2026-12-02' }).moved, []);
+
+  // Left behind, it's caught.
+  fs.writeFileSync(path.join(root, 'compose.yaml'), 'image: ghcr.io/authortom/simhub:0.10\n');
+  assert.match(release.check({ root }).problems.join(' '), /compose\.yaml points at ghcr\.io\/authortom\/simhub:0\.10/);
+});
+
 test('a failed bump changes nothing', () => {
   const root = scratchRepo();
   const before = release.bump('patch', { root, date: '2026-12-01' }); // empties Unreleased

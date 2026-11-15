@@ -116,8 +116,9 @@ git push -u origin release/v0.11.0  # open a PR, let CI pass, merge it
 ```
 
 `npm run release` sets the version in `package.json`, the MCP server and both
-lockfiles, and turns **Unreleased** into the new version's section (it refuses
-if Unreleased is empty). Then tag the merged commit and push the tag:
+lockfiles, turns **Unreleased** into the new version's section (it refuses if
+Unreleased is empty), and for a feature release moves the compose files and
+docs to the new release line (`:0.10` → `:0.11`). Then tag the merged commit and push the tag:
 
 ```bash
 git switch main && git pull

@@ -9,8 +9,9 @@
 //   npm run release -- notes 0.11.0  print that version's change log section
 //
 // Bumping changes files only: it sets the version in package.json, the MCP
-// server's package.json and both lockfiles, and turns the change log's
-// "Unreleased" section into the new version's. It never commits, tags or
+// server's package.json and both lockfiles, turns the change log's
+// "Unreleased" section into the new version's, and points the compose files
+// and docs at the new release line (":0.10" -> ":0.11") when it changes. It never commits, tags or
 // pushes. Commit it in a pull request; once merged, tag main with v<version>
 // and push the tag, and the publish workflow builds the release.
 
@@ -26,6 +27,12 @@ const FILES = {
   changelog: 'CHANGELOG.md'
 };
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+// Files that tell people which image to run. They name the release line
+// (major.minor), so they follow the newest release's.
+const IMAGE = 'ghcr.io/authortom/simhub';
+const IMAGE_DOCS = ['compose.yaml', 'deploy/compose.https.yaml', 'README.md', 'docs/backup-and-recovery.md'];
+const IMAGE_LINE = new RegExp(`${IMAGE.replace(/[.]/g, '\\.')}:(\\d+\\.\\d+)(?![.\\d])`, 'g');
+const line = (v) => v.split('.').slice(0, 2).join('.');
 const UNRELEASED = '## [Unreleased]';
 
 const read = (rel, root = ROOT) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -101,6 +108,12 @@ function check({ tag = null, root = ROOT } = {}) {
   const changelog = read(FILES.changelog, root);
   if (changelogSection(changelog, 'Unreleased') === null) problems.push(`CHANGELOG.md needs an "${UNRELEASED}" section at the top.`);
   if (changelogSection(changelog, version) === null) problems.push(`CHANGELOG.md has no "## [${version}] - YYYY-MM-DD" section for the current version.`);
+  for (const rel of IMAGE_DOCS) {
+    if (!exists(rel, root)) continue;
+    for (const m of read(rel, root).matchAll(IMAGE_LINE)) {
+      if (SEMVER.test(version || '') && m[1] !== line(version)) problems.push(`${rel} points at ${IMAGE}:${m[1]}, but the current release line is ${line(version)}.`);
+    }
+  }
   if (tag !== null) {
     if (tag !== `v${version}`) problems.push(`The tag is ${tag}, but package.json says ${version}: a release tag must be v${version}. Bump the version with "npm run release" in a pull request, then tag the merged commit.`);
     else if (!changelogSection(changelog, version)) problems.push(`CHANGELOG.md's section for ${version} is empty.`);
@@ -125,7 +138,17 @@ function bump(spec, { root = ROOT, date = new Date().toISOString().slice(0, 10) 
   const changelog = releaseChangelog(read(FILES.changelog, root), version, date);
   for (const rel of [FILES.pkg, FILES.lock, FILES.mcpPkg, FILES.mcpLock]) setJsonVersion(rel, version, root);
   fs.writeFileSync(path.join(root, FILES.changelog), changelog);
-  return { from: current, version };
+  const moved = [];
+  if (line(version) !== line(current)) {
+    for (const rel of IMAGE_DOCS) {
+      if (!exists(rel, root)) continue;
+      const text = read(rel, root);
+      const next = text.replace(IMAGE_LINE, (m, l) => (l === line(current) ? `${IMAGE}:${line(version)}` : m))
+        .replaceAll(`${IMAGE}:${current}`, `${IMAGE}:${version}`);
+      if (next !== text) { fs.writeFileSync(path.join(root, rel), next); moved.push(rel); }
+    }
+  }
+  return { from: current, version, moved };
 }
 
 function main(args) {
@@ -152,8 +175,9 @@ function main(args) {
     console.log('Usage: npm run release -- <x.y.z | patch | minor | major>\n       npm run release -- check [--tag v<x.y.z>]\n       npm run release -- notes [x.y.z]');
     process.exit(cmd ? 0 : 2);
   }
-  const { from, version } = bump(cmd);
-  console.log(`Version ${from} → ${version}: package.json, the MCP server, both lockfiles and CHANGELOG.md updated.
+  const { from, version, moved } = bump(cmd);
+  console.log(`Version ${from} → ${version}: package.json, the MCP server, both lockfiles and CHANGELOG.md updated.${moved.length ? `
+Image references moved to :${line(version)} in ${moved.join(', ')}.` : ''}
 
 Next:
   1. Check CHANGELOG.md's ${version} section reads well; it becomes the GitHub release notes.
