@@ -4,6 +4,12 @@ All notable changes to SimHub are documented in this file, newest first.
 
 ---
 
+## [2026-11-15] - Production Readiness
+
+*   **LLEAP Bulk Export Uses Far Less Memory**: Exporting many scenarios for LLEAP now builds and sends one theme at a time instead of holding the whole ZIP (up to 1 GB, briefly twice over) in memory, so a large export can no longer exhaust a small container. The size is checked before the download starts, from the files on disk, and the limit is now 500 MB by default (`SIMHUB_MAX_BULK_EXPORT_MB` to change it).
+*   **Programmes Can't Be Overwritten by Accident**: `POST /api/programmes` with the id of an existing programme now returns 409 instead of replacing it and emptying its scenario list. Scripts that deliberately rebuild a programme add `?replace=true`; the app itself never sends an id, so nothing changes in the UI.
+*   **Faster Library Pages for Large Libraries**: The scenario list, Insights, the iRIS import's code check and the backup export reuse scenarios already read from disk while their files are unchanged, rather than reading and parsing every file on every page load.
+
 ## [2026-11-14] - Home Page
 
 *   **A New Home Page**: The page you land on after signing in has been redesigned to be more welcoming and quicker to find your way from, on a desktop or an iPad. It opens with a **welcome sheet**: the greeting, a line on what your library holds, the search, and (for Admins) the library tools, beside a picture of a faculty brief, with the four figures along its foot. Under it, **Jump back in** shows the last four scenarios you opened on this device as tiles with their code, programme and timings; until you've opened one, it shows **Latest in the library** instead. Programmes follow as before. At the foot, **Explore SimHub** has a simple card for each page you can use (Organiser, Reviews, Insights, the scenario editor, the Guide and Users, depending on your role), each with an icon and a line on what it's for. While you search, the results sit straight under the search box. The hero's picture is made by `scripts/capture-home-art.js`.
