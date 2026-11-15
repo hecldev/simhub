@@ -330,6 +330,7 @@ sign-in** (a code from an authenticator app) from the account menu, and
 | `SIMHUB_SEED_DEFAULT_ADMIN` | `1` | `0` starts a new install with a one-time setup code instead of `admin@simhub.local` |
 | `SIMHUB_AUDIT_STDOUT` | `1` | `0` keeps audit entries out of stdout |
 | `SIMHUB_DATA_DIR` | `./data` | Where all data is kept |
+| `SIMHUB_MAX_BULK_EXPORT_MB` | `500` | Largest LLEAP bulk export (ZIP of themes) |
 | `SIMHUB_BACKUP_KEY(_FILE)` | *(unset)* | Key for encrypted backups |
 
 Copy [`.env.example`](.env.example) to `.env` and adjust. Everything else —

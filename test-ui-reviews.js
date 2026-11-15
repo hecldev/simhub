@@ -80,7 +80,7 @@ async function run() {
     const res = await api('POST', '/api/scenarios', s, token);
     if (res.status !== 201) throw new Error(`Fixture ${s.id}: ${res.status} ${JSON.stringify(res.body)}`);
   }
-  await api('POST', '/api/programmes', PROG, token);
+  await api('POST', '/api/programmes?replace=true', PROG, token);
 
   const browser = await puppeteer.launch({ executablePath: chromePath, headless: 'new', defaultViewport: { width: 1280, height: 860 } });
   const page = await browser.newPage();

@@ -938,6 +938,34 @@ function readScenario(scenarioId) {
   return fs.existsSync(filePath) ? readJsonSafe(filePath) : null;
 }
 
+// Every live scenario, parsed. List pages call this on every load, so parsed
+// files are kept and reused while unchanged: a stat per file instead of a
+// read and parse. The key includes the inode, which writeJsonAtomic's rename
+// always changes, so saves, restores and seeding are picked up at once.
+// The objects are shared between requests: read them, never modify them
+// (readScenario gives a private copy to change).
+const scenarioCache = new Map(); // file name -> { key, data }
+function allScenarios() {
+  const out = [];
+  const seen = new Set();
+  for (const file of fs.readdirSync(SCENARIOS_DIR)) {
+    if (!file.endsWith('.json')) continue;
+    const full = path.join(SCENARIOS_DIR, file);
+    let st;
+    try { st = fs.statSync(full); } catch { continue; } // deleted meanwhile
+    seen.add(file);
+    const key = `${st.ino}:${st.size}:${st.mtimeMs}`;
+    let entry = scenarioCache.get(file);
+    if (!entry || entry.key !== key) {
+      entry = { key, data: readJsonSafe(full) };
+      scenarioCache.set(file, entry);
+    }
+    if (entry.data) out.push(entry.data);
+  }
+  for (const file of scenarioCache.keys()) if (!seen.has(file)) scenarioCache.delete(file);
+  return out;
+}
+
 function isDraft(scenario) {
   return !!(scenario && scenario.review && scenario.review.status === 'draft');
 }
@@ -1484,11 +1512,7 @@ app.get('/api/audit/verify', authenticate, requireAdmin, (req, res) => {
 app.get('/api/scenarios', authenticate, (req, res) => {
   try {
     const liveUser = getLiveUser(req);
-    const files = fs.readdirSync(SCENARIOS_DIR);
-    const scenarios = files
-      .filter(file => file.endsWith('.json'))
-      .map(file => readJsonSafe(path.join(SCENARIOS_DIR, file)))
-      .filter(Boolean)
+    const scenarios = allScenarios()
       // Drafts are only listed for people who can edit (and so review) them.
       .filter(data => !isDraft(data) || userCanEditScenario(liveUser, data.id))
       .map(data => {
@@ -1530,10 +1554,7 @@ app.get('/api/scenarios', authenticate, (req, res) => {
 app.get('/api/insights', authenticate, (req, res) => {
   try {
     const liveUser = getLiveUser(req);
-    const scenarios = fs.readdirSync(SCENARIOS_DIR)
-      .filter(file => file.endsWith('.json'))
-      .map(file => readJsonSafe(path.join(SCENARIOS_DIR, file)))
-      .filter(Boolean)
+    const scenarios = allScenarios()
       .filter(data => !isDraft(data) || userCanEditScenario(liveUser, data.id))
       .map(data => insightsModel.facts(data, rules));
     res.json({ today: todayIso(), scenarios });
@@ -2416,9 +2437,12 @@ app.post('/api/scenarios/:id/files/:fileId/transfer', authenticate, (req, res) =
 // can view a scenario can export it. Importing a .thx creates a draft.
 
 const lleap = require('./exporters/laerdal-lleap');
-const { createZip } = require('./exporters/zip');
+const { ZipWriter } = require('./exporters/zip');
 const MAX_BULK_EXPORT = 200;
-const MAX_BULK_BYTES = 1024 * 1024 * 1024;
+// The bulk export streams one theme at a time, so memory stays at about one
+// theme whatever this is; the cap bounds download size and build time.
+// Override with SIMHUB_MAX_BULK_EXPORT_MB.
+const MAX_BULK_BYTES = (Number(process.env.SIMHUB_MAX_BULK_EXPORT_MB) > 0 ? Number(process.env.SIMHUB_MAX_BULK_EXPORT_MB) : 500) * 1024 * 1024;
 const MAX_IMPORT_BYTES = 200 * 1024 * 1024;
 
 // The scenario's attached files with their content, for the Labs folder.
@@ -2469,20 +2493,47 @@ const csvCell = (v) => {
   return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
 };
 
+// Total size of the files a theme would carry in its Labs folder.
+function labFileBytes(scenarioId) {
+  let total = 0;
+  for (const file of readManifest(scenarioId)) {
+    if (!lleap.LAB_TYPES.includes(file.type)) continue;
+    try { total += fs.statSync(fileBlobPath(scenarioId, file)).size; } catch { /* missing blob: not exported */ }
+  }
+  return total;
+}
+
+// Write a chunk, waiting for the client to catch up when the socket's buffer
+// is full. Resolves false if the client has gone away.
+function writeChunk(res, chunk) {
+  if (res.destroyed) return Promise.resolve(false);
+  if (res.write(chunk)) return Promise.resolve(true);
+  return new Promise(resolve => {
+    const done = (ok) => { res.off('drain', onDrain); res.off('close', onClose); resolve(ok); };
+    const onDrain = () => done(true);
+    const onClose = () => done(false);
+    res.on('drain', onDrain);
+    res.on('close', onClose);
+  });
+}
+
 // Body: { scenarioIds: [id], versions?: { [id]: seq } }. Scenarios that can't
 // be exported are listed in the manifest, not silently dropped.
-app.post('/api/export/lleap', authenticate, (req, res) => {
+//
+// Two passes so memory stays at about one theme: the first resolves each
+// scenario, checks it can export and estimates its size from the files on
+// disk (refusing an oversized export before anything is sent); the second
+// builds each theme, streams it into the ZIP and lets it go.
+app.post('/api/export/lleap', authenticate, async (req, res) => {
   const ids = Array.isArray(req.body?.scenarioIds) ? [...new Set(req.body.scenarioIds.map(String))] : [];
   const versions = req.body?.versions && typeof req.body.versions === 'object' ? req.body.versions : {};
   if (!ids.length) return res.status(400).json({ error: 'Choose at least one scenario to export.' });
   if (ids.length > MAX_BULK_EXPORT) return res.status(400).json({ error: `Export up to ${MAX_BULK_EXPORT} scenarios at a time.` });
 
   const liveUser = getLiveUser(req);
-  const entries = [];
   const rows = [['File', 'Code', 'Title', 'Version', 'Phases', 'Exported', 'Notes']];
-  const used = new Set();
-  let total = 0;
-  const now = new Date();
+  const ready = [];
+  let estimate = 0;
   for (const id of ids) {
     const live = readScenario(id);
     if (!live || (isDraft(live) && !userCanEditScenario(liveUser, id))) {
@@ -2496,34 +2547,70 @@ app.post('/api/export/lleap', authenticate, (req, res) => {
       continue;
     }
     const scenario = snap ? { ...snap.scenario, id } : live;
-    try {
-      const theme = lleap.buildTheme(scenario, scenarioAttachments(id), { ...exportMeta(req, scenario, seq), exportedAt: now });
-      let name = theme.fileName;
-      for (let n = 2; used.has(name.toLowerCase()); n++) name = theme.fileName.replace(/\.thx$/, ` (${n}).thx`);
-      used.add(name.toLowerCase());
-      total += theme.buffer.length;
-      if (total > MAX_BULK_BYTES) return res.status(413).json({ error: 'The export is over 1 GB. Export fewer scenarios at a time.' });
-      entries.push({ name, data: theme.buffer, date: now, store: true });
-      const notes = theme.problems.map(p => p.message);
-      if (theme.skippedFiles.length) notes.push(`Not included (LLEAP shows only PDF, PNG and JPEG): ${theme.skippedFiles.join(', ')}`);
-      rows.push([name, scenario.code, scenario.title, versionLabel(scenario), (scenario.progression || []).length, 'Yes', notes.join(' ')]);
-    } catch (err) {
-      rows.push(['', scenario.code, scenario.title, versionLabel(scenario), (scenario.progression || []).length, 'No', (err.problems || [{ message: err.message }]).filter(p => p.level !== 'warning').map(p => p.message).join(' ')]);
+    const errors = lleap.exportProblems(scenario).filter(p => p.level === 'error');
+    if (errors.length) {
+      rows.push(['', scenario.code, scenario.title, versionLabel(scenario), (scenario.progression || []).length, 'No', errors.map(p => p.message).join(' ')]);
+      continue;
     }
+    estimate += lleap.estimateThemeBytes(scenario, labFileBytes(id));
+    ready.push({ id, seq, scenario, row: rows.push(null) - 1 });
   }
-  if (!entries.length) {
+  if (!ready.length) {
     return res.status(409).json({ error: 'None of the chosen scenarios could be exported.', rows: rows.slice(1) });
   }
-  // UTF-8 BOM so Excel reads names with accents correctly.
-  entries.push({ name: 'manifest.csv', data: '\ufeff' + rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n', date: now });
+  if (estimate > MAX_BULK_BYTES) {
+    const mb = (n) => Math.ceil(n / (1024 * 1024));
+    return res.status(413).json({ error: `The export would be about ${mb(estimate)} MB, over the ${mb(MAX_BULK_BYTES)} MB limit. Export fewer scenarios at a time.` });
+  }
+
+  const now = new Date();
   const stamp = todayIso();
   res.setHeader('Content-Type', 'application/zip');
   res.setHeader('Content-Disposition', attachmentHeader(`SimHub LLEAP themes ${stamp}.zip`));
   res.setHeader('Cache-Control', 'private, no-store');
-  res.setHeader('X-Export-Count', String(entries.length - 1));
-  res.setHeader('X-Export-Skipped', String(rows.length - 1 - (entries.length - 1)));
-  audit.record('export.lleap_bulk', req, { target: { scenarioIds: ids }, details: { exported: entries.length - 1, bytes: total } });
-  res.send(createZip(entries));
+  res.setHeader('X-Export-Count', String(ready.length));
+  res.setHeader('X-Export-Skipped', String(ids.length - ready.length));
+
+  const zip = new ZipWriter();
+  const used = new Set();
+  let exported = 0;
+  let total = 0;
+  try {
+    for (const item of ready) {
+      const { id, seq, scenario } = item;
+      let parts;
+      try {
+        const theme = lleap.buildTheme(scenario, scenarioAttachments(id), { ...exportMeta(req, scenario, seq), exportedAt: now });
+        let name = theme.fileName;
+        for (let n = 2; used.has(name.toLowerCase()); n++) name = theme.fileName.replace(/\.thx$/, ` (${n}).thx`);
+        used.add(name.toLowerCase());
+        parts = zip.add({ name, data: theme.buffer, date: now, store: true });
+        total += theme.buffer.length;
+        exported++;
+        const notes = theme.problems.map(p => p.message);
+        if (theme.skippedFiles.length) notes.push(`Not included (LLEAP shows only PDF, PNG and JPEG): ${theme.skippedFiles.join(', ')}`);
+        rows[item.row] = [name, scenario.code, scenario.title, versionLabel(scenario), (scenario.progression || []).length, 'Yes', notes.join(' ')];
+      } catch (err) {
+        // Checked in the first pass, so only something unexpected lands here;
+        // the manifest (written last) records it.
+        rows[item.row] = ['', scenario.code, scenario.title, versionLabel(scenario), (scenario.progression || []).length, 'No', (err.problems || [{ message: err.message }]).filter(p => p.level !== 'warning').map(p => p.message).join(' ')];
+        continue;
+      }
+      for (const part of parts) if (!await writeChunk(res, part)) return;
+    }
+    // UTF-8 BOM so Excel reads names with accents correctly.
+    const manifest = '\ufeff' + rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+    for (const part of [...zip.add({ name: 'manifest.csv', data: manifest, date: now }), ...zip.finish()]) {
+      if (!await writeChunk(res, part)) return;
+    }
+    res.end();
+    audit.record('export.lleap_bulk', req, { target: { scenarioIds: ids }, details: { exported, bytes: total } });
+  } catch (err) {
+    // Headers (and maybe part of the ZIP) are already sent; cut the download
+    // short so the client sees a failure rather than a truncated ZIP.
+    console.error('LLEAP bulk export failed:', err);
+    res.destroy(err);
+  }
 });
 
 const rawImport = express.raw({ type: () => true, limit: MAX_IMPORT_BYTES });
@@ -2631,10 +2718,8 @@ function cleanIrisPages(pages) {
 // Every live scenario's code (upper-cased) with its id and title.
 function existingScenarioCodes() {
   const map = new Map();
-  for (const file of fs.readdirSync(SCENARIOS_DIR)) {
-    if (!file.endsWith('.json')) continue;
-    const data = readJsonSafe(path.join(SCENARIOS_DIR, file));
-    if (data && data.code) map.set(String(data.code).toUpperCase(), { id: data.id, code: data.code, title: data.title || '' });
+  for (const data of allScenarios()) {
+    if (data.code) map.set(String(data.code).toUpperCase(), { id: data.id, code: data.code, title: data.title || '' });
   }
   return map;
 }
@@ -2902,6 +2987,13 @@ app.post('/api/programmes', authenticate, requireAdmin, (req, res) => {
   if (categoryError) return res.status(400).json({ error: categoryError });
 
   const filePath = path.join(PROGRAMMES_DIR, `${prog.id}.json`);
+  // Creating never silently replaces a programme (and its scenario list).
+  // Scripts that rebuild fixed programmes, like the test suites, opt in with
+  // ?replace=true; everyone else edits with PUT.
+  const replace = req.query.replace === 'true' || req.query.replace === '1';
+  if (fs.existsSync(filePath) && !replace) {
+    return res.status(409).json({ error: 'A programme with that id already exists.' });
+  }
 
   try {
     writeJsonAtomic(filePath, prog);
@@ -3528,11 +3620,7 @@ app.delete('/api/recycle-bin/:id', authenticate, requireAdmin, (req, res) => {
 // Export backups
 app.get('/api/backup/export', authenticate, requireAdmin, (req, res) => {
   try {
-    const files = fs.readdirSync(SCENARIOS_DIR);
-    const scenarios = files
-      .filter(file => file.endsWith('.json'))
-      .map(file => readJsonSafe(path.join(SCENARIOS_DIR, file)))
-      .filter(Boolean);
+    const scenarios = allScenarios();
 
     const backup = {
       source: 'SimHub',

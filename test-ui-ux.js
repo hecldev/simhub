@@ -53,8 +53,8 @@ async function run() {
   for (const s of [SHARED, LOOSE]) await api('DELETE', `/api/scenarios/${s.id}`, null, token);
   await api('POST', '/api/scenarios', SHARED, token);
   await api('POST', '/api/scenarios', LOOSE, token);
-  await api('POST', '/api/programmes', { id: 'prog_uxqa_a', name: 'UXQA Programme A', scenarioIds: [SHARED.id] }, token);
-  await api('POST', '/api/programmes', { id: 'prog_uxqa_b', name: 'UXQA Programme B', scenarioIds: [SHARED.id] }, token);
+  await api('POST', '/api/programmes?replace=true', { id: 'prog_uxqa_a', name: 'UXQA Programme A', scenarioIds: [SHARED.id] }, token);
+  await api('POST', '/api/programmes?replace=true', { id: 'prog_uxqa_b', name: 'UXQA Programme B', scenarioIds: [SHARED.id] }, token);
 
   const browser = await puppeteer.launch({ executablePath: chromePath, headless: 'new', defaultViewport: { width: 1022, height: 800 } });
   const page = await browser.newPage();

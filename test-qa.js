@@ -328,8 +328,10 @@ async function runTests() {
     // TEST 8c: Programme organiser (membership changes, duplicate)
     // -------------------------------------------------------------
     console.log('\nTesting Programme Organiser...');
-    const progA = (await request('/api/programmes', 'POST', { id: 'prog_qa_a', name: 'QA Programme A', scenarioIds: [] }, adminToken)).body;
-    const progB = (await request('/api/programmes', 'POST', { id: 'prog_qa_b', name: 'QA Programme B', scenarioIds: [] }, adminToken)).body;
+    const progA = (await request('/api/programmes?replace=true', 'POST', { id: 'prog_qa_a', name: 'QA Programme A', scenarioIds: [] }, adminToken)).body;
+    const progB = (await request('/api/programmes?replace=true', 'POST', { id: 'prog_qa_b', name: 'QA Programme B', scenarioIds: [] }, adminToken)).body;
+    const progDup = await request('/api/programmes', 'POST', { id: 'prog_qa_a', name: 'Overwrite attempt', scenarioIds: [] }, adminToken);
+    assert(progDup.status === 409, 'Creating a programme with an existing id is refused without ?replace=true');
     await request('/api/scenarios', 'POST', { id: 'scenario_qa_two', code: 'QA-TWO', title: 'QA Two' }, adminToken);
     const progIds = async (id) => (await request('/api/programmes', 'GET', null, adminToken)).body.find(p => p.id === id).scenarioIds;
     const membership = (body, token = adminToken) => request('/api/programmes/membership', 'POST', body, token);
@@ -411,7 +413,7 @@ async function runTests() {
     assert((await request('/api/backup/export', 'GET', null, apiKey)).status === 403, 'An API key cannot export backups');
     assert((await request('/api/scenarios/scenario_qa_test', 'DELETE', null, apiKey)).status === 403, 'An API key can never delete');
 
-    const draftProg = (await request('/api/programmes', 'POST', { id: 'prog_qa_drafts', name: 'QA Drafts', scenarioIds: [] }, adminToken)).body;
+    const draftProg = (await request('/api/programmes?replace=true', 'POST', { id: 'prog_qa_drafts', name: 'QA Drafts', scenarioIds: [] }, adminToken)).body;
     const draftRes = await request('/api/scenarios', 'POST', {
       id: 'scenario_should_be_ignored', code: 'QA-DRAFT', title: 'QA Draft from an agent', version: '0.1',
       overview: { summary: 'Drafted by an agent.', duration: 15 }, programmeId: draftProg.id
@@ -509,7 +511,7 @@ async function runTests() {
 
     // An Editor's draft waits outside its programme, stays editable by them,
     // and joins the programme when they mark it ready.
-    const edProg = (await request('/api/programmes', 'POST', { id: 'prog_qa_editor', name: 'QA Editor programme', scenarioIds: [] }, adminToken)).body;
+    const edProg = (await request('/api/programmes?replace=true', 'POST', { id: 'prog_qa_editor', name: 'QA Editor programme', scenarioIds: [] }, adminToken)).body;
     await request('/api/users', 'POST', { email: 'qa.editor@simhub.local', name: 'QA Editor', role: 'Editor', password: 'QaEditor123!', programmeIds: [edProg.id] }, adminToken);
     const edLogin = await ensureRotatedLogin(BASE_URL, 'qa.editor@simhub.local', 'QaEditor123!');
     const editorToken = edLogin.body?.token;
@@ -706,7 +708,7 @@ async function runTests() {
     assert(reordered.status === 200 && reordered.body[0].id === allCats[allCats.length - 1].id, 'Categories can be reordered');
     assert((await request('/api/categories/reorder', 'POST', { ids: [catA.body.id] }, adminToken)).status === 400, 'Reordering must list every category');
 
-    const catProg = await request('/api/programmes', 'POST', { id: 'prog_qa_cat', name: 'QA Categorised', categoryId: catA.body.id, scenarioIds: [] }, adminToken);
+    const catProg = await request('/api/programmes?replace=true', 'POST', { id: 'prog_qa_cat', name: 'QA Categorised', categoryId: catA.body.id, scenarioIds: [] }, adminToken);
     assert(catProg.status === 201 && catProg.body.categoryId === catA.body.id, 'A programme can belong to a category');
     assert((await request('/api/programmes/prog_qa_cat', 'PUT', { name: 'QA Categorised', categoryId: 'cat_missing', scenarioIds: [] }, adminToken)).status === 400, 'Unknown categories are refused');
     const moved = await request('/api/programmes/prog_qa_cat', 'PUT', { name: 'QA Categorised', categoryId: catB.body.id, scenarioIds: [] }, adminToken);
@@ -908,7 +910,7 @@ async function runTests() {
     // Deleting a programme takes it out of Editors' allocations, so a later
     // programme with the same id doesn't hand them edit rights again.
     const gpId = `prog_qa_grant_${Date.now()}`;
-    await request('/api/programmes', 'POST', { id: gpId, name: 'QA grant check', scenarioIds: [] }, adminToken);
+    await request('/api/programmes?replace=true', 'POST', { id: gpId, name: 'QA grant check', scenarioIds: [] }, adminToken);
     const gpEmail = `qa.grant.${Date.now()}@simhub.local`;
     await request('/api/users', 'POST', { email: gpEmail, name: 'QA Grant', role: 'Editor', password: 'QaGrant123!', programmeIds: [gpId] }, adminToken);
     await request(`/api/programmes/${gpId}`, 'DELETE', null, adminToken);
