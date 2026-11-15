@@ -4,19 +4,21 @@
 # plain Alpine Node base keeps the final image small. Everything mutable lives
 # under /app/data, which should be mounted as a volume.
 #
-# Runtime: Node.js 24, the Active LTS line (supported until April 2028). See
+# Runtime: Node.js 24, an LTS line (supported until April 2028), the same
+# version CI tests on. Use even-numbered (LTS) releases only: odd ones such as
+# 25 are short-lived and stop getting security fixes after six months. See
 # SECURITY.md for how base-image and Node updates are kept within their
 # patch deadlines; Dependabot proposes new base images weekly.
 
 # --- Dependencies -----------------------------------------------------------
-FROM node:25-alpine AS deps
+FROM node:24-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 # --ignore-scripts: no install-time code from dependencies runs in the build.
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 # --- Runtime ----------------------------------------------------------------
-FROM node:25-alpine
+FROM node:24-alpine
 
 ENV NODE_ENV=production
 WORKDIR /app

@@ -34,6 +34,10 @@ services:
       SIMHUB_SESSION_MAX_HOURS: ${SIMHUB_SESSION_MAX_HOURS:-12}
       # Optional first administrator (otherwise use the setup code in the log).
       SIMHUB_ADMIN_EMAIL: ${SIMHUB_ADMIN_EMAIL:-}
+      # Off for a reachable server: the default admin@simhub.local account's
+      # password is published in the README, so whoever signed in first
+      # would own a new install. The setup code (above) is used instead.
+      SIMHUB_SEED_DEFAULT_ADMIN: ${SIMHUB_SEED_DEFAULT_ADMIN:-0}
       SIMHUB_ADMIN_PASSWORD_FILE: ${SIMHUB_ADMIN_PASSWORD_FILE:-}
     volumes:
       - simhub-data:/app/data

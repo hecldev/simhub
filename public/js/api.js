@@ -41,6 +41,7 @@ const api = {
       if (Array.isArray(errData.missing)) error.missing = errData.missing;
       if (errData.field) error.field = errData.field;
       if (errData.restart) error.restart = true;
+      if (errData.conflict) error.conflict = true;
       throw error;
     }
     

@@ -5,7 +5,7 @@
 // AI agents can see the exact shape (every field carries a description written
 // for that reader), and it backs POST /api/scenarios/validate.
 //
-// Server-owned fields (`review`, `deletedAt`, `createdAt`, `reviewLog`) are
+// Server-owned fields (`review`, `deletedAt`, `createdAt`, `updatedAt`, `reviewLog`) are
 // not part of the schema: the server strips them from requests and manages
 // them itself.
 
@@ -240,9 +240,10 @@ const SCENARIO_SCHEMA = {
 
 // Fields the server owns. They are stripped from requests before validation
 // and never taken from a client.
-// createdAt is when the scenario was first saved in SimHub; reviewLog is its
+// createdAt is when the scenario was first saved in SimHub; updatedAt is its
+// last save (used to refuse an edit made to an out-of-date copy); reviewLog is its
 // review history (reviews recorded and due dates moved), oldest first.
-const SERVER_OWNED_FIELDS = ['review', 'deletedAt', 'createdAt', 'reviewLog'];
+const SERVER_OWNED_FIELDS = ['review', 'deletedAt', 'createdAt', 'updatedAt', 'reviewLog'];
 
 function typeOf(value) {
   if (value === null) return 'null';

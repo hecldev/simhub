@@ -3671,6 +3671,9 @@ const components = {
     // older). New scenarios and drafts can be saved as a draft or marked ready.
     this.editorMode = !existingData ? 'new' : existingData.review?.status === 'draft' ? 'draft' : 'live';
     this.editorIntendedProgrammeId = existingData?.review?.intendedProgrammeId || null;
+    // The saved version this edit starts from. Sent with each save so the
+    // server can refuse it if someone else has saved in the meantime.
+    this.editorBaseUpdatedAt = existingData?.updatedAt || null;
 
     // Keep statuses and hints live while the author types or adds and
     // removes rows (clicks settle first, hence the deferred update). Editing
@@ -4390,6 +4393,7 @@ const components = {
     const isNew = !payload.id;
     const body = { ...payload, id: payload.id || `scenario_${Date.now()}` };
     if (saveAs !== 'live') body.saveAs = saveAs;
+    if (!isNew) body.baseUpdatedAt = this.editorBaseUpdatedAt || null;
 
     // Editors creating a scenario must attach it to one of their programmes;
     // the server validates this against their actual allocations.
@@ -4411,6 +4415,7 @@ const components = {
     try {
       const saved = isNew ? await api.createScenario(body) : await api.updateScenario(body.id, body);
       const id = saved?.id || body.id;
+      this.editorBaseUpdatedAt = saved?.updatedAt || null;
       if (stay) {
         // Keep working: the editor now edits the saved scenario.
         document.getElementById('form-scenario-id').value = id;
@@ -4442,7 +4447,10 @@ const components = {
         this.viewScenarioDetail(id);
       }
     } catch (err) {
-      if (Array.isArray(err.errors) && err.errors.length) this.showEditorErrors(err.errors);
+      // Someone else saved first. The editor stays open with this person's
+      // work intact, so nothing typed is lost.
+      if (err.conflict) app.showToast(err.message, 'error', 12000);
+      else if (Array.isArray(err.errors) && err.errors.length) this.showEditorErrors(err.errors);
       else if (Array.isArray(err.missing) && err.missing.length) {
         this.showEditorErrors(err.missing.map(m => ({ path: m.path, message: m.message })), { title: 'Details needed before it can be marked ready', offerDraft: true });
       } else app.showToast(`Couldn’t save the scenario: ${err.message}`, 'error');

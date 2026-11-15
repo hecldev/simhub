@@ -878,6 +878,45 @@ async function runTests() {
     }
 
     // -------------------------------------------------------------
+    // ROBUSTNESS: malformed requests, edit conflicts, stale grants
+    // -------------------------------------------------------------
+    console.log('\n--- Robustness ---');
+    const noBody = await new Promise((resolve) => {
+      const r = http.request(`${BASE_URL}/api/login`, { method: 'POST' }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+      r.end();
+    });
+    assert(noBody === 400, 'A request with no body is answered 400, not a server error');
+    const unknownPost = await request('/api/no-such-endpoint', 'POST', {}, adminToken);
+    assert(unknownPost.status === 404 && unknownPost.body.error === 'API endpoint not found.', 'An unknown API path answers JSON for every method');
+
+    // An edit made to an out-of-date copy is refused, so it can't silently
+    // undo a save made in between (such as a review recorded elsewhere).
+    const cfCreate = await request('/api/scenarios', 'POST', { code: 'QA-CONFLICT', title: 'QA conflict check' }, adminToken);
+    const cfId = cfCreate.body.id;
+    const cfOpened = (await request(`/api/scenarios/${cfId}`, 'GET', null, adminToken)).body;
+    assert(typeof cfOpened.updatedAt === 'string', 'A saved scenario carries the time of its last save');
+    const cfFirst = await request(`/api/scenarios/${cfId}`, 'PUT', { ...cfOpened, title: 'First save', baseUpdatedAt: cfOpened.updatedAt }, adminToken);
+    assert(cfFirst.status === 200 && cfFirst.body.updatedAt !== cfOpened.updatedAt, 'A save made to the latest copy succeeds and moves updatedAt on');
+    const cfStale = await request(`/api/scenarios/${cfId}`, 'PUT', { ...cfOpened, title: 'Stale save', baseUpdatedAt: cfOpened.updatedAt }, adminToken);
+    assert(cfStale.status === 409 && cfStale.body.conflict === true, 'A save made to an out-of-date copy is refused as a conflict');
+    assert((await request(`/api/scenarios/${cfId}`, 'GET', null, adminToken)).body.title === 'First save', 'The refused save changes nothing');
+    const cfScript = await request(`/api/scenarios/${cfId}`, 'PUT', { ...cfOpened, title: 'Script save' }, adminToken);
+    assert(cfScript.status === 200, 'Clients that do not send a base version (scripts, API keys) still save');
+    await request(`/api/scenarios/${cfId}`, 'DELETE', null, adminToken);
+    await request(`/api/recycle-bin/${cfId}`, 'DELETE', null, adminToken);
+
+    // Deleting a programme takes it out of Editors' allocations, so a later
+    // programme with the same id doesn't hand them edit rights again.
+    const gpId = `prog_qa_grant_${Date.now()}`;
+    await request('/api/programmes', 'POST', { id: gpId, name: 'QA grant check', scenarioIds: [] }, adminToken);
+    const gpEmail = `qa.grant.${Date.now()}@simhub.local`;
+    await request('/api/users', 'POST', { email: gpEmail, name: 'QA Grant', role: 'Editor', password: 'QaGrant123!', programmeIds: [gpId] }, adminToken);
+    await request(`/api/programmes/${gpId}`, 'DELETE', null, adminToken);
+    const gpUser = (await request('/api/users', 'GET', null, adminToken)).body.find(u => u.email === gpEmail);
+    assert(gpUser && !gpUser.programmeIds.includes(gpId), 'Deleting a programme removes it from Editors’ allocations');
+    await request(`/api/users/${encodeURIComponent(gpEmail)}`, 'DELETE', null, adminToken);
+
+    // -------------------------------------------------------------
     // SUMMARY OF INTEGRATION TEST
     // -------------------------------------------------------------
     console.log('\n=== QA INTEGRATION TEST COMPLETE ===');

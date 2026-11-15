@@ -96,13 +96,13 @@ const samPhillipsScenario = {
       moulage: 'Sweat on forehead. Left calf has redness and swelling applied (moulage or makeup).'
     },
     equipment: [
-      { checked: true, category: 'Airway / Breathing', item: 'Non-rebreathe mask + tubing', qty: '1' },
-      { checked: true, category: 'Airway / Breathing', item: 'Nasal cannula', qty: '1' },
-      { checked: true, category: 'Circulation', item: '12-lead ECG machine & electrodes', qty: '1' },
-      { checked: true, category: 'Circulation', item: 'IV cannulation pack & blood tubes', qty: '2' },
-      { checked: true, category: 'Circulation', item: 'Saline flushes', qty: '5' },
-      { checked: true, category: 'Diagnostics', item: 'Blood gas syringe and machine', qty: '2' },
-      { checked: true, category: 'Personal Protective Equipment', item: 'Gloves and aprons', qty: '1 pack' }
+      { category: 'Airway / Breathing', item: 'Non-rebreathe mask + tubing', qty: '1' },
+      { category: 'Airway / Breathing', item: 'Nasal cannula', qty: '1' },
+      { category: 'Circulation', item: '12-lead ECG machine & electrodes', qty: '1' },
+      { category: 'Circulation', item: 'IV cannulation pack & blood tubes', qty: '2' },
+      { category: 'Circulation', item: 'Saline flushes', qty: '5' },
+      { category: 'Diagnostics', item: 'Blood gas syringe and machine', qty: '2' },
+      { category: 'Personal Protective Equipment', item: 'Gloves and aprons', qty: '1 pack' }
     ],
     medications: [
       { drug: 'Enoxaparin (Treatment Dose)', route: 'SC', strength: '120 mg / 0.8 mL pre-filled syringe (based on 1.5mg/kg for 87kg)', notes: 'Check weight and allergies before giving' },

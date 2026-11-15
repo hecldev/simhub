@@ -208,6 +208,30 @@ async function run() {
     r = await call(A.base, 'POST', '/api/login/mfa', { body: { mfaToken: t2, code: '123456' } });
     check(r.status === 401 && r.body?.restart === true, 'Too many wrong codes end the attempt');
 
+    // Each correct password used to reset the limit and buy five more
+    // guesses, so the code could be guessed over enough sign-ins. A fresh
+    // account, so the limits it reaches don't affect the tests below.
+    const guesser = { email: 'guesser@example.org', password: 'guesser-passphrase' };
+    await call(A.base, 'POST', '/api/users', { token: bossToken, body: { email: guesser.email, name: 'Guesser', role: 'Read-Only', password: 'guesser-temp-pass' } });
+    let g = await call(A.base, 'POST', '/api/login', { body: { email: guesser.email, password: 'guesser-temp-pass' } });
+    const gToken = g.body?.token;
+    await call(A.base, 'POST', '/api/me/password', { token: gToken, body: { currentPassword: 'guesser-temp-pass', newPassword: guesser.password } });
+    const gSecret = (await call(A.base, 'POST', '/api/me/mfa/setup', { token: gToken })).body?.secret;
+    await call(A.base, 'POST', '/api/me/mfa/enable', { token: gToken, body: { code: totp.codeAt(gSecret, totp.counterAt(Date.now())) } });
+    let wrongCodesTried = 0;
+    for (let i = 0; i < 4; i++) {
+      g = await call(A.base, 'POST', '/api/login', { body: guesser });
+      if (!g.body?.mfaToken) break;
+      for (let k = 0; k < 3; k++) {
+        const step = await call(A.base, 'POST', '/api/login/mfa', { body: { mfaToken: g.body.mfaToken, code: '000000' } });
+        // A wrong code that was actually checked (not an ended attempt).
+        if (step.status === 401 && !step.body?.restart) wrongCodesTried++;
+      }
+    }
+    check(wrongCodesTried === 10, 'Wrong codes are limited per account, however many times the password is entered');
+    g = await call(A.base, 'POST', '/api/login', { body: guesser });
+    check(g.status === 429 && !g.body?.mfaToken, 'At the limit, even the right password cannot start another attempt');
+
     // ------------------------------------------------------------------
     console.log('\nBrowser: two-step sign-in screens');
     if (chromePath) {

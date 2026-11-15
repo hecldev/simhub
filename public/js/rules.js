@@ -825,7 +825,7 @@
   // duplicating in the Organiser. Attached files are not copied.
   function copyForNewScenario(source, { today, author } = {}) {
     const s = JSON.parse(JSON.stringify(source || {}));
-    for (const key of ['id', 'review', 'deletedAt', 'createdAt', 'reviewLog']) delete s[key];
+    for (const key of ['id', 'review', 'deletedAt', 'createdAt', 'updatedAt', 'reviewLog']) delete s[key];
     normaliseDebrief(s);
     s.id = '';
     s.title = s.title ? `${s.title} (copy)` : '';
