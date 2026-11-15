@@ -222,7 +222,7 @@ docker run -d --name simhub \
   -p 3000:3000 \
   -v simhub-data:/app/data \
   --restart unless-stopped \
-  ghcr.io/authortom/simhub:latest
+  ghcr.io/authortom/simhub:0.10
 ```
 
 Updating:
@@ -232,14 +232,22 @@ docker compose pull && docker compose up -d
 ```
 
 The new container starts against the same data volume, and persisted sessions
-mean your faculty are not even signed out. To be able to roll back, deploy a
-pinned tag instead of `latest`.
+mean your faculty are not even signed out. The compose files follow `:0.10`,
+so `pull` brings fixes (0.10.1, 0.10.2, …) but a feature release such as 0.11
+only when you change the tag, after reading its notes in
+[CHANGELOG.md](CHANGELOG.md) or on the
+[releases page](https://github.com/authorTom/simhub/releases).
 
 | Tag | Meaning |
 | :--- | :--- |
-| `ghcr.io/authortom/simhub:latest` | Current state of `main` |
-| `ghcr.io/authortom/simhub:sha-<commit>` | Immutable build of a specific commit (best for pinning and rollback) |
-| `ghcr.io/authortom/simhub:<version>` | Published when a `v*` release tag is pushed |
+| `ghcr.io/authortom/simhub:0.10` | Newest 0.10.x release (recommended) |
+| `ghcr.io/authortom/simhub:0.10.0` | Exactly one release (best for pinning and rollback) |
+| `ghcr.io/authortom/simhub:latest` | Current state of `main`, between releases |
+| `ghcr.io/authortom/simhub:sha-<commit>` | Immutable build of a specific commit |
+
+The version you're running is at the foot of the menu under your name in
+SimHub. A release shows as `v0.10.0`; anything built between releases ends in
+`-dev` and its commit, such as `v0.10.0-dev+1a2b3c4`.
 
 To build the image yourself instead — on an air-gapped network, for instance:
 

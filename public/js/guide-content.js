@@ -1033,7 +1033,7 @@ const GUIDE_TOPICS = [
     id: 'reference',
     title: 'Help and reference',
     icon: 'fa-life-ring',
-    desc: 'Keyboard shortcuts, accessibility, a glossary and answers to common problems.',
+    desc: 'Keyboard shortcuts, accessibility, a glossary, answers to common problems and the version you’re using.',
     articles: [
       {
         id: 'shortcuts',
@@ -1136,7 +1136,31 @@ const GUIDE_TOPICS = [
 <p>Deleted scenarios go to the recycle bin; an Admin can restore them. Organiser moves and phase deletions offer <strong>Undo</strong> straight away.</p>
 
 <h2 id="more-help">Still stuck?</h2>
-<p>Contact your SimHub administrator. If you’re the administrator, the project’s README and <code>docs/</code> folder cover installation, security and backups.</p>`
+<p>Contact your SimHub administrator, and say which version you’re using: it’s at the foot of the menu under your name. If you’re the administrator, the project’s README and <code>docs/</code> folder cover installation, security and backups.</p>`
+      },
+      {
+        id: 'about',
+        title: 'About this version of SimHub',
+        summary: 'Which version you’re using, what changed in it and what the numbers mean.',
+        audience: 'all',
+        keywords: 'version release about build number changelog change log what’s new whats new update upgrade dev development',
+        related: ['troubleshooting', 'backup'],
+        body: `
+<p>Every release of SimHub has a version number, so you can tell which one your organisation runs, see what changed in it, and say which you’re using when you report a problem. It’s also at the foot of the menu under your name.</p>
+
+<h2 id="this-version">The version you’re using</h2>
+<div data-build-info></div>
+
+<h2 id="numbers">What the numbers mean</h2>
+<p>A version has three numbers, such as <strong>0.10.2</strong>:</p>
+<ul>
+  <li>The <strong>middle</strong> number goes up when a release adds or changes features.</li>
+  <li>The <strong>last</strong> number goes up for a release that only fixes problems.</li>
+  <li>While the <strong>first</strong> number is 0, SimHub is still taking shape, and a new feature release can change how things work. Version 1.0 will mark a stable release with a promised upgrade path.</li>
+</ul>
+<p>A version ending in <strong>-dev</strong>, such as <code>0.10.0-dev+1a2b3c4</code>, is a development build made between releases. It includes changes newer than 0.10.0 that aren’t in a release yet, and the letters after the <strong>+</strong> identify exactly which.</p>
+
+<div class="g-callout note"><p>Backups record the version that made them. Restoring a backup into an older version of SimHub warns first: data written by a newer version may use features the older one doesn’t know about.</p></div>`
       }
     ]
   }

@@ -123,6 +123,29 @@ const app = {
     }
   },
 
+  // Which version of SimHub is running (see lib/version.js), fetched once
+  // per sign-in and shown at the foot of the menu under the user's name and
+  // in the guide's "About this version". Resolves to null if unavailable.
+  buildInfo: null,
+  buildInfoPromise: null,
+  loadBuildInfo() {
+    if (!this.buildInfoPromise) {
+      this.buildInfoPromise = api.getAppVersion().then(info => {
+        this.buildInfo = info;
+        const label = document.getElementById('user-dropdown-version');
+        if (label) {
+          label.textContent = `SimHub v${info.display}`;
+          label.setAttribute('aria-label', `SimHub version ${info.display}${info.release ? '' : ', development build'}. About this version`);
+        }
+        return info;
+      }).catch(() => {
+        this.buildInfoPromise = null; // try again next time it's needed
+        return null;
+      });
+    }
+    return this.buildInfoPromise;
+  },
+
   closeUserMenu() {
     const dropdown = document.getElementById('user-dropdown');
     const chip = document.getElementById('user-chip');
@@ -300,6 +323,8 @@ const app = {
     avatar.innerText = components.initials(user.name);
     avatar.className = `user-avatar ${components.avatarClass(user.name || user.email)}`;
     
+    this.loadBuildInfo();
+
     const badge = document.getElementById('user-display-badge');
     badge.innerText = user.role;
     badge.className = user.role === 'Admin' ? 'badge badge-admin'

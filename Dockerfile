@@ -42,6 +42,17 @@ COPY public ./public
 COPY exporters ./exporters
 COPY importers ./importers
 
+# Which build this is, shown in the app (lib/version.js). The publish
+# workflow passes these; a local `docker build` leaves them empty and the app
+# calls itself a development build. Declared after the COPYs so a new commit
+# only rebuilds this layer.
+ARG SIMHUB_BUILD_COMMIT=""
+ARG SIMHUB_BUILD_DATE=""
+ARG SIMHUB_BUILD_RELEASE="false"
+ENV SIMHUB_BUILD_COMMIT=$SIMHUB_BUILD_COMMIT \
+    SIMHUB_BUILD_DATE=$SIMHUB_BUILD_DATE \
+    SIMHUB_BUILD_RELEASE=$SIMHUB_BUILD_RELEASE
+
 # Persistent flat-file storage: the only writable path. Pre-create it owned by
 # the unprivileged `node` user, owner-only, so named volumes inherit it.
 RUN mkdir -p data && chown node:node data && chmod 700 data

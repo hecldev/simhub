@@ -9,6 +9,9 @@ const rules = require('./public/js/rules.js');
 const insightsModel = require('./public/js/insights-model.js');
 const { createAuditLog, verifyAuditDir } = require('./lib/audit');
 const totp = require('./lib/totp');
+const { buildInfo } = require('./lib/version');
+// Worked out once: which version and build this process is running.
+const BUILD = buildInfo();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -836,14 +839,14 @@ function authenticate(req, res, next) {
   // passwords), or that policy requires to enrol in MFA, may only complete
   // that step: everything else is blocked server-side.
   if (session.user.mustChangePassword &&
-      !['/api/me', '/api/me/password', '/api/logout'].includes(req.path)) {
+      !['/api/me', '/api/me/password', '/api/version', '/api/logout'].includes(req.path)) {
     return res.status(403).json({
       error: 'You must change your password before continuing.',
       mustChangePassword: true
     });
   }
   if (session.user.mfaEnrolRequired && !session.user.mustChangePassword &&
-      !['/api/me', '/api/me/mfa', '/api/me/mfa/setup', '/api/me/mfa/enable', '/api/logout'].includes(req.path)) {
+      !['/api/me', '/api/me/mfa', '/api/me/mfa/setup', '/api/me/mfa/enable', '/api/version', '/api/logout'].includes(req.path)) {
     return res.status(403).json({
       error: 'Set up two-step sign-in before continuing.',
       mfaEnrolRequired: true
@@ -1081,6 +1084,15 @@ function requireScenarioAccess(req, res, next) {
 // monitors. Deliberately reveals nothing beyond process health.
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });
+});
+
+// Which version of SimHub is running, for the menu under the user's name and
+// the guide's "About this version". Signed-in users only: the exact version
+// would help someone outside match the server to published vulnerabilities,
+// so /api/health above deliberately leaves it out. Allowed even before a
+// provisional password is changed or two-step sign-in is set up.
+app.get('/api/version', authenticate, (req, res) => {
+  res.json(BUILD);
 });
 
 // --- AUTH ENDPOINTS ---
@@ -3718,8 +3730,8 @@ function migrateLegacyDebriefs() {
 try { migrateLegacyDebriefs(); } catch (err) { console.error('Debrief migration failed:', err.message); }
 
 const server = app.listen(PORT, () => {
-  audit.record('system.start', null, { details: { node: process.version, mfaPolicy: MFA_POLICY, requireHttps: REQUIRE_HTTPS, sessionIdleHours: SESSION_IDLE_MS / 3600000, sessionMaxHours: SESSION_MAX_MS / 3600000, setupRequired: setupRequired() } });
-  console.log(`SimHub Server running on http://localhost:${PORT}`);
+  audit.record('system.start', null, { details: { version: BUILD.display, node: process.version, mfaPolicy: MFA_POLICY, requireHttps: REQUIRE_HTTPS, sessionIdleHours: SESSION_IDLE_MS / 3600000, sessionMaxHours: SESSION_MAX_MS / 3600000, setupRequired: setupRequired() } });
+  console.log(`SimHub v${BUILD.display} running on http://localhost:${PORT}`);
 });
 
 // Containers and process managers stop the app with SIGTERM/SIGINT: flush

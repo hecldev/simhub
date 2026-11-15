@@ -1,6 +1,6 @@
 {
   "name": "simhub",
-  "version": "1.0.0",
+  "version": "0.10.0",
   "description": "A beautiful, premium Clinical Simulation Scenario Storage & running system designed to align with ASPiH standards.",
   "main": "server.js",
   "engines": {
@@ -11,7 +11,7 @@
     "dev": "node scripts/dev-server.js",
     "seed": "node seed.js",
     "test": "node test-qa.js",
-    "test:unit": "node --test test-unit.js test-manikin.js test-lib.js test-iris-import.js test-insights.js test-guide.js",
+    "test:unit": "node --test test-unit.js test-manikin.js test-lib.js test-iris-import.js test-insights.js test-guide.js test-version.js",
     "test:security": "node test-security.js",
     "test:ui": "node test-ui-save.js",
     "test:ux": "node test-ui-ux.js",
@@ -26,7 +26,8 @@
     "restore": "node scripts/restore.js",
     "restore:drill": "node scripts/restore-drill.js",
     "audit:verify": "node scripts/verify-audit.js",
-    "manikin:catalog": "node exporters/laerdal-lleap/tools/build-catalog.js"
+    "manikin:catalog": "node exporters/laerdal-lleap/tools/build-catalog.js",
+    "release": "node scripts/release.js"
   },
   "keywords": [
     "clinical-simulation",

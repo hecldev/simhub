@@ -1,6 +1,6 @@
 {
   "name": "simhub-mcp",
-  "version": "1.0.0",
+  "version": "0.10.0",
   "description": "MCP server that lets AI assistants draft and manage SimHub scenarios through the SimHub API.",
   "type": "module",
   "main": "simhub-mcp.js",

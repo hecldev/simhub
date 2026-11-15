@@ -16,6 +16,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 
+// Released alongside SimHub with the same version number (scripts/release.js).
+const { version: VERSION } = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8'));
 const BASE_URL = (process.env.SIMHUB_URL || '').replace(/\/+$/, '');
 const API_KEY = process.env.SIMHUB_API_KEY || '';
 
@@ -66,7 +68,7 @@ const tool = (fn) => async (args) => {
 };
 
 const server = new McpServer(
-  { name: 'simhub', version: '1.0.0' },
+  { name: 'simhub', version: VERSION },
   {
     instructions: [
       'SimHub stores ASPiH-aligned clinical simulation scenarios for faculty.',

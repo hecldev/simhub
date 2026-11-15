@@ -2,7 +2,22 @@
 
 All notable changes to SimHub are documented in this file, newest first.
 
+SimHub uses version numbers from 0.10.0 on: `major.minor.patch`, where a release that adds or changes features raises the minor number and a release of fixes alone raises the patch number. Until 1.0.0, a minor release may change how things work; 1.0.0 will mark a stable data format with a promised upgrade path. Each version's section here becomes its [GitHub release](https://github.com/authorTom/simhub/releases) notes, and its image is published as `ghcr.io/authortom/simhub:<version>`.
+
+New changes go under **Unreleased** as they merge. `npm run release` moves them into the next version's section (see CONTRIBUTING.md, "Releasing"). Sections headed with a date come from before version numbers, and are all part of 0.10.0.
+
 ---
+
+## [Unreleased]
+
+## [0.10.0] - 2026-11-15
+
+The first numbered release of SimHub. It includes every earlier change in the [change log](https://github.com/authorTom/simhub/blob/main/CHANGELOG.md), and from here on the version in the app, on GitHub and on the published image always match.
+
+*   **SimHub Shows Its Version**: The foot of the menu under your name says which version of SimHub you're using, such as `SimHub v0.10.0`. Choose it to open **About this version** in the guide, with the version, the build, and links to its release notes and this change log. A copy built between releases says so: its version ends in `-dev` and the commit it was built from, such as `0.10.0-dev+1a2b3c4`. The version is shown only to signed-in users (`GET /api/version`), never on the sign-in page or the health check, so it can't help someone outside match the server to published vulnerabilities. It's also in the server's startup line and the audit trail's start event.
+*   **Releases You Can Pin**: Each release is a `v<version>` git tag, a GitHub release with this change log's notes and the test and scan evidence, and a container image tagged with the version (`ghcr.io/authortom/simhub:0.10.0`, and `:0.10` for the newest 0.10.x). The compose files now use `:0.10`, so an upgrade to 0.11 is a choice you make; `:latest` still follows `main` for those who want every change. The publish workflow refuses a release tag that doesn't match the version in the code.
+*   **Backups Record Their Version**: A backup now notes which version of SimHub made it, and `scripts/restore.js` won't restore a backup made by a newer version into an older one unless you pass `--allow-newer`.
+*   **Release Script**: `npm run release -- 0.11.0` (or `patch`, `minor`) sets the new version everywhere it's written and turns **Unreleased** into that version's section, ready for a pull request. `npm run release -- check` confirms the version files and change log agree, and runs in CI.
 
 ## [2026-11-15] - Production Readiness
 
