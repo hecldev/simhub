@@ -83,6 +83,10 @@ async function run() {
     check(!fs.existsSync(path.join(dirA, 'users.json')) || Object.keys(JSON.parse(fs.readFileSync(path.join(dirA, 'users.json')))).length === 0, 'No default accounts are created');
     let r = await call(A.base, 'POST', '/api/login', { body: { email: 'admin@simhub.local', password: 'admin123' } });
     check(r.status === 401, 'The old default admin credentials do not work');
+    r = await call(A.base, 'GET', '/api/version');
+    check(r.status === 401, 'The version is not shown to anyone signed out');
+    r = await call(A.base, 'GET', '/api/health');
+    check(JSON.stringify(r.body) === '{"status":"ok"}', 'The health check reveals nothing but health (no version)');
     r = await call(A.base, 'GET', '/api/setup');
     check(r.body?.setupRequired === true, 'Setup is reported as required');
     r = await call(A.base, 'POST', '/api/setup', { body: { code: 'WRONG-WRONG-WRONG', email: 'boss@example.org', name: 'Boss', password: 'a-long-passphrase' } });
@@ -128,6 +132,11 @@ async function run() {
       // The welcome tour would cover the page; mark it seen.
       await page.evaluate(() => api.markTourSeen());
       await page.evaluate(() => tour.close?.());
+
+      const appVersion = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version;
+      await page.waitForFunction(() => /^SimHub v/.test(document.getElementById('user-dropdown-version')?.textContent), { timeout: 5000 }).catch(() => {});
+      const shown = await page.$eval('#user-dropdown-version', el => el.textContent);
+      check(shown.startsWith(`SimHub v${appVersion}-dev`), `Signed in, the menu shows the version, marked as a development build (${shown})`);
 
       // A scenario to export as PDF, created through the page's own API client.
       const created = await page.evaluate(() => api.createScenario({ code: 'SEC-PDF', title: 'Security PDF check', overview: { summary: 'CSP check' } }).then(s => s.id).catch(e => 'ERR ' + e.message));
@@ -330,6 +339,9 @@ async function run() {
     const defaultToken = r.body?.token;
     r = await call(E.base, 'GET', '/api/scenarios', { token: defaultToken });
     check(r.status === 403 && r.body?.mustChangePassword === true, 'Nothing else works until the password is changed');
+    r = await call(E.base, 'GET', '/api/version', { token: defaultToken });
+    check(r.status === 200 && r.body?.version === JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version,
+      'The version can be checked before the password is changed (to quote it when asking for help)');
     r = await call(E.base, 'POST', '/api/me/password', { token: defaultToken, body: { currentPassword: 'admin123@', newPassword: 'admin123@' } });
     check(r.status === 400, 'The default cannot be kept as the new password');
     r = await call(E.base, 'POST', '/api/me/password', { token: defaultToken, body: { currentPassword: 'admin123@', newPassword: 'my-own-passphrase' } });

@@ -91,6 +91,52 @@ SIMHUB_DATA_DIR=/tmp/simhub-test npm run dev
 
 ---
 
+## 🏷️ Versions and Releasing
+
+SimHub's version lives in `package.json` and nowhere else by hand: the server
+reads it (`lib/version.js`), the app shows it at the foot of the menu under
+your name, and backups record it. The version uses `major.minor.patch`:
+
+*   **minor** (0.10.0 → 0.11.0): a release that adds or changes features.
+*   **patch** (0.10.0 → 0.10.1): a release of fixes alone.
+*   Until 1.0.0, a minor release may change how things work. 1.0.0 marks a
+    stable data format with a promised upgrade path.
+
+**In every pull request**, add a line for anything users or administrators
+would notice under `## [Unreleased]` at the top of `CHANGELOG.md`. Don't
+change the version number in a feature PR.
+
+**To release**, from an up-to-date `main`:
+
+```bash
+npm run release -- minor          # or patch, or an exact version: 0.11.0
+git switch -c release/v0.11.0
+git commit -am "chore: release v0.11.0"
+git push -u origin release/v0.11.0  # open a PR, let CI pass, merge it
+```
+
+`npm run release` sets the version in `package.json`, the MCP server and both
+lockfiles, turns **Unreleased** into the new version's section (it refuses if
+Unreleased is empty), and for a feature release moves the compose files and
+docs to the new release line (`:0.10` → `:0.11`). Then tag the merged commit and push the tag:
+
+```bash
+git switch main && git pull
+git tag -a v0.11.0 -m "SimHub v0.11.0"
+git push origin v0.11.0
+```
+
+The publish workflow then checks the tag matches `package.json` (a mismatch
+publishes nothing), runs every CI gate, publishes
+`ghcr.io/authortom/simhub:0.11.0` and `:0.11`, and creates the GitHub release
+with that version's change log section and the test and scan evidence.
+`npm run release -- check` runs the same version check locally.
+
+Pushes to `main` between releases publish `:latest`, which calls itself
+`<version>-dev+<commit>` in the app.
+
+---
+
 ## 📝 Pull Request Checklist
 
 Before submitting your PR, double-check that you have:
@@ -101,3 +147,4 @@ Before submitting your PR, double-check that you have:
 5. [ ] Checked that your styling renders perfectly in both Light and Dark modes.
 6. [ ] Added clear comments explaining non-trivial logic.
 7. [ ] Linked the PR to the relevant issue (e.g. `Closes #12`).
+8. [ ] Added a line under `## [Unreleased]` in `CHANGELOG.md` if users or administrators would notice the change.

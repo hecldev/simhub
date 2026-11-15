@@ -110,6 +110,11 @@ const api = {
     }
   },
 
+  // { version, display, release, commit, builtAt, releaseUrl, commitUrl, changelogUrl }
+  async getAppVersion() {
+    return this.request('/api/version');
+  },
+
   // --- First-time setup ---
   async getSetupStatus() {
     return this.request('/api/setup');

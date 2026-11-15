@@ -5,6 +5,8 @@
 #   tests     unit, API, security, browser and restore-drill tests
 #   deps      npm audit of the server and MCP dependencies (high and above fail)
 #   secrets   gitleaks over the full git history
+#   version   the version agrees across package files and the change log;
+#             for a release tag, that the tag matches it
 #
 # Every action is pinned to a commit SHA (the tag is in the comment), so a
 # moved or hijacked tag can't change what runs. Dependabot keeps them current.
@@ -108,6 +110,24 @@ jobs:
           name: dependency-audit
           path: evidence/
           retention-days: 90
+
+  # package.json holds the version (lib/version.js). A release tag must be
+  # v<that version>, or nothing is published: the image, the GitHub release
+  # and the app's own "About this version" must never disagree.
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the version agrees everywhere (and matches a release tag)
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            node scripts/release.js check --tag "$GITHUB_REF_NAME"
+          else
+            node scripts/release.js check
+          fi
 
   secrets:
     runs-on: ubuntu-latest

@@ -10,7 +10,8 @@
 
 services:
   simhub:
-    image: ghcr.io/authortom/simhub:latest
+    # Newest 0.10.x release; see ../compose.yaml for choosing a version.
+    image: ghcr.io/authortom/simhub:0.10
     # build: ..
     container_name: simhub
     restart: unless-stopped

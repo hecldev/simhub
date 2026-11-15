@@ -204,6 +204,45 @@ const guide = {
     location.hash = '#/guide';
   },
 
+  // From the version at the foot of the menu under the user's name.
+  openAbout() {
+    app.closeUserMenu();
+    if (app.currentView !== 'guide') this.rememberReturn();
+    location.hash = '#/guide/about';
+  },
+
+  // Fill an article's [data-build-info] placeholder with the running
+  // version. Every value is set as text, never as HTML.
+  async fillBuildInfo(el) {
+    el.textContent = 'Checking the version…';
+    const info = app.buildInfo || await app.loadBuildInfo();
+    if (!el.isConnected) return;
+    if (!info) { el.textContent = 'The version couldn’t be checked just now. Reload the page to try again.'; return; }
+    const dl = document.createElement('dl');
+    dl.className = 'g-glossary';
+    const row = (term, value, href) => {
+      const dt = document.createElement('dt');
+      dt.textContent = term;
+      const dd = document.createElement('dd');
+      if (href) {
+        const a = document.createElement('a');
+        a.href = href;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = value;
+        dd.append(a);
+      } else dd.textContent = value;
+      dl.append(dt, dd);
+    };
+    row('Version', `v${info.display}`);
+    row('Build', info.release ? 'Release' : 'Development build, made between releases');
+    if (info.commit) row('Commit', info.commit.slice(0, 7), info.commitUrl);
+    if (info.builtAt) row('Built', new Date(info.builtAt).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' }));
+    if (info.releaseUrl) row('Release notes', `SimHub v${info.version} on GitHub`, info.releaseUrl);
+    if (info.changelogUrl) row('Every change', 'The change log', info.changelogUrl);
+    el.replaceChildren(dl);
+  },
+
   rememberReturn() {
     const label = document.title.replace(/\s*·\s*SimHub$/, '').trim();
     this.returnTo = label && !/^SimHub/.test(label) ? { hash: location.hash || '#/', label } : null;
@@ -570,6 +609,7 @@ const guide = {
     });
 
     body.replaceChildren(frag);
+    body.querySelectorAll('[data-build-info]').forEach(el => this.fillBuildInfo(el));
   },
 
   // Highlight the section being read in both contents lists.
