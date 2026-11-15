@@ -235,7 +235,14 @@ app.use('/api', (req, res, next) => {
 const jsonDefault = express.json({ limit: '2mb' });
 const jsonLarge = express.json({ limit: '50mb' });
 app.use((req, res, next) => {
-  (req.path === '/api/backup/import' || req.path.startsWith('/api/import/iris') ? jsonLarge : jsonDefault)(req, res, next);
+  (req.path === '/api/backup/import' || req.path.startsWith('/api/import/iris') ? jsonLarge : jsonDefault)(req, res, (err) => {
+    // Express 5 leaves req.body undefined when nothing was parsed (no body, or
+    // not JSON). Handlers read fields off it, so an empty object turns such a
+    // request into a plain 400 instead of a 500. The raw upload parsers still
+    // run afterwards and replace it with the bytes.
+    if (!err && req.body === undefined) req.body = {};
+    next(err);
+  });
 });
 // Asset versioning. The page asks for its stylesheets and scripts with
 // "?v=<build>", a hash of their contents taken at startup, so after an
@@ -951,11 +958,26 @@ function takeClientScenario(body) {
   const scenario = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
   const programmeId = scenario.programmeId;
   const saveAs = scenario.saveAs;
+  // The updatedAt of the copy the client edited (null for a scenario never
+  // stamped), or undefined when the client doesn't say (scripts, older pages).
+  const hasBase = Object.prototype.hasOwnProperty.call(scenario, 'baseUpdatedAt');
+  const baseUpdatedAt = hasBase ? (scenario.baseUpdatedAt || null) : undefined;
   delete scenario.programmeId;
   delete scenario.saveAs;
+  delete scenario.baseUpdatedAt;
   SERVER_OWNED_FIELDS.forEach(field => delete scenario[field]);
   rules.normaliseDebrief(scenario); // a PEARLS-shaped debrief from an older client
-  return { scenario, programmeId, saveAs };
+  return { scenario, programmeId, saveAs, baseUpdatedAt };
+}
+
+// Every write of a live scenario goes through here, so updatedAt always
+// marks its latest save. Stamps strictly increase, even for two saves in the
+// same millisecond, so no two saves can ever share a version.
+let lastScenarioStamp = 0;
+function writeScenarioFile(filePath, scenario) {
+  lastScenarioStamp = Math.max(Date.now(), lastScenarioStamp + 1);
+  scenario.updatedAt = new Date(lastScenarioStamp).toISOString();
+  writeJsonAtomic(filePath, scenario);
 }
 
 // Schema errors plus the cross-field rules (review dates, timings), each as
@@ -1067,6 +1089,13 @@ const MFA_PENDING = new Map();
 const MFA_PENDING_MS = 5 * 60 * 1000;
 const MFA_MAX_ATTEMPTS = 5;
 
+// Wrong second-factor codes are also counted per account, whichever address
+// they come from, so a six-digit code can't be guessed by spreading attempts
+// over many sign-ins or many IPs. Shares the password throttle's window/limit.
+function mfaThrottleKey(email) {
+  return `mfa|${String(email).toLowerCase()}`;
+}
+
 app.post('/api/login', async (req, res) => {
   const { email, password } = req.body;
 
@@ -1102,13 +1131,19 @@ app.post('/api/login', async (req, res) => {
       return res.status(403).json({ error: 'This account still has the default password from an earlier SimHub release, which is no longer accepted. An administrator must set a new password for it.' });
     }
 
-    LOGIN_ATTEMPTS.delete(throttleKey);
-
     if (mfaEnabled(user)) {
+      // The throttle is left in place until the second factor succeeds, so
+      // wrong codes count against it (see /api/login/mfa). Otherwise each
+      // correct password would reset it and buy a fresh set of guesses.
+      if (isLoginThrottled(mfaThrottleKey(user.email))) {
+        audit.record('auth.login_throttled', req, { outcome: 'denied', target: { email: user.email }, details: { reason: 'mfa-failures' } });
+        return res.status(429).json({ error: 'Too many incorrect codes. Please try again later.' });
+      }
       const mfaToken = crypto.randomBytes(32).toString('base64url');
-      MFA_PENDING.set(hashToken(mfaToken), { email: user.email.toLowerCase(), expiresAt: Date.now() + MFA_PENDING_MS, attempts: 0 });
+      MFA_PENDING.set(hashToken(mfaToken), { email: user.email.toLowerCase(), throttleKey, expiresAt: Date.now() + MFA_PENDING_MS, attempts: 0 });
       return res.json({ mfaRequired: true, mfaToken });
     }
+    LOGIN_ATTEMPTS.delete(throttleKey);
     completeSignIn(req, res, user, { method: 'password' });
   } catch (err) {
     res.status(500).json({ error: 'Login failed unexpectedly.' });
@@ -1129,6 +1164,12 @@ app.post('/api/login/mfa', (req, res) => {
     MFA_PENDING.delete(hash);
     return res.status(401).json({ error: 'That sign-in has expired. Enter your email and password again.', restart: true });
   }
+  // Checked here as well as at sign-in: several sign-ins opened before the
+  // limit was reached must not each get their own guesses.
+  if (isLoginThrottled(mfaThrottleKey(pending.email))) {
+    MFA_PENDING.delete(hash);
+    return res.status(429).json({ error: 'Too many incorrect codes. Please try again later.', restart: true });
+  }
 
   let method = null;
   if (recoveryCode) {
@@ -1148,6 +1189,8 @@ app.post('/api/login/mfa', (req, res) => {
 
   if (!method) {
     pending.attempts++;
+    recordLoginFailure(mfaThrottleKey(pending.email));
+    if (pending.throttleKey) recordLoginFailure(pending.throttleKey);
     req.user = { email: user.email, role: user.role };
     audit.record('auth.mfa_failed', req, { outcome: 'failure', details: { attempt: pending.attempts, kind: recoveryCode ? 'recovery-code' : 'totp' } });
     req.user = undefined;
@@ -1159,6 +1202,8 @@ app.post('/api/login/mfa', (req, res) => {
   }
 
   MFA_PENDING.delete(hash);
+  LOGIN_ATTEMPTS.delete(mfaThrottleKey(pending.email));
+  if (pending.throttleKey) LOGIN_ATTEMPTS.delete(pending.throttleKey);
   if (method === 'password+recovery-code') {
     req.user = { email: user.email, role: user.role };
     audit.record('auth.mfa_recovery_code_used', req, { details: { remaining: user.mfa.recoveryCodes.length } });
@@ -1615,7 +1660,7 @@ app.post('/api/scenarios', authenticate, (req, res) => {
   }
 
   try {
-    writeJsonAtomic(filePath, scenario);
+    writeScenarioFile(filePath, scenario);
     if (targetProgrammeId) addScenarioToProgramme(targetProgrammeId, scenario.id);
     res.status(201).json(scenario);
   } catch (err) {
@@ -1629,7 +1674,7 @@ app.put('/api/scenarios/:id', authenticate, requireScenarioAccess, (req, res) =>
   if (!isValidId(scenarioId)) {
     return res.status(400).json({ error: 'Invalid scenario id.' });
   }
-  const { scenario, saveAs } = takeClientScenario(req.body); // programmeId is a create-only hint
+  const { scenario, saveAs, baseUpdatedAt } = takeClientScenario(req.body); // programmeId is a create-only hint
   const filePath = path.join(SCENARIOS_DIR, `${scenarioId}.json`);
 
   if (!fs.existsSync(filePath)) {
@@ -1638,6 +1683,15 @@ app.put('/api/scenarios/:id', authenticate, requireScenarioAccess, (req, res) =>
   const existing = readJsonSafe(filePath);
   if (!existing) {
     return res.status(500).json({ error: 'Failed to read scenario file' });
+  }
+  // Refuse a save made to an out-of-date copy: it would silently undo what
+  // was saved in between (including reviews recorded on the Reviews page).
+  if (baseUpdatedAt !== undefined && baseUpdatedAt !== (existing.updatedAt || null)) {
+    return res.status(409).json({
+      error: 'This scenario was changed by someone else after you opened it. Your changes haven’t been saved: copy anything you need, then reload the scenario to see the latest version.',
+      conflict: true,
+      updatedAt: existing.updatedAt || null
+    });
   }
   if (req.apiKey && !isDraft(existing)) {
     return res.status(403).json({ error: 'API keys can only change draft scenarios. Approved scenarios are edited in SimHub.' });
@@ -1681,7 +1735,7 @@ app.put('/api/scenarios/:id', authenticate, requireScenarioAccess, (req, res) =>
 
   try {
     snapshotIfVersionChanged(existing, scenario, req.user);
-    writeJsonAtomic(filePath, scenario);
+    writeScenarioFile(filePath, scenario);
     if (joinProgramme && existingProgrammeIds().has(joinProgramme)) addScenarioToProgramme(joinProgramme, scenarioId);
     res.json(scenario);
   } catch (err) {
@@ -1746,7 +1800,7 @@ app.post('/api/scenarios/:id/approve', authenticate, requireScenarioAccess, (req
     { version: scenario.version || '1.0', date: todayIso(), author: approver, change: 'Reviewed and approved for use.' }
   ];
   try {
-    writeJsonAtomic(path.join(SCENARIOS_DIR, `${scenarioId}.json`), scenario);
+    writeScenarioFile(path.join(SCENARIOS_DIR, `${scenarioId}.json`), scenario);
     const intended = scenario.review.intendedProgrammeId;
     if (intended && existingProgrammeIds().has(intended)) addScenarioToProgramme(intended, scenarioId);
     res.json(scenario);
@@ -1827,7 +1881,7 @@ app.post('/api/scenarios/:id/duplicate', authenticate, (req, res) => {
     delete copy.review;
   }
   try {
-    writeJsonAtomic(path.join(SCENARIOS_DIR, `${copy.id}.json`), copy);
+    writeScenarioFile(path.join(SCENARIOS_DIR, `${copy.id}.json`), copy);
     if (includeFiles && fs.existsSync(sourceFiles)) fs.cpSync(sourceFiles, copyFiles, { recursive: true });
     if (programmeId && !isDraft(copy)) addScenarioToProgramme(programmeId, copy.id);
     res.status(201).json(copy);
@@ -1984,7 +2038,7 @@ function loadEditableScenarios(req, res, ids) {
 }
 
 function writeScenarios(items) {
-  items.forEach(({ filePath, scenario }) => writeJsonAtomic(filePath, scenario));
+  items.forEach(({ filePath, scenario }) => writeScenarioFile(filePath, scenario));
 }
 
 // Record a review: sets the last reviewed date, who reviewed it and the next
@@ -2543,7 +2597,7 @@ function commitImportedScenario(req, res, { scenario, attachments, notes, progra
       files.forEach(f => fs.writeFileSync(fileBlobPath(scenario.id, f.file), f.data));
       writeManifest(scenario.id, files.map(f => f.file));
     }
-    writeJsonAtomic(path.join(SCENARIOS_DIR, `${scenario.id}.json`), scenario);
+    writeScenarioFile(path.join(SCENARIOS_DIR, `${scenario.id}.json`), scenario);
     audit.record(auditEvent, req, { target: { scenarioId: scenario.id, code: scenario.code }, details: { files: files.length, ...extraDetails } });
     res.status(201).json({ scenario: { id: scenario.id, code: scenario.code, title: scenario.title }, files: files.length, notes });
   } catch (err) {
@@ -2962,7 +3016,20 @@ app.delete('/api/programmes/:id', authenticate, requireAdmin, (req, res) => {
   try {
     const prog = readJsonSafe(filePath);
     fs.unlinkSync(filePath);
-    audit.record('programme.delete', req, { target: { programmeId: progId, name: prog?.name || null } });
+    // Drop the programme from Editors' allocations, so a programme created
+    // later under the same id doesn't quietly hand them edit rights again.
+    const unallocated = [];
+    for (const u of Object.values(USERS)) {
+      if (Array.isArray(u.programmeIds) && u.programmeIds.includes(progId)) {
+        u.programmeIds = u.programmeIds.filter(id => id !== progId);
+        unallocated.push(u.email);
+      }
+    }
+    if (unallocated.length) {
+      saveUsers();
+      unallocated.forEach(email => updateSessionsFor(email.toLowerCase(), { programmeIds: USERS[email.toLowerCase()].programmeIds }));
+    }
+    audit.record('programme.delete', req, { target: { programmeId: progId, name: prog?.name || null }, details: unallocated.length ? { editorsUnallocated: unallocated } : null });
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete programme: ' + err.message });
@@ -3288,7 +3355,13 @@ app.post('/api/users/bulk', authenticate, requireAdmin, (req, res) => {
         // Bulk role changes can't carry per-user allocations; clear them when
         // the target is no longer an Editor so stale grants don't linger.
         if (role !== 'Editor') USERS[email].programmeIds = [];
-        updateSessionsFor(email, { role, programmeIds: USERS[email].programmeIds || [] });
+        // As for a single-user edit: a new Admin under an "admins" MFA policy
+        // must enrol before doing anything else.
+        updateSessionsFor(email, {
+          role,
+          programmeIds: USERS[email].programmeIds || [],
+          mfaEnrolRequired: mfaRequiredFor(USERS[email]) && !mfaEnabled(USERS[email])
+        });
       }
     });
     if (targets.length > 0) {
@@ -3414,7 +3487,7 @@ app.post('/api/recycle-bin/:id/restore', authenticate, requireAdmin, (req, res) 
     delete data.deletedAt;
     rules.normaliseDebrief(data);
 
-    writeJsonAtomic(filePath, data);
+    writeScenarioFile(filePath, data);
     fs.unlinkSync(binPath);
     audit.record('scenario.restore', req, { target: { scenarioId, code: data.code, title: data.title } });
 
@@ -3498,7 +3571,7 @@ app.post('/api/backup/import', authenticate, requireAdmin, (req, res) => {
         }
         const filePath = path.join(SCENARIOS_DIR, `${scenario.id}.json`);
         rules.normaliseDebrief(scenario);
-        writeJsonAtomic(filePath, scenario);
+        writeScenarioFile(filePath, scenario);
         importCount++;
       }
     });
@@ -3514,10 +3587,11 @@ app.post('/api/backup/import', authenticate, requireAdmin, (req, res) => {
 
 // Serve Single Page Application for any unmatched route.
 // Unknown API paths must return a JSON 404, not the SPA shell.
+// Unknown API paths answer JSON for every method, not Express's HTML page.
+app.all('/api/{*splat}', (req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
+});
 app.get('/{*splat}', (req, res) => {
-  if (req.path.startsWith('/api/')) {
-    return res.status(404).json({ error: 'API endpoint not found.' });
-  }
   sendIndex(res);
 });
 
