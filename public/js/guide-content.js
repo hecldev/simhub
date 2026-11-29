@@ -806,9 +806,11 @@ const GUIDE_TOPICS = [
         related: ['programmes-manage', 'shortcuts'],
         body: `
 <p>The <strong>Organiser</strong> shows the whole curriculum at once. Everyone can look; only Admins can change it.</p>
+<p>Under the title, a row of figures sums up the library: how many scenarios and programmes there are, how many scenarios are shared by more than one programme, and how many are <strong>not in a programme</strong>. Choose that last one (<strong>Show only these</strong>) to see just those scenarios, on the board or the matrix; choose it again to show everything.</p>
 
 <h2 id="board">Board view</h2>
-<p>Each programme is a lane of scenario cards. The first lane, <strong>Not in a programme</strong>, holds scenarios that aren’t in any yet. Each card shows its code, run time, title and how many programmes it’s in (hover to list them).</p>
+<p>Each programme is a lane of scenario cards. The first lane, <strong>Not in a programme</strong>, holds scenarios that aren’t in any yet. It stays pinned at the left while you scroll sideways, so you can drag from it to any programme. Each lane is headed by the programme’s category, its name and its totals. Each card shows its code, run time and title, and, if it’s shared, which other programmes it’s also in. Pointing at a shared card outlines the same scenario in the other lanes: it’s one scenario, not separate copies.</p>
+<p>When there are more programmes than fit, the toolbar says which you’re seeing (“Showing 1–4 of 7 programmes”) and the <strong>‹ ›</strong> buttons page through them.</p>
 
 <h2 id="drag" data-for="admin">Move and copy by dragging</h2>
 <ul data-for="admin">
@@ -817,10 +819,10 @@ const GUIDE_TOPICS = [
   <li>Drop it on <strong>Not in a programme</strong> to remove it from its programme.</li>
   <li>Drag within a lane to reorder.</li>
 </ul>
-<p data-for="admin">The drop target says what will happen (“Move here”, “Copy here”). Every change saves at once and offers <strong>Undo</strong>.</p>
+<p data-for="admin">The drop target says exactly what will happen (“Move here from Year 5”, “Copy here, keeping it in Year 5”, “Drop to remove it from Year 5”). A programme that already holds the scenario refuses the drop and says “Already in this programme”. Every change saves at once and offers <strong>Undo</strong>.</p>
 
 <h2 id="menu" data-for="admin">Without dragging</h2>
-<p data-for="admin">Every card has a <strong>⋯</strong> menu with <strong>Move up</strong>, <strong>Move down</strong>, <strong>Move to…</strong>, <strong>Copy to…</strong>, <strong>Duplicate</strong> and <strong>Remove from programme</strong>. Tick several cards to act on them together.</p>
+<p data-for="admin">Every card has a <strong>⋯</strong> menu with <strong>Move up</strong>, <strong>Move down</strong>, <strong>Move to…</strong>, <strong>Copy to…</strong>, <strong>Duplicate</strong> and <strong>Remove from programme</strong>. Tick several cards in one lane to act on them together: a bar at the foot of the screen offers Move to…, Copy to… and Remove, and <kbd>Esc</kbd> or <strong>×</strong> clears the selection. In <strong>Move to…</strong> and <strong>Copy to…</strong>, programmes that already hold the scenario can’t be chosen, and the button names where it’s going.</p>
 
 <h2 id="copy-vs-duplicate">Copy or duplicate?</h2>
 <ul>
@@ -829,7 +831,7 @@ const GUIDE_TOPICS = [
 </ul>
 
 <h2 id="matrix">Matrix view</h2>
-<p>Choose <strong>Matrix</strong> to see scenarios down the side and programmes across the top. A filled cell means the scenario is in that programme, so overlaps are obvious. Admins tick or clear a cell to add or remove.</p>
+<p>Choose <strong>Matrix</strong> to see scenarios down the side and programmes across the top. A filled cell means the scenario is in that programme, so overlaps are obvious. Each column is headed by its category, name and scenario count, and the heading lights up as you move along its column. The last column says how many programmes each scenario is in, with <strong>Not in any</strong> flagged. Admins tick or clear a cell to add or remove.</p>
 
 <a class="g-goto" href="#/organiser">Open the Organiser</a>`
       }

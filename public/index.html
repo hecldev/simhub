@@ -321,6 +321,7 @@
           <div>
             <h1 class="page-title">Organiser</h1>
             <p class="page-desc" id="planner-desc">See which scenarios are in each programme.</p>
+            <div class="planner-summary" id="planner-summary" role="group" aria-label="Library at a glance"></div>
           </div>
           <div class="page-actions">
             <button class="btn btn-secondary admin-only" data-click="components.openProgrammeModal" style="display: none;">
@@ -337,6 +338,11 @@
             <button class="view-switch-btn" role="tab" id="planner-tab-matrix" data-layout="matrix" aria-controls="planner-root">
               <i class="fa-solid fa-table-cells" aria-hidden="true"></i> Matrix
             </button>
+          </div>
+          <div class="planner-lanes-nav" id="planner-lanes-nav" hidden>
+            <span class="planner-lanes-text" id="planner-lanes-text"></span>
+            <button type="button" class="icon-btn" data-board-scroll="-1" aria-label="Show earlier programmes"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+            <button type="button" class="icon-btn" data-board-scroll="1" aria-label="Show more programmes"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
           </div>
           <div class="search-box">
             <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
