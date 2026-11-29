@@ -1172,10 +1172,14 @@ const components = {
   },
 
   async deleteProgramme(id) {
+    const prog = this.allProgrammes.find(p => p.id === id);
+    const n = (prog?.scenarioIds || []).length;
+    const loose = (prog?.scenarioIds || []).filter(sid => this.membershipCount(sid) === 1).length;
     const ok = await app.confirm({
-      title: 'Delete this programme?',
-      message: 'The programme grouping will be removed. Scenarios assigned to it will not be deleted.',
-      confirmText: 'Delete Programme',
+      title: prog ? `Delete “${prog.name}”?` : 'Delete this programme?',
+      message: !n ? 'The programme is empty. Deleting it can’t be undone.'
+        : `Its ${n} scenario${n === 1 ? '' : 's'} won’t be deleted; they stay in the library.${loose ? ` ${loose === n && n > 1 ? 'All of them' : loose === 1 && n === 1 ? 'It' : loose} will then be in no programme.` : ''} Deleting the programme can’t be undone.`,
+      confirmText: 'Delete programme',
       danger: true
     });
     if (!ok) return;
@@ -5723,7 +5727,8 @@ const components = {
     if (!this.planner) {
       let layout = 'board';
       try { if (localStorage.getItem('simhub.plannerLayout') === 'matrix') layout = 'matrix'; } catch { /* per-browser only */ }
-      this.planner = { layout, selected: new Set(), selectedCol: null, drag: null };
+      // only: null (everything) or 'none' (just scenarios in no programme).
+      this.planner = { layout, selected: new Set(), selectedCol: null, drag: null, only: null };
     }
     return this.planner;
   },
@@ -5785,9 +5790,12 @@ const components = {
       desc.textContent = !canEdit
         ? 'See which scenarios are in each programme. Only Admins can change programme membership.'
         : st.layout === 'matrix'
-          ? 'Tick a box to add a scenario to that programme; untick it to remove it. Each change saves straight away, with Undo.'
-          : `Drag a card to move it to another programme, or hold ${copyKey} as you drop to copy it. Each card’s ⋯ menu can also move, copy or remove it. Changes save straight away, with Undo.`;
+          ? 'Tick a box to add a scenario to that programme; untick it to remove it. Every change saves at once and can be undone.'
+          : matchMedia('(pointer: coarse)').matches
+            ? 'Use a card’s ⋯ menu to move it to another programme, copy it or remove it. Every change saves at once and can be undone.'
+          : `Drag a card to move it to another programme; hold ${copyKey} as you drop to copy it. The ⋯ menu does the same without dragging. Every change saves at once and can be undone.`;
     }
+    this.renderPlannerSummary();
     ['board', 'matrix'].forEach(layout => {
       const tab = document.getElementById(`planner-tab-${layout}`);
       if (tab) {
@@ -5807,49 +5815,136 @@ const components = {
       if (attrs) refocus = `${col ? `.planner-col[data-col="${CSS.escape(col)}"] ` : ''}${attrs}`;
     }
 
+    // Redrawing would reset the board's sideways scroll (and the matrix's),
+    // throwing the user back to the first lane after every drop; keep it.
+    const scroller = root.querySelector('.planner-board, .planner-matrix-wrap');
+    const scroll = scroller ? { left: scroller.scrollLeft, top: scroller.scrollTop, layout: st.layout } : null;
+
     root.innerHTML = st.layout === 'matrix'
       ? this.plannerMatrixHtml(q, canEdit)
       : this.plannerBoardHtml(q, canEdit);
+    const next = root.querySelector('.planner-board, .planner-matrix-wrap');
+    if (next && scroll && scroll.layout === st.layout) { next.scrollLeft = scroll.left; next.scrollTop = scroll.top; }
     this.renderPlannerBulk();
     this.bindPlanner();
-    if (refocus) root.querySelector(refocus)?.focus();
+    this.updateBoardEdges();
+    if (refocus) root.querySelector(refocus)?.focus({ preventScroll: true });
+  },
+
+  // Three figures over the toolbar: what's in the library, how many
+  // programmes, and (the one that needs attention) how many scenarios sit in
+  // no programme. That last one is a toggle that shows only those.
+  renderPlannerSummary() {
+    const el = document.getElementById('planner-summary');
+    if (!el) return;
+    const st = this.plannerState();
+    const assigned = new Set(this.allProgrammes.flatMap(p => p.scenarioIds || []));
+    const total = this.allScenarios.length;
+    const loose = this.allScenarios.filter(s => !assigned.has(s.id) && s.status !== 'draft').length;
+    const drafts = this.allScenarios.filter(s => s.status === 'draft').length;
+    const shared = this.allScenarios.filter(s => this.membershipCount(s.id) > 1).length;
+    const progs = this.allProgrammes.length;
+    if (!loose && st.only === 'none') st.only = null;
+    const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+    el.innerHTML = `
+      <span class="planner-fig"><strong>${total}</strong> scenario${total === 1 ? '' : 's'}</span>
+      <span class="planner-fig"><strong>${progs}</strong> programme${progs === 1 ? '' : 's'}</span>
+      ${shared ? `<span class="planner-fig" title="The same scenario, shared: editing it changes it everywhere"><i class="fa-solid fa-link" aria-hidden="true"></i><strong>${shared}</strong> in more than one</span>` : ''}
+      ${drafts ? `<span class="planner-fig"><span class="badge badge-warning">Draft</span><strong>${drafts}</strong> awaiting approval</span>` : ''}
+      ${loose
+        ? `<button type="button" class="planner-fig planner-fig-alert" data-only="none" aria-pressed="${st.only === 'none'}">
+             <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+             <span><strong>${loose}</strong> not in a programme</span>
+             <span class="planner-fig-action">${st.only === 'none' ? 'Show all' : 'Show only these'}</span>
+           </button>`
+        : total ? `<span class="planner-fig planner-fig-ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i>Every scenario is in a programme</span>` : ''}
+      <span class="sr-only" role="status">${st.only === 'none' ? `Showing only the ${plural(loose, 'scenario')} not in a programme.` : ''}</span>`;
+  },
+
+  // While programme lanes run off screen: a fade at the board's edge, and in
+  // the toolbar "Showing 3–5 of 8 programmes" with ‹ › buttons.
+  updateBoardEdges() {
+    const nav = document.getElementById('planner-lanes-nav');
+    const board = document.querySelector('#planner-root .planner-board');
+    const wrap = board?.parentElement;
+    if (!board || !wrap) { if (nav) nav.hidden = true; return; }
+    const max = board.scrollWidth - board.clientWidth;
+    const left = board.scrollLeft > 4;
+    const right = board.scrollLeft < max - 4;
+    wrap.classList.toggle('has-more-left', left);
+    wrap.classList.toggle('has-more-right', right);
+    if (!nav) return;
+    nav.hidden = max <= 4;
+    if (nav.hidden) return;
+    // Programme lanes whose middle is in view, past the pinned unassigned lane.
+    const none = board.querySelector('.planner-col-none');
+    const r = board.getBoundingClientRect();
+    const from = Math.max(r.left, none && getComputedStyle(none).position === 'sticky' ? none.getBoundingClientRect().right : r.left);
+    const lanes = [...board.querySelectorAll('.planner-col:not(.planner-col-none)')];
+    const seen = lanes.map((c, i) => {
+      const b = c.getBoundingClientRect();
+      const mid = b.left + b.width / 2;
+      return mid >= from && mid <= r.right ? i + 1 : 0;
+    }).filter(Boolean);
+    const text = !seen.length ? `${lanes.length} programmes`
+      : seen.length === 1 ? `Showing ${seen[0]} of ${lanes.length} programmes`
+      : `Showing ${seen[0]}–${seen[seen.length - 1]} of ${lanes.length} programmes`;
+    document.getElementById('planner-lanes-text').textContent = text;
+    nav.querySelector('[data-board-scroll="-1"]').disabled = !left;
+    nav.querySelector('[data-board-scroll="1"]').disabled = !right;
   },
 
   plannerBoardHtml(q, canEdit) {
     const st = this.plannerState();
+    const onlyNone = st.only === 'none';
     const match = s => !q || this.scenarioMatches(s, q);
     const columns = this.plannerColumns().map(col => {
       const isNone = col.id === this.NO_PROGRAMME;
-      const shown = col.scenarios.filter(match);
-      const hidden = col.scenarios.length - shown.length;
       const n = col.scenarios.length;
-      const meta = `${n} scenario${n === 1 ? '' : 's'}${isNone ? '' : ` · ${this.minutesOf(col.scenarios)} min`}${hidden ? ` · ${hidden} filtered out` : ''}`;
-      const empty = q ? 'No matches.'
-        : isNone ? 'Every scenario is in a programme.'
-        : canEdit ? 'Drag scenarios here, or use + to add them.' : 'No scenarios yet.';
+      // "Show only these" keeps every lane (so cards can still be dropped
+      // into a programme) but empties the programme lanes of other cards.
+      const shown = col.scenarios.filter(s => match(s) && (!onlyNone || isNone));
+      const hidden = n - shown.length;
+      const meta = isNone
+        ? `${n} scenario${n === 1 ? '' : 's'}`
+        : `${n} scenario${n === 1 ? '' : 's'} · ${this.minutesOf(col.scenarios)} min run`;
+      const empty = q && hidden ? `<p>No matches for “${esc(q)}”.</p>`
+        : onlyNone && !isNone && n ? `<p>${n} scenario${n === 1 ? '' : 's'} hidden while showing only those not in a programme.</p>`
+        : isNone ? `<p><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Every scenario is in a programme.</p>`
+        : canEdit ? `<p>No scenarios yet. Drag cards here, or</p>
+            <button type="button" class="btn btn-secondary btn-sm" data-col-add="${esc(col.id)}"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add scenarios</button>`
+        : '<p>No scenarios yet.</p>';
+      const cat = col.category;
       return `
-        <section class="planner-col ${isNone ? 'planner-col-none' : ''}" data-col="${esc(col.id)}" aria-label="${esc(col.name)}">
+        <section class="planner-col ${isNone ? 'planner-col-none' : ''}" data-col="${esc(col.id)}" aria-labelledby="planner-col-${esc(col.id)}">
           <header class="planner-col-head">
-            <div class="planner-col-heading">
-              <h2 class="planner-col-title">${col.category ? `<span class="cat-dot cat-${esc(col.category.color)}" title="${esc(col.category.name)}"></span>` : ''}${esc(col.name)}</h2>
-              <p class="planner-col-meta">${meta}</p>
+            <div class="planner-col-kicker">
+              ${isNone
+                ? '<span class="planner-col-cat"><i class="fa-solid fa-inbox" aria-hidden="true"></i> Unassigned</span>'
+                : cat ? `<span class="planner-col-cat"><span class="cat-dot cat-${esc(cat.color)}" aria-hidden="true"></span>${esc(cat.name)}</span>`
+                : '<span class="planner-col-cat">No category</span>'}
+              ${canEdit && !isNone ? `
+              <span class="planner-col-tools">
+                <button type="button" class="icon-btn" data-col-add="${esc(col.id)}" aria-label="Add scenarios to ${esc(col.name)}" title="Add scenarios">
+                  <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                </button>
+                <button type="button" class="icon-btn" data-col-menu="${esc(col.id)}" aria-label="More actions for ${esc(col.name)}" aria-haspopup="menu" aria-expanded="false">
+                  <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+                </button>
+              </span>` : ''}
             </div>
-            ${canEdit && !isNone ? `
-            <div class="planner-col-tools">
-              <button type="button" class="icon-btn" data-col-add="${esc(col.id)}" aria-label="Add scenarios to ${esc(col.name)}" title="Add scenarios">
-                <i class="fa-solid fa-plus" aria-hidden="true"></i>
-              </button>
-              <button type="button" class="icon-btn" data-col-menu="${esc(col.id)}" aria-label="More actions for ${esc(col.name)}" aria-haspopup="menu" aria-expanded="false">
-                <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
-              </button>
-            </div>` : ''}
+            <h2 class="planner-col-title" id="planner-col-${esc(col.id)}" title="${esc(col.name)}">${esc(col.name)}</h2>
+            <p class="planner-col-meta">${meta}${hidden && q ? ` · <span class="planner-col-filtered">${hidden} hidden by filter</span>` : ''}</p>
           </header>
           <ol class="planner-list" data-col="${esc(col.id)}">
             ${shown.map(s => this.plannerCardHtml(s, col.id, canEdit, st)).join('') || `<li class="planner-empty">${empty}</li>`}
           </ol>
         </section>`;
     }).join('');
-    return `<div class="planner-board">${columns}</div>`;
+    return `
+      <div class="planner-board-wrap">
+        <div class="planner-board">${columns}</div>
+      </div>`;
   },
 
   plannerCardHtml(s, colId, canEdit, st) {
@@ -5857,17 +5952,18 @@ const components = {
     const others = memberOf.filter(p => p.id !== colId).map(p => p.name);
     const selected = st.selectedCol === colId && st.selected.has(s.id);
     const draft = s.status === 'draft';
+    const shared = others.length > 0;
     return `
-      <li class="planner-card ${selected ? 'is-selected' : ''} ${draft ? 'is-draft' : ''}" data-sid="${esc(s.id)}" ${canEdit && !draft ? 'draggable="true"' : ''}>
+      <li class="planner-card ${selected ? 'is-selected' : ''} ${draft ? 'is-draft' : ''} ${shared ? 'is-shared' : ''}" data-sid="${esc(s.id)}" ${canEdit && !draft ? 'draggable="true"' : ''}>
         ${canEdit && !draft ? `<input type="checkbox" class="planner-check" data-select="${esc(s.id)}" ${selected ? 'checked' : ''} aria-label="Select ${esc(s.title)}">` : ''}
         <button type="button" class="planner-card-main" data-open="${esc(s.id)}">
           <span class="planner-card-top">
-            <span class="scenario-code">${esc(s.code)}</span>
+            <span class="scenario-code" title="${esc(s.code)}">${esc(s.code)}</span>
             <span class="planner-card-mins">${esc(s.duration)} min</span>
           </span>
           <span class="planner-card-title">${esc(s.title)}</span>
-          ${draft ? '<span class="planner-card-shared"><span class="badge badge-warning">Draft</span> Approve before adding to a programme</span>' : ''}
-          ${others.length ? `<span class="planner-card-shared" title="${esc(`Also in ${others.join(', ')}`)}"><i class="fa-solid fa-link" aria-hidden="true"></i> In ${memberOf.length} programmes<span class="sr-only">: also in ${esc(others.join(', '))}</span></span>` : ''}
+          ${draft ? '<span class="planner-card-note"><span class="badge badge-warning">Draft</span> Approve it before adding it to a programme</span>' : ''}
+          ${shared ? `<span class="planner-card-shared" title="${esc(`The same scenario is also in ${others.join(', ')}`)}"><i class="fa-solid fa-link" aria-hidden="true"></i> Also in ${others.length === 1 ? esc(others[0]) : `${others.length} other programmes`}<span class="sr-only">${others.length === 1 ? '' : `: ${esc(others.join(', '))}`}</span></span>` : ''}
         </button>
         ${canEdit ? `
         <button type="button" class="icon-btn planner-card-menu" data-card-menu="${esc(s.id)}" aria-label="Actions for ${esc(s.title)}" aria-haspopup="menu" aria-expanded="false">
@@ -5886,22 +5982,29 @@ const components = {
           <p>Create a programme to start assigning scenarios.</p>
         </div>`;
     }
+    const st = this.plannerState();
     const scenarios = this.allScenarios
       .filter(s => !q || this.scenarioMatches(s, q))
+      .filter(s => st.only !== 'none' || (s.status !== 'draft' && this.membershipCount(s.id) === 0))
       .sort((a, b) => String(a.title).localeCompare(String(b.title)));
 
-    const head = progs.map(p => `
-      <th scope="col" class="pm-head">
-        <button type="button" class="pm-head-btn" data-open-prog="${esc(p.id)}">${esc(p.name)}</button>
-        <span class="pm-head-count">${(p.scenarioIds || []).length}</span>
-      </th>`).join('');
+    const head = progs.map((p, i) => {
+      const cat = this.programmeCategory(p);
+      const n = (p.scenarioIds || []).length;
+      return `
+      <th scope="col" class="pm-head" data-pm-col="${i}">
+        ${cat ? `<span class="pm-head-cat"><span class="cat-dot cat-${esc(cat.color)}" aria-hidden="true"></span>${esc(cat.name)}</span>` : '<span class="pm-head-cat">No category</span>'}
+        <button type="button" class="pm-head-btn" data-open-prog="${esc(p.id)}" title="Open ${esc(p.name)}">${esc(p.name)}</button>
+        <span class="pm-head-count">${n} scenario${n === 1 ? '' : 's'}</span>
+      </th>`;
+    }).join('');
 
     const rows = scenarios.map(s => {
       const count = this.membershipCount(s.id);
-      const cells = progs.map(p => {
+      const cells = progs.map((p, i) => {
         const inProg = (p.scenarioIds || []).includes(s.id);
         const label = `${s.title} in ${p.name}`;
-        return `<td class="pm-cell ${inProg ? 'is-in' : ''}">${canEdit
+        return `<td class="pm-cell ${inProg ? 'is-in' : ''}" data-pm-col="${i}">${canEdit
           ? `<input type="checkbox" data-matrix-sid="${esc(s.id)}" data-matrix-prog="${esc(p.id)}" ${inProg ? 'checked' : ''} ${s.status === 'draft' ? 'disabled title="Approve this draft before adding it to a programme"' : ''} aria-label="${esc(label)}">`
           : (inProg ? '<i class="fa-solid fa-check" aria-hidden="true"></i><span class="sr-only">In programme</span>' : '<span class="sr-only">Not in programme</span>')}</td>`;
       }).join('');
@@ -5914,9 +6017,9 @@ const components = {
             </button>
           </th>
           ${cells}
-          <td class="pm-total">${s.status === 'draft' ? '<span class="badge badge-warning">Draft</span>' : count === 0 ? '<span class="badge badge-warning">None</span>' : count}</td>
+          <td class="pm-total">${s.status === 'draft' ? '<span class="badge badge-warning">Draft</span>' : count === 0 ? '<span class="badge badge-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Not in any</span>' : count}</td>
         </tr>`;
-    }).join('') || `<tr><td class="table-empty" colspan="${progs.length + 2}">No scenarios match the filter.</td></tr>`;
+    }).join('') || `<tr><td class="table-empty" colspan="${progs.length + 2}">${q ? `No scenarios match “${esc(q)}”.` : 'No scenarios to show.'}</td></tr>`;
 
     return `
       <div class="panel planner-matrix-panel">
@@ -5926,7 +6029,7 @@ const components = {
               <tr>
                 <th scope="col" class="pm-corner">Scenario</th>
                 ${head}
-                <th scope="col" class="pm-head pm-total-head">Programmes</th>
+                <th scope="col" class="pm-head pm-total-head">In how many</th>
               </tr>
             </thead>
             <tbody>${rows}</tbody>
@@ -5945,15 +6048,17 @@ const components = {
     const fromNone = st.selectedCol === this.NO_PROGRAMME;
     const colName = fromNone ? 'Not in a programme' : (this.allProgrammes.find(p => p.id === st.selectedCol)?.name || '');
     bar.innerHTML = `
-      <span class="planner-bulk-count">${n} selected</span>
-      <span class="planner-bulk-from"></span>
+      <span class="planner-bulk-text">
+        <span class="planner-bulk-count">${n} scenario${n === 1 ? '' : 's'} selected</span>
+        <span class="planner-bulk-from"></span>
+      </span>
       <div class="planner-bulk-actions">
         ${fromNone ? '' : '<button type="button" class="btn btn-secondary btn-sm" data-bulk="move"><i class="fa-solid fa-arrow-right-arrow-left" aria-hidden="true"></i> Move to…</button>'}
         <button type="button" class="btn btn-secondary btn-sm" data-bulk="copy"><i class="fa-regular fa-copy" aria-hidden="true"></i> ${fromNone ? 'Add to…' : 'Copy to…'}</button>
         ${fromNone ? '' : '<button type="button" class="btn btn-danger btn-sm" data-bulk="remove"><i class="fa-solid fa-circle-minus" aria-hidden="true"></i> Remove</button>'}
-        <button type="button" class="btn btn-ghost btn-sm" data-bulk="clear">Clear</button>
+        <button type="button" class="icon-btn planner-bulk-clear" data-bulk="clear" aria-label="Clear selection" title="Clear selection (Esc)"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
       </div>`;
-    bar.querySelector('.planner-bulk-from').textContent = `in ${colName}`;
+    bar.querySelector('.planner-bulk-from').textContent = fromNone ? 'from Not in a programme' : `from ${colName}`;
     bar.querySelectorAll('[data-bulk]').forEach(b => b.addEventListener('click', () => {
       const sids = [...st.selected];
       const from = st.selectedCol;
@@ -5991,6 +6096,57 @@ const components = {
         this.renderPlanner();
         document.getElementById(`planner-tab-${st.layout}`)?.focus();
       });
+    });
+
+    // "N not in a programme" shows only those, on either layout.
+    document.getElementById('planner-summary')?.addEventListener('click', (e) => {
+      const t = e.target.closest('[data-only]');
+      if (!t) return;
+      st.only = st.only === t.dataset.only ? null : t.dataset.only;
+      this.clearPlannerSelection();
+      this.renderPlanner();
+      document.querySelector(`#planner-summary [data-only="${t.dataset.only}"]`)?.focus();
+    });
+
+    root.addEventListener('scroll', (e) => {
+      if (e.target.classList?.contains('planner-board')) this.updateBoardEdges();
+    }, true);
+    window.addEventListener('resize', () => { if (app.currentView === 'planner') this.updateBoardEdges(); });
+
+    // A scenario can be in several programmes; pointing at one card outlines
+    // the same scenario in the other lanes, so it reads as one scenario
+    // shared, not separate copies.
+    const linkCards = (card) => {
+      root.querySelectorAll('.planner-card.is-linked').forEach(c => c.classList.remove('is-linked'));
+      if (!card?.classList.contains('is-shared')) return;
+      root.querySelectorAll(`.planner-card[data-sid="${CSS.escape(card.dataset.sid)}"]`).forEach(c => { if (c !== card) c.classList.add('is-linked'); });
+    };
+    root.addEventListener('pointerover', (e) => { if (!st.drag) linkCards(e.target.closest?.('.planner-card')); });
+    root.addEventListener('pointerleave', () => {
+      linkCards(null);
+      root.querySelectorAll('.pm-head.is-hot').forEach(h => h.classList.remove('is-hot'));
+    });
+    root.addEventListener('focusin', (e) => linkCards(e.target.closest?.('.planner-card')));
+
+    // Matrix: light the programme heading of the column under the pointer.
+    root.addEventListener('pointerover', (e) => {
+      const cell = e.target.closest?.('[data-pm-col]');
+      const col = cell?.dataset.pmCol;
+      root.querySelectorAll('.pm-head.is-hot').forEach(h => { if (h.dataset.pmCol !== col) h.classList.remove('is-hot'); });
+      if (col !== undefined) root.querySelector(`.pm-head[data-pm-col="${col}"]`)?.classList.add('is-hot');
+    });
+
+    // ‹ › in the toolbar page the board by the lanes in view.
+    document.getElementById('planner-lanes-nav')?.addEventListener('click', (e) => {
+      const t = e.target.closest('[data-board-scroll]');
+      const board = root.querySelector('.planner-board');
+      const lane = board?.querySelector('.planner-col:not(.planner-col-none)');
+      if (!t || !board || !lane) return;
+      const step = lane.offsetWidth + 12;
+      const none = board.querySelector('.planner-col-none');
+      const pinned = none && getComputedStyle(none).position === 'sticky' ? none.offsetWidth + 12 : 0;
+      const page = Math.max(step, Math.floor((board.clientWidth - pinned) / step) * step);
+      board.scrollBy({ left: Number(t.dataset.boardScroll) * page, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     });
 
     root.addEventListener('click', (e) => {
@@ -6040,14 +6196,26 @@ const components = {
   },
 
   // What a drop does, from the source and target columns (and Alt/Option).
-  plannerDropOperation(from, to, copyKey) {
+  // A drop that would change nothing (every dragged scenario is already in
+  // the target) is refused, and the slot says why.
+  plannerDropOperation(from, to, copyKey, sids = []) {
     const NONE = this.NO_PROGRAMME;
-    if (to === NONE) return from === NONE ? null : { action: 'remove', effect: 'move', label: 'Drop to remove from its programme' };
-    if (from === NONE) return { action: 'add', effect: 'copy', label: 'Add here' };
-    if (from === to) return { action: 'move', effect: 'move', label: 'Move here' };
-    return copyKey
-      ? { action: 'copy', effect: 'copy', label: 'Copy here' }
-      : { action: 'move', effect: 'move', label: 'Move here' };
+    const name = (id) => this.allProgrammes.find(p => p.id === id)?.name || 'its programme';
+    const what = sids.length > 1 ? `${sids.length} scenarios` : '';
+    if (to === NONE) return from === NONE ? null : { action: 'remove', effect: 'move', label: `Drop to remove ${what || 'it'} from ${name(from)}` };
+    if (from !== to) {
+      const target = this.allProgrammes.find(p => p.id === to);
+      const already = sids.filter(id => (target?.scenarioIds || []).includes(id)).length;
+      if (already && already === sids.length) {
+        return { blocked: true, label: sids.length > 1 ? 'All of these are already in this programme' : 'Already in this programme' };
+      }
+      const note = already ? ` (${already} already here)` : '';
+      if (from === NONE) return { action: 'add', effect: 'copy', label: `Add ${what || 'here'}${what ? ' here' : ''}${note}` };
+      return copyKey
+        ? { action: 'copy', effect: 'copy', label: `Copy ${what ? `${what} ` : ''}here, keeping ${sids.length > 1 ? 'them' : 'it'} in ${name(from)}${note}` }
+        : { action: 'move', effect: 'move', label: `Move ${what ? `${what} ` : ''}here from ${name(from)}${note}` };
+    }
+    return { action: 'move', effect: 'move', label: 'Move here' };
   },
 
   plannerDragStart(e) {
@@ -6061,6 +6229,10 @@ const components = {
     e.dataTransfer.effectAllowed = 'copyMove';
     e.dataTransfer.setData('text/plain', sids.join(','));
     requestAnimationFrame(() => {
+      if (!st.drag) return; // the drag already ended
+      const root = document.getElementById('planner-root');
+      root?.classList.add('is-dragging');
+      root?.querySelectorAll('.planner-card.is-linked').forEach(c => c.classList.remove('is-linked'));
       card.closest('.planner-list').querySelectorAll('.planner-card').forEach(c => {
         if (sids.includes(c.dataset.sid)) c.classList.add('is-dragging');
       });
@@ -6072,25 +6244,31 @@ const components = {
     const list = e.target.closest?.('.planner-list');
     if (!st.drag || !list) return;
     const to = list.dataset.col;
-    const op = this.plannerDropOperation(st.drag.from, to, e.altKey);
+    const op = this.plannerDropOperation(st.drag.from, to, e.altKey, st.drag.sids);
     if (!op) { this.plannerDropCleanup(); return; }
-    e.preventDefault();
-    e.dataTransfer.dropEffect = op.effect;
+    // A refused drop doesn't call preventDefault, so the browser shows "no drop".
+    if (!op.blocked) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = op.effect;
+    }
 
-    document.querySelectorAll('.planner-col.is-drop-target').forEach(c => {
-      if (c.dataset.col !== to) c.classList.remove('is-drop-target');
+    document.querySelectorAll('.planner-col.is-drop-target, .planner-col.is-drop-blocked').forEach(c => {
+      if (c.dataset.col !== to) c.classList.remove('is-drop-target', 'is-drop-blocked');
     });
-    list.closest('.planner-col').classList.add('is-drop-target');
+    const lane = list.closest('.planner-col');
+    lane.classList.toggle('is-drop-target', !op.blocked);
+    lane.classList.toggle('is-drop-blocked', !!op.blocked);
 
     let marker = document.getElementById('planner-drop');
     if (!marker) {
       marker = document.createElement('li');
       marker.id = 'planner-drop';
-      marker.className = 'planner-drop';
       marker.setAttribute('aria-hidden', 'true');
     }
-    marker.textContent = op.label;
-    if (op.action === 'remove') {
+    marker.className = `planner-drop${op.blocked ? ' is-blocked' : op.effect === 'copy' ? ' is-copy' : ''}${op.action === 'remove' ? ' is-remove' : ''}`;
+    marker.innerHTML = `<i class="fa-solid ${op.blocked ? 'fa-ban' : op.action === 'remove' ? 'fa-circle-minus' : op.effect === 'copy' ? 'fa-plus' : 'fa-arrow-right-to-bracket'}" aria-hidden="true"></i>`;
+    marker.append(document.createTextNode(op.label));
+    if (op.action === 'remove' || op.blocked) {
       if (marker.parentElement !== list || list.firstElementChild !== marker) list.prepend(marker);
       return;
     }
@@ -6107,8 +6285,11 @@ const components = {
 
   plannerDropCleanup(all = false) {
     document.getElementById('planner-drop')?.remove();
-    document.querySelectorAll('.planner-col.is-drop-target').forEach(c => c.classList.remove('is-drop-target'));
-    if (all) document.querySelectorAll('.planner-card.is-dragging').forEach(c => c.classList.remove('is-dragging'));
+    document.querySelectorAll('.planner-col.is-drop-target, .planner-col.is-drop-blocked').forEach(c => c.classList.remove('is-drop-target', 'is-drop-blocked'));
+    if (all) {
+      document.querySelectorAll('.planner-card.is-dragging').forEach(c => c.classList.remove('is-dragging'));
+      document.getElementById('planner-root')?.classList.remove('is-dragging');
+    }
   },
 
   plannerDrop(e) {
@@ -6118,11 +6299,11 @@ const components = {
     e.preventDefault();
     const { sids, from } = st.drag;
     const to = list.dataset.col;
-    const op = this.plannerDropOperation(from, to, e.altKey);
+    const op = this.plannerDropOperation(from, to, e.altKey, sids);
     const before = this.plannerCardBefore(list, e.clientY);
     st.drag = null;
     this.plannerDropCleanup(true);
-    if (!op) return;
+    if (!op || op.blocked) return;
     if (op.action === 'remove') {
       this.plannerChange({ action: 'remove', scenarioIds: sids, from });
       return;
@@ -6411,9 +6592,9 @@ const components = {
           <legend class="field-label">Programme</legend>
           <div class="programme-scenarios-select">
             ${targets.map(p => `
-              <label class="programme-scenario-option">
-                <input type="radio" name="planner-target" value="${esc(p.id)}" ${p === firstOpen ? 'checked' : ''}>
-                <span class="planner-add-text"><span>${esc(p.name)}</span><span class="text-xs muted">${(p.scenarioIds || []).length} scenarios${allIn(p) ? ' · already includes this' : ''}</span></span>
+              <label class="programme-scenario-option ${allIn(p) ? 'is-unavailable' : ''}">
+                <input type="radio" name="planner-target" value="${esc(p.id)}" ${p === firstOpen ? 'checked' : ''} ${allIn(p) ? 'disabled' : ''}>
+                <span class="planner-add-text"><span>${esc(p.name)}</span><span class="text-xs muted">${(p.scenarioIds || []).length} scenario${(p.scenarioIds || []).length === 1 ? "" : "s"}${allIn(p) ? ` · already includes ${sids.length === 1 ? 'it' : 'them'}` : ''}</span></span>
               </label>`).join('')}
           </div>
         </fieldset>
@@ -6426,14 +6607,27 @@ const components = {
         </label>` : ''}
         <div class="modal-actions">
           <button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button>
-          <button type="submit" class="btn btn-primary">${mode === 'move' ? 'Move' : fromNone ? 'Add' : 'Copy'}</button>
+          <button type="submit" class="btn btn-primary" id="planner-transfer-submit" ${firstOpen ? '' : 'disabled'}>${mode === 'move' ? 'Move' : fromNone ? 'Add' : 'Copy'}</button>
         </div>
       </form>` : `
       <p class="empty-note">There are no other programmes yet.</p>
       <div class="modal-actions"><button type="button" class="btn btn-secondary" data-click="components.closeModal">Close</button></div>`}`;
+    const fromName = this.allProgrammes.find(p => p.id === fromCol)?.name || 'this programme';
     card.querySelector('.modal-intro').textContent = mode === 'move'
-      ? `Choose where to move ${what}. ${sids.length === 1 ? 'It' : 'They'} will leave this programme.`
-      : `Choose where to ${fromNone ? 'add' : 'copy'} ${what}.`;
+      ? `Choose where to move ${what}. ${sids.length === 1 ? 'It' : 'They'} will leave ${fromName}.`
+      : fromNone ? `Choose a programme for ${what}.`
+      : `Choose where to copy ${what}. ${sids.length === 1 ? 'It stays' : 'They stay'} in ${fromName} too.`;
+    // The primary button names the outcome once a programme is chosen.
+    const submitBtn = document.getElementById('planner-transfer-submit');
+    const verb = mode === 'move' ? 'Move' : fromNone ? 'Add' : 'Copy';
+    const syncSubmit = () => {
+      const p = this.allProgrammes.find(x => x.id === card.querySelector('input[name="planner-target"]:checked')?.value);
+      if (!submitBtn) return;
+      submitBtn.disabled = !p;
+      submitBtn.textContent = p ? `${verb} to ${p.name.length > 32 ? `${p.name.slice(0, 31)}…` : p.name}` : verb;
+    };
+    card.querySelector('#planner-transfer-form')?.addEventListener('change', syncSubmit);
+    syncSubmit();
 
     document.getElementById('planner-transfer-form')?.addEventListener('submit', (e) => {
       e.preventDefault();

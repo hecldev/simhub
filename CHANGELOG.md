@@ -10,6 +10,8 @@ New changes go under **Unreleased** as they merge. `npm run release` moves them 
 
 ## [Unreleased]
 
+*   **A Clearer, Safer Organiser**: Figures under the title show how many scenarios are in no programme, with **Show only these** to list just them on the board or the matrix. Lane headers show the category, the full programme name (no longer split mid-word) and totals. "Not in a programme" stays pinned at the left while programmes scroll past, and when lanes run off screen the toolbar says which you're seeing ("Showing 1–4 of 7 programmes") with ‹ › to page through. Shared scenarios say where else they are ("Also in Foundation Year 1"), and pointing at one outlines it in the other lanes. Drop slots name the outcome ("Move here from Year 5", "Copy here, keeping it in Year 5"), and dropping a scenario on a programme that already holds it is refused ("Already in this programme"). **Move to…** and **Copy to…** can't pick a programme that already holds the scenario, and their button names the destination. Deleting a programme names it and says how many of its scenarios will be left in no programme. The selection bar now floats at the foot of the screen, so ticking a card no longer moves the board, and the board keeps its scroll position after each change. The matrix headers show each programme's category and scenario count, light up along the column under the pointer, and the last column flags scenarios that are **Not in any**. On touch screens the instructions point to the ⋯ menu.
+
 ## [0.10.0] - 2026-11-15
 
 The first numbered release of SimHub. It includes every earlier change in the [change log](https://github.com/authorTom/simhub/blob/main/CHANGELOG.md), and from here on the version in the app, on GitHub and on the published image always match.
