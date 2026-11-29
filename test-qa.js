@@ -385,6 +385,39 @@ async function runTests() {
     await request(`/api/programmes/${progB.id}`, 'DELETE', null, adminToken);
 
     // -------------------------------------------------------------
+    // TEST 8c: Session checklists (everyone reads, Admins edit)
+    // -------------------------------------------------------------
+    console.log('\nTesting Session Checklists...');
+    await request('/api/checklists', 'DELETE', null, adminToken); // start from the defaults
+    const clFaculty = await request('/api/checklists', 'GET', null, facultyToken);
+    assert(clFaculty.status === 200 && clFaculty.body.lists?.length === 2 && clFaculty.body.custom === false,
+      'Read-Only users can read the checklists (the two built-in ones)');
+    const clLists = clFaculty.body.lists;
+    const clFacultyPut = await request('/api/checklists', 'PUT', { lists: clLists, baseUpdatedAt: null }, facultyToken);
+    assert(clFacultyPut.status === 403, 'Read-Only users cannot edit the checklists');
+    const clFacultyReset = await request('/api/checklists', 'DELETE', null, facultyToken);
+    assert(clFacultyReset.status === 403, 'Read-Only users cannot restore the checklists');
+
+    const clBad = await request('/api/checklists', 'PUT', { lists: [], baseUpdatedAt: null }, adminToken);
+    assert(clBad.status === 400 && /at least one/.test(clBad.body.error), 'An empty set of checklists is refused with a reason');
+
+    const clEdited = structuredClone(clLists);
+    clEdited[0].groups[0].items.push({ text: '  Is the  oxygen   supply on? ', details: ['Wall O2', ''] });
+    const clSave = await request('/api/checklists', 'PUT', { lists: clEdited, baseUpdatedAt: null }, adminToken);
+    const clAdded = clSave.body.lists?.[0].groups[0].items.at(-1);
+    assert(clSave.status === 200 && clSave.body.custom === true && clSave.body.updatedAt && clSave.body.updatedBy,
+      'An Admin saves an edit, and who and when are recorded');
+    assert(clAdded?.text === 'Is the oxygen supply on?' && clAdded.details.length === 1 && /^q-/.test(clAdded.id),
+      'A new question is tidied and given an id');
+    const clStale = await request('/api/checklists', 'PUT', { lists: clLists, baseUpdatedAt: null }, adminToken);
+    assert(clStale.status === 409 && clStale.body.conflict === true, 'A save from an out-of-date copy is refused, not lost');
+    const clRead = await request('/api/checklists', 'GET', null, facultyToken);
+    assert(clRead.body.lists[0].groups[0].items.at(-1).text === 'Is the oxygen supply on?', 'Everyone sees the saved edit');
+    const clReset = await request('/api/checklists', 'DELETE', null, adminToken);
+    assert(clReset.status === 200 && clReset.body.custom === false && clReset.body.lists[0].groups[0].items.length === 8,
+      'Restoring brings back the original wording');
+
+    // -------------------------------------------------------------
     // TEST 8d: Schema, validation, API keys and drafts
     // -------------------------------------------------------------
     console.log('\nTesting Schema, API Keys and Drafts...');

@@ -18,7 +18,7 @@ protect at rest.
 | `api_keys.json` | API key records (SHA-256 hashes, never the keys) | High |
 | `sessions.json` | Live sign-ins (SHA-256 of each token) | Medium; **left out of backups** |
 | `scenarios/`, `versions/`, `files/` | Scenario documents, earlier versions, attachments | Your content |
-| `programmes/`, `categories.json`, `recycle_bin/` | Library structure, deleted scenarios | Your content |
+| `programmes/`, `categories.json`, `checklists.json`, `recycle_bin/` | Library structure, deleted scenarios | Your content |
 | `audit/` | Hash-chained audit trail | Evidence; keep a copy off-host |
 
 SimHub writes these files owner-only (`0600`). Keep the directory on storage

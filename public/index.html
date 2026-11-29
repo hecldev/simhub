@@ -122,6 +122,9 @@
         <button class="nav-button" id="nav-btn-insights" data-click="app.navigate" data-arg="insights">
           <i class="fa-solid fa-chart-simple" aria-hidden="true"></i> Insights
         </button>
+        <button class="nav-button" id="nav-btn-checklists" data-click="app.navigate" data-arg="checklists">
+          <i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Checklists
+        </button>
         <button class="nav-button admin-only" id="nav-btn-new-scenario" data-click="app.navigate" data-arg="scenario-form-new" style="display: none;">
           <i class="fa-solid fa-plus" aria-hidden="true"></i> New scenario
         </button>
@@ -418,6 +421,18 @@
           </div>
         </div>
         <div id="insights-root" class="insights-root"></div>
+      </section>
+
+      <!-- VIEW: CHECKLISTS (prompting questions for the day, drawn by checklists.js) -->
+      <section id="view-checklists" class="view-section">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">Checklists</h1>
+            <p class="page-desc">Questions for the technician and the educator to work through before and after a simulation session.</p>
+          </div>
+          <div class="page-actions" id="checklists-actions"></div>
+        </div>
+        <div id="checklists-root" class="checklists-root"></div>
       </section>
 
       <!-- VIEW: GUIDE (articles from guide-content.js, drawn by guide.js) -->
@@ -763,6 +778,7 @@
   <script src="js/tour.js"></script>
   <script src="js/iris-import.js"></script>
   <script src="js/insights.js"></script>
+  <script src="js/checklists.js"></script>
   <script src="js/guide-content.js"></script>
   <script src="js/guide.js"></script>
   <script src="js/app.js"></script>

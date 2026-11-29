@@ -2964,6 +2964,58 @@ app.delete('/api/categories/:id', authenticate, requireAdmin, (req, res) => {
 });
 
 
+// --- SESSION CHECKLISTS ---
+// Prompting questions for faculty on the day (lib/checklists.js). Everyone
+// signed in can read them; Admins edit them. Until an Admin saves a change
+// the built-in defaults are served and nothing is written.
+
+const checklistLib = require('./lib/checklists');
+const CHECKLISTS_FILE = path.join(DATA_DIR, 'checklists.json');
+
+function loadChecklists() {
+  if (fs.existsSync(CHECKLISTS_FILE)) {
+    const saved = readJsonSafe(CHECKLISTS_FILE);
+    const { value } = checklistLib.normaliseChecklists(saved);
+    if (value) return { ...value, updatedAt: saved.updatedAt || null, updatedBy: saved.updatedBy || null, custom: true };
+  }
+  return { ...checklistLib.defaultChecklists(), updatedAt: null, updatedBy: null, custom: false };
+}
+
+app.get('/api/checklists', authenticate, (req, res) => {
+  res.json(loadChecklists());
+});
+
+// Replace the checklists. `baseUpdatedAt` is the version the editor started
+// from: if someone else saved since, the save is refused rather than lost.
+app.put('/api/checklists', authenticate, requireAdmin, (req, res) => {
+  const current = loadChecklists();
+  if ((req.body.baseUpdatedAt || null) !== current.updatedAt) {
+    return res.status(409).json({ error: 'Someone else changed the checklists while you were editing. Reload to see their version.', conflict: true });
+  }
+  const { value, error } = checklistLib.normaliseChecklists(req.body);
+  if (error) return res.status(400).json({ error });
+  const saved = { ...value, updatedAt: new Date().toISOString(), updatedBy: req.user.name || req.user.email };
+  try {
+    writeJsonAtomic(CHECKLISTS_FILE, saved);
+    const questions = value.lists.reduce((n, l) => n + l.groups.reduce((m, g) => m + g.items.length, 0), 0);
+    audit.record('checklists.update', req, { details: { lists: value.lists.length, questions } });
+    res.json({ ...saved, custom: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to save the checklists: ' + err.message });
+  }
+});
+
+// Go back to the original wording.
+app.delete('/api/checklists', authenticate, requireAdmin, (req, res) => {
+  try {
+    if (fs.existsSync(CHECKLISTS_FILE)) fs.unlinkSync(CHECKLISTS_FILE);
+    audit.record('checklists.reset', req, {});
+    res.json(loadChecklists());
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to restore the checklists: ' + err.message });
+  }
+});
+
 // --- PROGRAMMES ENDPOINTS ---
 
 // List programmes

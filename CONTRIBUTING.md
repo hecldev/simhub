@@ -79,6 +79,7 @@ SIMHUB_DATA_DIR=/tmp/simhub-test npm run dev
     npm run test:ux
     npm run test:editor
     npm run test:reviews
+    npm run test:checklists
     ```
     Run the API and UI suites against a disposable data directory: they create and delete their own records.
 *   **Security Tests** (start their own servers; no running SimHub needed):

@@ -84,7 +84,8 @@ const app = {
 
     // 8. Closing or reloading the tab with unsaved editor changes asks first.
     window.addEventListener('beforeunload', (e) => {
-      if (this.currentView === 'scenario-form' && components.isEditorDirty()) {
+      if ((this.currentView === 'scenario-form' && components.isEditorDirty())
+        || (this.currentView === 'checklists' && checklists.isDirty())) {
         e.preventDefault();
         e.returnValue = '';
       }
@@ -558,6 +559,24 @@ const app = {
       return false;
     }
 
+    // Leaving the checklists with unsaved edits asks too.
+    if (!force && this.currentView === 'checklists' && viewId !== 'checklists' && typeof checklists !== 'undefined' && checklists.isDirty()) {
+      const fromHistory = this.applyingRoute;
+      const wantedHash = location.hash;
+      this.leavePending = true;
+      checklists.confirmLeave().then(ok => {
+        this.leavePending = false;
+        if (ok) {
+          if (fromHistory) this.applyRoute(wantedHash);
+          else this.navigate(viewId, { force: true });
+        } else if (fromHistory) {
+          history.pushState(null, '', this.routeFor('checklists'));
+        }
+      });
+      return false;
+    }
+    if (this.currentView === 'checklists' && viewId !== 'checklists' && typeof checklists !== 'undefined') checklists.draft = null;
+
     if (viewId !== this.currentView) this.clearActionToasts();
     if (this.currentView === 'guide' && viewId !== 'guide') guide.leave();
     this.currentView = viewId;
@@ -574,6 +593,7 @@ const app = {
       : viewId === 'planner' ? 'nav-btn-planner'
       : viewId === 'reviews' ? 'nav-btn-reviews'
       : viewId === 'insights' ? 'nav-btn-insights'
+      : viewId === 'checklists' ? 'nav-btn-checklists'
       : viewId === 'guide' ? 'nav-btn-guide' : null;
     document.querySelectorAll('header nav button, #nav-btn-guide').forEach(btn => {
       const on = btn.id === activeNavId;
@@ -613,6 +633,9 @@ const app = {
       irisImport.render();
     } else if (viewId === 'insights') {
       insights.open();
+    } else if (viewId === 'checklists') {
+      checklists.open(this.pendingChecklist || null);
+      this.pendingChecklist = null;
     } else if (viewId === 'guide') {
       guide.open();
     }
@@ -632,6 +655,7 @@ const app = {
   //   #/scenarios/new            a new scenario
   //   #/reviews                  the review schedule, ?status= ?q= ?programme=
   //   #/insights                 the library at a glance, ?programme=
+  //   #/checklists               session checklists, ?list= picks one
   //   #/guide                    the guide's home, ?q= keeps a search
   //   #/guide/<article>          a guide article, ?section= scrolls to one part
   //   #/organiser  #/users  #/recycle-bin  #/import (Admins: import from iRIS)
@@ -649,6 +673,7 @@ const app = {
     if (parts[0] === 'organiser') return { name: 'planner' };
     if (parts[0] === 'reviews') return { name: 'reviews', status: params.get('status') || 'all', q, programme: params.get('programme') || 'all' };
     if (parts[0] === 'insights') return { name: 'insights', programme: params.get('programme') || 'all' };
+    if (parts[0] === 'checklists') return { name: 'checklists', list: params.get('list') };
     if (parts[0] === 'guide') return { name: 'guide', article: parts[1] || null, section: params.get('section'), q };
     if (parts[0] === 'users') return { name: 'admin-users' };
     if (parts[0] === 'recycle-bin') return { name: 'recycle-bin' };
@@ -682,6 +707,7 @@ const app = {
         return query ? `#/reviews?${query}` : '#/reviews';
       }
       case 'insights': return insights.programme && insights.programme !== 'all' ? `#/insights?programme=${encodeURIComponent(insights.programme)}` : '#/insights';
+      case 'checklists': return checklists.route();
       case 'guide': return guide.route();
       case 'admin-users': return '#/users';
       case 'recycle-bin': return '#/recycle-bin';
@@ -755,6 +781,10 @@ const app = {
           insights.programme = route.programme;
           this.navigate('insights');
           break;
+        case 'checklists':
+          this.pendingChecklist = route.list;
+          this.navigate('checklists');
+          break;
         case 'guide':
           if (route.article && !guide.article(route.article)) {
             this.showNotFound('There’s no guide article at that address. It may have been renamed.');
@@ -800,6 +830,7 @@ const app = {
       planner: 'Organiser',
       reviews: 'Reviews',
       insights: 'Insights',
+      checklists: 'Checklists',
       guide: guide.pageTitle(),
       'admin-users': 'Users',
       'recycle-bin': 'Recycle bin',
