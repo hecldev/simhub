@@ -386,6 +386,7 @@ const components = {
       { icon: 'fa-table-columns', name: 'Organiser', text: 'Arrange scenarios into programmes on a board or a matrix.', click: 'app.navigate', arg: 'planner' },
       { icon: 'fa-calendar-check', name: 'Reviews', text: 'See which scenarios are due for review, and record reviews.', click: 'app.navigate', arg: 'reviews' },
       { icon: 'fa-chart-line', name: 'Insights', text: 'Readiness, the review horizon and a year of activity.', click: 'app.navigate', arg: 'insights' },
+      { icon: 'fa-clipboard-list', name: 'Checklists', text: 'Questions for the technician and educator on the day.', click: 'app.navigate', arg: 'checklists' },
       api.canCreateScenarios() && { icon: 'fa-pen-to-square', name: 'Scenario editor', text: 'Write a new scenario in eight guided steps.', click: 'app.navigate', arg: 'scenario-form-new' },
       { icon: 'fa-book-open', name: 'Guide', text: 'Step-by-step help for every page, and a one-minute tour.', click: 'guide.openHome' },
       api.isAdmin() && { icon: 'fa-user-gear', name: 'Users', text: 'Accounts, roles and who can edit each programme.', click: 'app.navigate', arg: 'admin-users' }
@@ -4528,6 +4529,8 @@ const components = {
     'scenario.purge': 'Permanently deleted a scenario',
     'programme.delete': 'Deleted a programme',
     'category.delete': 'Deleted a category',
+    'checklists.update': 'Edited the session checklists',
+    'checklists.reset': 'Restored the original checklists',
     'file.delete': 'Deleted a file',
     'security.csrf_rejected': 'Unverified request blocked',
     'security.cross_origin_blocked': 'Cross-site request blocked',

@@ -50,6 +50,8 @@ not do audiovisual capture or video-assisted debriefing, learner-facing
 accounts or assessment scoring, or LMS integration. SimHub has no live run
 screen: it prepares and documents your *scenarios* and their debriefs, and
 exports them as files your manikin software runs (Laerdal LLEAP themes today).
+Its session checklists are prompts to talk through on the day, not a record:
+nothing is ticked or stored per session.
 It does not replace your AV system or your manikin software.
 
 ## What it does
@@ -94,6 +96,16 @@ review history, shown in its full document, and the schedule exports to CSV.
 (demographics, allergies, presenting complaint), the scenario summary and
 timings, starting observations and the SBAR handover. Switch to the full,
 colour-coded document for everything else.
+
+**On the day** — **Checklists** holds the questions for the technician and
+the educator to work through before and after a simulation session: is
+everything in the AV room working, has the defib trolley been checked, is the
+moulage set up as per iRIS, who will end the scenario at 15 minutes. Each
+question is grouped by when it applies and numbered, with the things it covers
+listed underneath, at a size that reads on a tablet; **Print** gives each
+checklist its own A4 page. They're prompts, not forms: nothing is ticked or
+recorded. Admins can reword, reorder, add and remove questions, add sections
+and checklists, or restore the original wording.
 
 **Organise** — The Organiser shows every programme (course) side by side, with the
 scenarios in each and a column for scenarios not yet in any. Admins drag
@@ -386,6 +398,7 @@ simhub/
 │   ├── versions/              # Earlier versions of each scenario (read-only)
 │   ├── api_keys.json          # API keys (hashed), for scripts and AI assistants
 │   ├── categories.json        # Programme categories (name, colour, order)
+│   ├── checklists.json        # Session checklists, once an Admin edits them (built-in wording until then)
 │   ├── users.json             # Faculty accounts (hashed credentials)
 │   └── sessions.json          # Persisted sign-in sessions
 ├── public/                    # Frontend static files
@@ -429,12 +442,13 @@ names and details, plus the files themselves.
 
 ```bash
 npm run test:unit     # Unit tests for the shared rules (dates, review status, timings, allergies, readiness, sections, ASPiH states, phases, starting points, search) and manikin export (observations, carry-forward, export checks, ZIP/XML, LLEAP theme export and import); no server needed
-npm run test          # API integration suite (auth, roles, CRUD, schema, validation rules, readiness, API keys, drafts, categories, organiser, files, backups, versions, LLEAP export and import)
+npm run test          # API integration suite (auth, roles, CRUD, schema, validation rules, readiness, API keys, drafts, categories, organiser, checklists, files, backups, versions, LLEAP export and import)
 npm run test:ui       # Puppeteer end-to-end: full scenario wizard save flow
 npm run test:ux       # Puppeteer: library search, field validation, unsaved changes, missing data, routes, layout widths
 npm run test:editor   # Puppeteer: editor navigation and focus, completion links, timing, drafts, review, phase cards, ASPiH, older records, phone layout
 npm run test:manikin  # Puppeteer: Manikin panel, Manikin tab, LLEAP export downloads, versions, bulk export, import, phone layout
 npm run test:reviews  # Puppeteer: Reviews page, filters, bulk review and reschedule, CSV, roles
+npm run test:checklists # Puppeteer: Checklists page, tabs, print, Read-Only view, Admin editing and restore, phone layout
 npm run test:security # Starts its own servers: first-time setup, fail-closed accounts, cookie sessions and CSRF, cross-site blocking, session expiry, two-step sign-in, audit trail, CSP (with PDF export)
 npm run restore:drill -- --ephemeral-key   # backup, encrypted restore and boot on the restored copy
 npm run screenshots   # regenerate the README screenshots

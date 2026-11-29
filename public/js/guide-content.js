@@ -137,6 +137,7 @@ const GUIDE_TOPICS = [
   <li><strong>Organiser</strong> shows every programme side by side with its scenarios.</li>
   <li><strong>Reviews</strong> is the review schedule for the whole library.</li>
   <li><strong>Insights</strong> shows how ready the library is and how the work is going.</li>
+  <li><strong>Checklists</strong> holds the questions for the technician and the educator to work through on the day of a session.</li>
   <li><strong>New scenario</strong> and <strong>Users</strong> appear for the roles that can use them.</li>
   <li>The <strong>?</strong> button opens the guide at the article for the page you’re on.</li>
   <li>The menu under your name holds <strong>Take the tour</strong>, <strong>Guide</strong>, the <kbd>/</kbd> shortcut setting, your password, two-step sign-in and <strong>Sign out</strong>.</li>
@@ -149,7 +150,7 @@ const GUIDE_TOPICS = [
 <p>Under the figures on the home page, <strong>Jump back in</strong> shows the last four scenarios you opened in this browser, one tap away, each with its code, programme and timings. They’re remembered on this device only. Until you’ve opened a scenario here, the row shows <strong>Latest in the library</strong> instead: the four scenarios written most recently.</p>
 
 <h2 id="explore">Explore SimHub</h2>
-<p>At the foot of the home page, <strong>Explore SimHub</strong> has a card for each page you can use (the Organiser, Reviews, Insights, the Guide, and the scenario editor and Users for the roles that have them), each with an icon and a line on what it’s for. Select a card to open that page.</p>
+<p>At the foot of the home page, <strong>Explore SimHub</strong> has a card for each page you can use (the Organiser, Reviews, Insights, Checklists, the Guide, and the scenario editor and Users for the roles that have them), each with an icon and a line on what it’s for. Select a card to open that page.</p>
 
 <h2 id="addresses">Every page has its own address</h2>
 <p>You can bookmark any page or send its address to a colleague: a programme, a scenario (including which tab is open), the editor, a filtered review list. Reloading keeps your place, and your browser’s Back and Forward buttons work as you’d expect.</p>
@@ -167,7 +168,7 @@ const GUIDE_TOPICS = [
     id: 'read',
     title: 'Finding and reading scenarios',
     icon: 'fa-book-open',
-    desc: 'Browse programmes, search, read the brief and the full document, and print.',
+    desc: 'Browse programmes, search, read the brief and the full document, print, and the checklists for the day.',
     articles: [
       {
         id: 'programmes-browse',
@@ -308,6 +309,44 @@ const GUIDE_TOPICS = [
 <p>Download PDF is turned off on the Files and Manikin tabs, which aren’t documents. Download attached files from the Files tab instead.</p>
 
 <div class="g-callout tip"><p>The brief fits on one page, so it’s the one to print for faculty on the day. A draft’s PDF carries the draft notice too, so nobody mistakes it for an approved version.</p></div>`
+      },
+      {
+        id: 'checklists',
+        title: 'Use the checklists on the day',
+        summary: 'Questions for the technician and the educator to work through before and after a session.',
+        audience: 'all',
+        view: ['checklists'],
+        keywords: 'checklist checklists technician educator pre-brief prebrief set up setup day session start end sim man av room defib moulage plant earpiece faculty prompts questions print',
+        related: ['pdf', 'read-scenario'],
+        body: `
+<p><strong>Checklists</strong> in the top bar holds the questions to work through on the day of a simulation session: one checklist for the <strong>technician</strong> and one for the <strong>educator</strong> leading the pre-brief meeting with faculty.</p>
+
+<h2 id="reading">Reading a checklist</h2>
+<ol class="g-steps">
+  <li>Open <strong>Checklists</strong> and choose <strong>Technician</strong> or <strong>Educator</strong>. The number beside each name is how many questions it has.</li>
+  <li>The questions are grouped by when they apply, such as <em>Before the first scenario</em> or <em>At the end of the day</em>, and numbered straight through.</li>
+  <li>Where a question covers several things, they’re listed underneath it. For example, <em>Is everything in the AV room working?</em> lists the cameras, microphone, telephone and earpieces.</li>
+</ol>
+<p>The checklists are prompts to talk through together. There’s nothing to tick, and nothing is recorded about the session.</p>
+
+<div class="g-callout tip"><p>Open the page on a tablet in the sim or debrief room: the questions are sized to read at arm’s length. Each checklist has its own address, so you can bookmark the one you use.</p></div>
+
+<h2 id="print">Print a paper copy</h2>
+<p>Choose <strong>Print</strong>. Every checklist prints on its own A4 page, without the rest of SimHub around it.</p>
+
+<h2 id="edit" data-for="admin">Change the questions</h2>
+<p>Admins can reword, reorder, add and remove questions, and everyone sees the change straight away.</p>
+<ol class="g-steps">
+  <li>On <strong>Checklists</strong>, choose <strong>Edit</strong>. Use the tabs to pick the checklist to change.</li>
+  <li>Type over a question, or put its sub-points one per line underneath. Leave the sub-points empty if it doesn’t need any.</li>
+  <li>Use the arrows to move a question or a section up or down. A question moved past the end of its section goes into the next one.</li>
+  <li><strong>Add question</strong> adds one to that section. <strong>Add section</strong> starts a new group, such as <em>At the end of each scenario</em>. <strong>New checklist</strong> adds another checklist alongside the two.</li>
+  <li>Choose <strong>Save changes</strong>. The page shows who last edited the checklists and when.</li>
+</ol>
+<p>Write each item as a question someone can answer out loud, such as <em>Are the candidate microphones working?</em>, rather than a heading.</p>
+<div class="g-callout note"><p><strong>Restore original wording</strong> puts back the checklists SimHub started with. If someone else saved a change while you were editing, SimHub won’t overwrite it: reload the page and make your change again.</p></div>
+
+<a class="g-goto" href="#/checklists">Go to Checklists</a>`
       }
     ]
   },

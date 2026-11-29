@@ -367,6 +367,19 @@ const api = {
     return this.request('/api/categories/reorder', { method: 'POST', body: JSON.stringify({ ids }) });
   },
 
+  // --- Session checklists ---
+  async getChecklists() {
+    return this.request('/api/checklists');
+  },
+
+  async saveChecklists(lists, baseUpdatedAt) {
+    return this.request('/api/checklists', { method: 'PUT', body: JSON.stringify({ lists, baseUpdatedAt }) });
+  },
+
+  async resetChecklists() {
+    return this.request('/api/checklists', { method: 'DELETE' });
+  },
+
   // --- API keys (Admins) ---
   async getApiKeys() {
     return this.request('/api/api-keys');

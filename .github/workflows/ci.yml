@@ -64,7 +64,7 @@ jobs:
       - name: Browser tests
         run: |
           set -o pipefail
-          for suite in test:ui test:ux test:editor test:manikin test:reviews test:import; do
+          for suite in test:ui test:ux test:editor test:manikin test:reviews test:import test:checklists; do
             echo "::group::$suite"
             npm run "$suite" 2>&1 | tee -a evidence/browser-tests.txt
             echo "::endgroup::"

@@ -10,6 +10,8 @@ New changes go under **Unreleased** as they merge. `npm run release` moves them 
 
 ## [Unreleased]
 
+*   **Checklists for the Day**: A new **Checklists** page in the top bar holds the questions for the technician and the educator to work through before and after a simulation session, starting from the UHB technician and educator pre-brief checklists rewritten as one question each (*Is everything in the AV room working?*, with the cameras, microphone, telephone and earpieces listed underneath). Questions are grouped by when they apply (*Before the first scenario*, *At the end of the day*, *At the end of each scenario*) and numbered straight through, sized to read on a tablet. They're prompts to talk through, not forms: nothing is ticked or recorded. **Print** gives each checklist its own A4 page. Everyone signed in can read them; Admins can reword, reorder, add and remove questions and sections, add checklists, and restore the original wording, and a save made from an out-of-date copy is refused rather than overwriting someone else's change. Edits are kept in `data/checklists.json` and recorded in the audit trail (`GET/PUT/DELETE /api/checklists`).
+
 ## [0.10.0] - 2026-11-15
 
 The first numbered release of SimHub. It includes every earlier change in the [change log](https://github.com/authorTom/simhub/blob/main/CHANGELOG.md), and from here on the version in the app, on GitHub and on the published image always match.
