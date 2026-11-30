@@ -115,6 +115,12 @@
   --cat-red:         oklch(58% 0.19 27);
   --cat-red-tint:    oklch(95.8% 0.024 27);
 
+  /* Charts (Insights) — quantities are ink and greys; status colours only
+     carry status. */
+  --color-chart-soft: oklch(78% 0.008 260);   /* lighter quantity bars, "later" columns */
+  --color-chart-grid: oklch(95.4% 0.004 250); /* the library pulse's fine 7px grid */
+  --color-on-ink-2:   oklch(80% 0.006 260);   /* muted text on ink (chart tooltips, toasts) */
+
   /* Depth — one shadow token per elevation, ink-tinted. A card's token is a
      1px hairline ring plus a soft drop (one token, applied once). Cards rest;
      menus float; sheets lift. Never coloured. */

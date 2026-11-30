@@ -201,7 +201,7 @@ Object.assign(components, {
       <tr class="${highlight} ${selected ? 'row-selected' : ''}" data-sid="${esc(s.id)}">
         ${canSelect ? `<td class="col-check">${r.canEdit ? `<input type="checkbox" data-review-select="${esc(s.id)}" ${selected ? 'checked' : ''} aria-label="Select ${esc(s.title)}">` : ''}</td>` : ''}
         <td class="rv-scenario">
-          <span class="scenario-code">${esc(s.code)}</span>${draft}
+          <span class="rv-code">${esc(s.code)}</span>${draft}
           <button type="button" class="rv-open" data-review-open="${esc(s.id)}">${st.q ? this.highlight(s.title, st.q) : esc(s.title)}</button>
           <span class="rv-compact rv-sub">${r.progs.length ? esc(r.progs.map(p => p.name).join(', ')) : 'Not in a programme'}${r.written ? ` · Written ${esc(simRules.formatDate(r.written.iso))}` : ''}</span>
         </td>
@@ -218,18 +218,15 @@ Object.assign(components, {
       </tr>`;
   },
 
-  // Status chip for a due date, in words with an icon.
+  // Status pill for a due date: a dot and the words ("Overdue by 18 days").
   reviewDueChip(nextReviewDue, today = simRules.todayIso()) {
     const bucket = simRules.reviewBucket(nextReviewDue, today);
     const invalid = simRules.readDate(nextReviewDue).state === 'invalid';
-    const [cls, icon] = {
-      overdue: ['badge-danger', 'fa-circle-exclamation'],
-      due30: ['badge-warning', 'fa-clock'],
-      due90: ['badge-warning', 'fa-clock'],
-      current: ['badge-success', 'fa-circle-check'],
-      undated: invalid ? ['badge-warning', 'fa-triangle-exclamation'] : ['badge-neutral', 'fa-calendar-xmark']
+    const cls = {
+      overdue: 'badge-danger', due30: 'badge-warning', due90: 'badge-warning', current: 'badge-success',
+      undated: invalid ? 'badge-warning' : 'badge-neutral'
     }[bucket];
-    return `<span class="badge ${cls}"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${esc(simRules.dueText(nextReviewDue, today))}</span>`;
+    return `<span class="badge ${cls}">${esc(simRules.dueText(nextReviewDue, today))}</span>`;
   },
 
   // Status tiles double as the status filter.
@@ -240,16 +237,18 @@ Object.assign(components, {
     const count = (b) => all.filter(r => r.bucket === b).length;
     const tiles = [
       { value: 'all', label: 'All scenarios', n: all.length, tone: '' },
-      { value: 'overdue', label: 'Overdue', icon: 'fa-circle-exclamation', n: count('overdue'), tone: 'danger' },
-      { value: 'due30', label: 'Due within 30 days', icon: 'fa-clock', n: count('due30'), tone: 'warning' },
-      { value: 'due90', label: `Due in 31–${simRules.REVIEW_SOON_DAYS} days`, icon: 'fa-hourglass-half', n: count('due90'), tone: 'warning' },
-      { value: 'undated', label: 'No valid date', icon: 'fa-calendar-xmark', n: count('undated'), tone: 'warning', hint: 'No review due date, or one that isn’t a real date. Each row says which.' },
-      { value: 'current', label: 'Current', icon: 'fa-circle-check', n: count('current'), tone: 'success' }
+      { value: 'overdue', label: 'Overdue', n: count('overdue'), tone: 'danger' },
+      { value: 'due30', label: 'Due within 30 days', n: count('due30'), tone: 'warning' },
+      { value: 'due90', label: `Due in 31–${simRules.REVIEW_SOON_DAYS} days`, n: count('due90'), tone: 'warning' },
+      { value: 'undated', label: 'No valid date', n: count('undated'), tone: 'warning', hint: 'No review due date, or one that isn’t a real date. Each row says which.' },
+      { value: 'current', label: 'Current', n: count('current'), tone: 'success' }
     ];
+    // A mono figure over its label; status labels are dot pills, in their
+    // status colour only when the figure isn't zero.
     box.innerHTML = tiles.map(t => `
       <button type="button" class="rv-tile ${t.n && t.tone ? `tone-${t.tone}` : ''} ${st.status === t.value ? 'is-on' : ''}" data-review-status="${t.value}" aria-pressed="${st.status === t.value}"${t.hint ? ` title="${esc(t.hint)}"` : ''}>
         <span class="rv-tile-value">${t.n}</span>
-        <span class="rv-tile-label">${t.icon ? `<i class="fa-solid ${t.icon}" aria-hidden="true"></i> ` : ''}${esc(t.label)}</span>
+        ${t.tone ? `<span class="badge ${t.n ? `badge-${t.tone}` : 'badge-neutral badge-dot'}">${esc(t.label)}</span>` : `<span class="rv-tile-label">${esc(t.label)}</span>`}
       </button>`).join('');
   },
 
