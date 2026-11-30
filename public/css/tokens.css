@@ -115,6 +115,12 @@
   --cat-red:         oklch(58% 0.19 27);
   --cat-red-tint:    oklch(95.8% 0.024 27);
 
+  /* Paper — pure white and black for print, PDF and the QR code, where a
+     tinted near-white would print grey or confuse a scanner. */
+  --color-print-paper: #fff;
+  --color-print-ink:   #000;
+  --color-print-rule:  #999;
+
   /* Charts (Insights) — quantities are ink and greys; status colours only
      carry status. */
   --color-chart-soft: oklch(78% 0.008 260);   /* lighter quantity bars, "later" columns */
@@ -136,6 +142,7 @@
   --shadow-chrome:      0 1px 0 oklch(100% 0 0) inset, 0 8px 24px -12px oklch(25% 0.03 240 / 0.18);
   --shadow-night:       0 30px 60px -30px oklch(20% 0.04 220 / 0.55), 0 0 0 1px var(--color-night-edge) inset;
   --shadow-lift:        0 12px 30px -10px oklch(10% 0.03 220 / 0.6);  /* white search pill on night */
+  --shadow-pin:         12px 0 18px -14px oklch(21.5% 0.012 265 / 0.35);  /* the Organiser's pinned lane, over lanes scrolled under it */
   --color-chrome:       oklch(100% 0 0 / 0.78);  /* frosted top bar fill */
   --color-chrome-rule:  oklch(90% 0.006 240);    /* top bar edge */
   --blur-chrome:        blur(18px) saturate(1.4);

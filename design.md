@@ -158,6 +158,23 @@ is the glow's brightest point, the worst case; "glass" is checked without blur.
 | on-night-accent | glass panel over glow | 6.4:1 |
 | trace (graphic, 3:1 needed) | night · glow | 9.1 · 6.1:1 |
 
+Contrast on the light side, checked across the redesign (WCAG 2.1):
+
+| Text | On | Ratio |
+| --- | --- | --- |
+| ink · ink-2 · ink-3 | canvas · surface | 16.4 · 7.3 · 5.4 · 17.5 · 7.7 · 5.7:1 |
+| ink · ink-2 | top bar / tab bar over the canvas | 17.3 · 7.7:1 |
+| ink-2 | tab bar over the dark hero | 4.9:1 |
+| ink (current tab) · ink-2 (Draft pill, segment track) | paper-3 | 14.4 · 6.4:1 |
+| surface | ink · ink-hover (`.btn-ink`) | 17.5 · 13.6:1 |
+| accent (links, Start from) | surface | 5.9:1 |
+| on-ink-2 · surface | ink (tooltips, toasts) | 9.4 · 17.5:1 |
+| focus ring · rule-strong input edge (graphics, 3:1) | surface | 4.5 · 3.1:1 |
+
+The pale meter and chart fills (`--meter-due`, `--meter-draft`, `--color-chart-soft`, 1.4–2.3:1 on white) are pictures of numbers and words printed beside them, never the only signal.
+
+**Print, PDF and QR** use `--color-print-paper` (#fff), `--color-print-ink` (#000) and `--color-print-rule` (#999), where a tinted near-white would print grey or confuse a scanner. The Organiser's pinned lane shadow is `--shadow-pin`. `style.css` holds no raw colour values; `color-mix()` only mixes tokens.
+
 **Accent discipline.** The teal marks *the* primary action in a region, focus,
 and the active icon in a nav tab, step or segment. It's never a section colour
 or a decorative fill. Keep it to 5% or less of any viewport.
