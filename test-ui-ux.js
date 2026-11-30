@@ -161,10 +161,11 @@ async function run() {
     check(await page.evaluate(() => document.activeElement.id) === 'btn-editor-cancel', 'Focus returns to the control that opened it');
     check(await view() === 'scenario-form' && /\(edited\)/.test(await page.$eval("#form-title", el => el.value)), 'Keeping editing retains the change');
 
-    // Validation: impossible total, negative run time
-    await page.$eval('#form-total-custom', el => { if (!el.checked) el.click(); });
-    await page.$eval('#form-totalSessionTime', el => { el.value = '5'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    // Validation: an impossible saved total (held as saved), negative run time
+    await page.evaluate(() => { components.timingHold = true; const t = document.getElementById('form-totalSessionTime'); t.value = '5'; components.updateTimingUI(); });
+    check(/shorter than prebrief \+ scenario \+ debrief/.test(await page.$eval('#session-hint', el => el.textContent)), 'A saved total shorter than its parts is kept and explained');
     await page.$eval('#form-duration', el => { el.value = '-5'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.evaluate(() => { components.timingHold = true; document.getElementById('form-totalSessionTime').value = '5'; });
     await page.click('#btn-save-scenario');
     await wait(500);
     const errState = await page.evaluate(() => {
@@ -182,6 +183,7 @@ async function run() {
     check(!/schema|GET \//i.test(await text()), 'No API or schema instructions appear');
     check(await page.$eval('#form-title', el => el.value).then(v => /\(edited\)/.test(v)), 'Entered values are kept after a failed save');
     await page.$eval('#form-duration', el => { el.value = '15'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.evaluate(() => { components.timingHold = true; document.getElementById('form-totalSessionTime').value = '5'; components.updateTimingUI(); });
     await page.click('#btn-save-scenario');
     await wait(500);
     check(/at least 55 minutes/.test(await page.$eval('#form-totalSessionTime-error', el => el.textContent).catch(() => '')), 'An impossible total session is flagged with the minimum');

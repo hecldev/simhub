@@ -2572,15 +2572,17 @@ const components = {
     for (const sec of sections) {
       if (sec.state === 'complete') complete++;
       const problems = document.getElementById(sec.id)?.querySelectorAll('[aria-invalid="true"]').length || 0;
+      // A short status on screen ("2 left"); the full one in the accessible name.
+      const left = sec.total - sec.done;
       const status = problems
-        ? { cls: 'is-error', icon: 'fa-solid fa-triangle-exclamation', text: `${problems} problem${problems === 1 ? '' : 's'} to fix` }
+        ? { cls: 'is-error', icon: 'fa-solid fa-triangle-exclamation', text: `${problems} to fix`, long: `${problems} problem${problems === 1 ? '' : 's'} to fix` }
         : sec.state === 'complete'
           ? { cls: 'is-complete', icon: 'fa-solid fa-circle-check', text: 'Complete' }
           : sec.neededForUse.length
-            ? { cls: 'is-needed', icon: 'fa-solid fa-circle-exclamation', text: `${sec.neededForUse.length} needed for use` }
+            ? { cls: 'is-needed', icon: 'fa-solid fa-circle-exclamation', text: `${sec.neededForUse.length} left`, long: `${sec.neededForUse.length} detail${sec.neededForUse.length === 1 ? '' : 's'} needed to mark ready` }
             : sec.state === 'partial'
-              ? { cls: 'is-partial', icon: 'fa-solid fa-circle-half-stroke', text: `In progress · ${sec.done} of ${sec.total}` }
-              : { cls: 'is-empty', icon: 'fa-regular fa-circle', text: sec.required ? 'Not started' : 'Optional · not started' };
+              ? { cls: 'is-partial', icon: 'fa-solid fa-circle-half-stroke', text: `${left} left`, long: `In progress, ${sec.done} of ${sec.total} done` }
+              : { cls: 'is-empty', icon: 'fa-regular fa-circle', text: sec.required ? 'Not started' : 'Optional', long: sec.required ? 'Not started' : 'Optional, not started' };
       this.setStepStatus(sec.id, status, sec);
       this.renderStepCriteria(sec);
     }
@@ -2588,12 +2590,12 @@ const components = {
     const live = this.editorMode === 'live';
     this.setStepStatus(this.REVIEW_TAB, ready
       ? { cls: 'is-complete', icon: 'fa-solid fa-circle-check', text: live ? 'Ready for use' : 'Ready to mark ready' }
-      : { cls: 'is-needed', icon: 'fa-solid fa-list-check', text: `${missing.length} detail${missing.length === 1 ? '' : 's'} needed for use` });
+      : { cls: 'is-needed', icon: 'fa-solid fa-list-check', text: `${missing.length} left`, long: `${missing.length} detail${missing.length === 1 ? '' : 's'} needed to mark ready` });
 
     const progress = document.getElementById('editor-progress');
     if (progress && progress.dataset.done !== `${complete}`) {
       progress.dataset.done = `${complete}`;
-      progress.innerHTML = `<span class="wizard-progress-bar" aria-hidden="true"><span style="width:${(complete / sections.length) * 100}%"></span></span>${complete} of ${sections.length} sections complete`;
+      progress.innerHTML = `<span class="wizard-progress-text"><span class="fig">${complete}</span> of <span class="fig">${sections.length}</span> sections complete</span><span class="wizard-progress-bar" aria-hidden="true"><span style="width:${(complete / sections.length) * 100}%"></span></span>`;
     }
     this.refreshPhaseHeads();
     this.updateCodeHint(s);
@@ -2606,7 +2608,7 @@ const components = {
     const tab = document.querySelector(`#editor-steps .editor-tab[data-step="${tabId}"]`);
     if (!tab) return;
     const idx = this.EDITOR_TABS.indexOf(tabId);
-    const key = `${status.cls}|${status.text}`;
+    const key = `${status.cls}|${status.text}|${status.long || ''}`;
     if (tab.dataset.status !== key) {
       tab.dataset.status = key;
       tab.classList.remove('is-error', 'is-complete', 'is-needed', 'is-partial', 'is-empty');
@@ -2614,7 +2616,7 @@ const components = {
       tab.querySelector('.step-status').innerHTML = `<i class="${status.icon}" aria-hidden="true"></i> ${esc(status.text)}`;
     }
     // The accessible name keeps the visible name and adds the position.
-    tab.setAttribute('aria-label', `Step ${idx + 1} of ${this.EDITOR_TABS.length}: ${this.stepLabel(tabId)}${sec?.required ? ', required' : ''}, ${status.text}`);
+    tab.setAttribute('aria-label', `Step ${idx + 1} of ${this.EDITOR_TABS.length}: ${this.stepLabel(tabId)}${sec?.required ? ', required' : ''}, ${status.long || status.text}`);
   },
 
   // "Complete when it has: ✓ Title ○ Summary …": each item jumps to its field.
@@ -2693,11 +2695,11 @@ const components = {
   },
 
   // --- Session timing ---
-  // Prebrief + scenario + debrief = parts total. The total session is that
-  // sum unless "Allow extra time" is ticked, when the author sets a longer
-  // total and the extra is shown as setup / transition time. A saved total
-  // that doesn't match is kept and explained, never rewritten: shorter than
-  // the parts is flagged with a one-click fix.
+  // Prebrief + scenario + debrief + setup, transitions or breaks = the total
+  // session, shown as one figure and a proportional bar. A saved total longer
+  // than its parts loads as that buffer. A saved total that's shorter, or
+  // missing, is held as saved and explained (never rewritten) until a timing
+  // is changed or "Use N min" is chosen.
 
   readMinutes(id) {
     const el = document.getElementById(id);
@@ -2708,50 +2710,63 @@ const components = {
   },
 
   updateTimingUI() {
-    const custom = document.getElementById('form-total-custom');
     const total = document.getElementById('form-totalSessionTime');
+    const bufferEl = document.getElementById('form-session-buffer');
     const hint = document.getElementById('session-hint');
-    if (!custom || !total || !hint) return;
+    if (!total || !bufferEl || !hint) return;
     const pre = this.readMinutes('form-prebrief-duration');
     const run = this.readMinutes('form-duration');
     const deb = this.readMinutes('form-debriefDuration');
     const sum = (pre || 0) + (run || 0) + (deb || 0);
-    const sumEl = document.getElementById('timing-sum');
-    if (sumEl) sumEl.textContent = `${sum} min`;
-
-    if (!custom.checked) {
-      if (total.value !== String(sum)) total.value = String(sum);
-      total.readOnly = true;
-    } else {
-      total.readOnly = false;
+    const bufferRaw = bufferEl.value.trim();
+    const buffer = this.readMinutes('form-session-buffer');
+    const badBuffer = bufferRaw !== '' && buffer === null;
+    if (!this.timingHold) {
+      const next = String(sum + (buffer || 0));
+      if (total.value !== next) total.value = next;
     }
     const totalVal = this.readMinutes('form-totalSessionTime');
+    const sumEl = document.getElementById('timing-sum');
+    if (sumEl) sumEl.textContent = totalVal === null ? '—' : `${totalVal} min`;
+
+    // The bar: each part's share of the session, in its own tone.
+    const bar = document.getElementById('timing-bar');
+    if (bar) {
+      const parts = [['pre', pre || 0], ['run', run || 0], ['deb', deb || 0], ['buf', this.timingHold ? 0 : (buffer || 0)]];
+      const whole = parts.reduce((n, [, v]) => n + v, 0);
+      const sig = parts.map(([, v]) => v).join(',');
+      if (bar.dataset.sig !== sig) {
+        bar.dataset.sig = sig;
+        bar.innerHTML = whole ? parts.filter(([, v]) => v > 0).map(([k, v]) => `<span class="timing-seg seg-${k}" style="flex: ${v}"></span>`).join('') : '';
+      }
+    }
+
     const flagged = total.getAttribute('aria-invalid') === 'true';
     let html = '', warn = false;
-    if (!custom.checked) {
-      html = 'Worked out from prebrief + scenario + debrief.';
-    } else if (total.value.trim() === '') {
-      html = `No total entered.${this.editorTimingNote ? ` ${this.editorTimingNote}` : ''}`;
+    if (badBuffer) {
+      html = 'Setup, transitions or breaks must be whole minutes, 0 or more.';
       warn = true;
-    } else if (totalVal === null) {
-      html = '';
-    } else if (totalVal === sum) {
-      html = 'The same as prebrief + scenario + debrief.';
-    } else if (totalVal > sum) {
+    } else if (this.timingHold && totalVal === null) {
+      html = `No total session time was saved. <button type="button" class="link-btn" id="btn-use-session-total">Use ${sum} min</button>`;
+      warn = true;
+    } else if (this.timingHold && totalVal !== null && totalVal < sum) {
+      html = flagged ? `<button type="button" class="link-btn" id="btn-use-session-total">Use ${sum} min</button>`
+        : `The saved total, ${totalVal} min, is shorter than prebrief + scenario + debrief (${sum} min). <button type="button" class="link-btn" id="btn-use-session-total">Use ${sum} min</button>`;
+      warn = !flagged;
+    } else if (totalVal !== null && totalVal > sum) {
       html = `Includes ${totalVal - sum} min for setup, transitions or breaks.`;
-    } else if (!flagged) {
-      html = `Shorter than prebrief + scenario + debrief (${sum} min). The total must cover them.`;
-      warn = true;
+    } else {
+      html = 'Prebrief + scenario + debrief, with no extra time.';
     }
-    if (custom.checked && totalVal !== sum) html += ` <button type="button" class="link-btn" id="btn-use-session-total">Use ${sum} min</button>`;
     hint.classList.toggle('is-warning', warn);
     if (hint.dataset.html !== html) {
       hint.dataset.html = html;
       hint.innerHTML = html;
       document.getElementById('btn-use-session-total')?.addEventListener('click', () => {
-        total.value = String(sum);
-        total.dispatchEvent(new Event('input', { bubbles: true }));
-        total.dispatchEvent(new Event('change', { bubbles: true }));
+        this.timingHold = false;
+        bufferEl.value = '0';
+        bufferEl.dispatchEvent(new Event('input', { bubbles: true }));
+        bufferEl.dispatchEvent(new Event('change', { bubbles: true }));
       });
     }
     const note = (id, label, value, field) => {
@@ -3587,10 +3602,10 @@ const components = {
   },
 
   startPointHtml(kind, source) {
+    // One line of link-buttons; the chosen one is ink and bold, with a tick.
     const opt = (k, icon, title, desc) => `
-      <button type="button" class="start-option" data-start="${k}" aria-pressed="${k === kind}">
-        <i class="${icon}" aria-hidden="true"></i>
-        <span><strong>${title}</strong><span>${desc}</span></span>
+      <button type="button" class="start-option" data-start="${k}" aria-pressed="${k === kind}" title="${desc}">
+        ${k === kind ? '<i class="fa-solid fa-check" aria-hidden="true"></i> ' : ''}${title}
       </button>`;
     const note = kind === 'copy' && source
       ? `<p class="start-note"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copied from <strong>${esc([source.code, source.title].filter(Boolean).join(' – '))}</strong>. Review dates, sign-off and ASPiH reviews start again; attached files aren’t copied.</p>`
@@ -3599,12 +3614,14 @@ const components = {
         : '';
     return `
       <div class="start-point" id="start-point" role="group" aria-labelledby="start-point-title">
-        <p class="start-point-title" id="start-point-title">Start from</p>
-        <div class="start-options">
-          ${opt('blank', 'fa-regular fa-file', 'Blank scenario', 'Typical timings only.')}
-          ${opt('structure', 'fa-solid fa-list-ol', 'Standard structure', 'Empty phases, checklists and debrief questions.')}
-          ${opt('copy', 'fa-regular fa-copy', 'Copy a scenario…', 'Its content, with governance to redo.')}
-        </div>
+        <p class="start-line">
+          <span class="start-point-title" id="start-point-title">Start from</span>
+          ${opt('blank', '', 'Blank scenario', 'Typical timings only.')}
+          <span class="start-sep" aria-hidden="true">·</span>
+          ${opt('structure', '', 'Standard structure', 'Empty phases, checklists and debrief questions.')}
+          <span class="start-sep" aria-hidden="true">·</span>
+          ${opt('copy', '', 'Copy a scenario…', 'Its content, with governance to redo.')}
+        </p>
         ${note}
       </div>`;
   },
@@ -3747,13 +3764,15 @@ const components = {
       };
       this.queueEditorProgress = queue;
       form.addEventListener('input', (e) => {
+        // Changing any timing takes over a total that was held as saved.
+        if (e.target.matches?.('.timing-input:not(#form-totalSessionTime)')) this.timingHold = false;
         this.clearFieldError(e.target);
         if (e.target.matches?.('textarea.auto-grow')) this.autoGrow(e.target);
         queue();
       });
       form.addEventListener('change', (e) => {
         this.clearFieldError(e.target);
-        if (e.target.matches?.('.timing-input, #form-total-custom')) this.validateTimingFields();
+        if (e.target.matches?.('.timing-input')) this.validateTimingFields();
         queue();
       });
       form.addEventListener('click', (e) => {
@@ -3774,8 +3793,11 @@ const components = {
 
     const s = existingData || seed || simRules.blankScenario({ today: simRules.todayIso(), author: api.user?.name || '' });
     const n = this.EDITOR_TABS.length;
-    const REQ = '<span class="required-mark" aria-hidden="true">*</span><span class="sr-only"> (required)</span>';
-    const USE = '<span class="use-tag">Needed for use</span>';
+    // One requirement marker: "needed to mark ready". (Title and code are
+    // also needed to save a draft; saving without them says so on the field.)
+    const NEED = '<span class="need-mark">needed to mark ready</span>';
+    const REQ = NEED;
+    const USE = NEED;
     const sec = (id) => simRules.SECTIONS.find(x => x.id === id);
     const stepHead = (id) => {
       const x = sec(id);
@@ -3838,10 +3860,11 @@ const components = {
           </div>`;
     const allergyState = simRules.allergyState(s.patientInfo?.background?.allergies);
 
-    // Timing mode: worked out (total = parts) unless a saved total differs.
+    // Timing: a longer saved total becomes the buffer; a shorter or missing
+    // one is held as saved and explained (see updateTimingUI).
     const timing = simRules.sessionTiming(s);
-    const customTotal = timing.state !== 'matches';
-    this.editorTimingNote = existingData && timing.state === 'missing' ? 'This scenario was saved without one.' : '';
+    this.timingHold = !!existingData && (timing.state === 'short' || timing.state === 'missing');
+    const bufferValue = timing.state === 'extra' ? timing.extra : 0;
 
     // A saved modality outside the list is kept as its own option.
     const modalities = ['High-fidelity manikin', 'Simulated participant / Actor', 'Hybrid (Manikin + Actor)', 'Low-fidelity task trainer'];
@@ -3857,7 +3880,6 @@ const components = {
       <div id="tab-general" class="form-tab-group">
         ${stepHead('tab-general')}
         ${existingData ? '' : this.startPointHtml(startKind, startSource)}
-        <p class="field-legend"><span><span class="required-mark" aria-hidden="true">*</span> Required to save</span><span>${USE} Needed before it can be marked ready</span><span>Everything else is optional</span></p>
         ${programmePickerHtml}
         <div class="form-group">
           <label for="form-title">Scenario title ${REQ}</label>
@@ -3896,25 +3918,24 @@ const components = {
 
         <fieldset class="timing-block">
           <legend class="form-section-title">Session timing</legend>
-          <p class="section-help">Whole minutes. The total session is worked out from prebrief + scenario + debrief, unless you allow extra time for setup, transitions or breaks.</p>
+          <p class="section-help">Whole minutes. The total session adds them up, with any time you allow for setup, transitions or breaks.</p>
           <div class="timing-sum-row">
             ${minutesField('form-prebrief-duration', 'Prebrief', s.prebrief?.duration)}
             <span class="timing-op" aria-hidden="true">+</span>
             ${minutesField('form-duration', 'Scenario run', s.overview?.duration, { min: 1, tag: USE })}
             <span class="timing-op" aria-hidden="true">+</span>
             ${minutesField('form-debriefDuration', 'Debrief', s.overview?.debriefDuration)}
-            <span class="timing-op" aria-hidden="true">=</span>
-            <div class="timing-result">
-              <span class="timing-result-label" id="timing-sum-label">Parts total</span>
-              <output id="timing-sum" aria-labelledby="timing-sum-label" for="form-prebrief-duration form-duration form-debriefDuration">0 min</output>
-            </div>
+            <span class="timing-op" aria-hidden="true">+</span>
+            ${minutesField('form-session-buffer', 'Setup and breaks', bufferValue, { cls: 'timing-part timing-buffer' })}
           </div>
-          <div class="timing-total">
-            ${minutesField('form-totalSessionTime', 'Total session time', s.overview?.totalSessionTime, { min: 1, tag: USE, cls: 'timing-part timing-total-field', help: 'session-hint' })}
-            <label class="check-row timing-custom">
-              <input type="checkbox" id="form-total-custom" ${customTotal ? 'checked' : ''}>
-              <span>Allow extra time for setup, transitions or breaks</span>
-            </label>
+          <div class="timing-total form-group">
+            <div class="timing-total-head">
+              <label for="form-totalSessionTime" id="timing-sum-label">Total session ${USE}</label>
+              <output id="timing-sum" aria-hidden="true">—</output>
+              <input type="number" id="form-totalSessionTime" class="timing-input timing-total-input sr-only" readonly tabindex="-1" aria-describedby="session-hint" value="${minutesValue(s.overview?.totalSessionTime)}">
+            </div>
+            <div class="timing-bar" id="timing-bar" aria-hidden="true"></div>
+            <p class="timing-key" aria-hidden="true"><span class="seg-pre">Prebrief</span><span class="seg-run">Scenario</span><span class="seg-deb">Debrief</span><span class="seg-buf">Setup and breaks</span></p>
           </div>
           <p class="form-help" id="session-hint" aria-live="polite"></p>
           ${existingData || startKind === 'copy' ? '' : '<p class="form-help">Typical timings are filled in. Change them to match your session.</p>'}

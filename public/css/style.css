@@ -82,14 +82,16 @@ button:focus:not(:focus-visible) { outline: none; }
 /* The hidden attribute always wins over component display rules */
 [hidden] { display: none !important; }
 
+/* Visually hidden; wins over component rules (a hidden input stays 1px). */
 .sr-only {
-  position: absolute;
-  width: 1px; height: 1px;
-  padding: 0; margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
+  position: absolute !important;
+  width: 1px !important; height: 1px !important;
+  min-width: 0 !important; min-height: 0 !important;
+  padding: 0 !important; margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
 }
 
 /* "Press / to search" in the account menu: a tick when it's on. */
@@ -622,7 +624,6 @@ main {
   font-weight: 400;
   color: var(--color-ink-3);
 }
-.required-mark { color: var(--color-danger); }
 
 .form-help {
   margin-top: 6px;
@@ -3575,12 +3576,16 @@ body:has(#planner-bulk:not([hidden])) #toast-container { bottom: 88px; }
    960px the step list folds behind a "Step 3 of 8 · …" button. */
 .editor-page-header { margin-bottom: var(--space-md); }
 .editor-page-header .page-desc { font-size: var(--text-base); }
+/* Two cards: the step list (sticky) and the form with its sticky footer. */
 .editor-shell {
   display: grid;
-  grid-template-columns: 264px minmax(0, 1fr);
+  grid-template-columns: 272px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-md);
   padding: 0;
-  overflow: clip;
-  border-radius: var(--radius-xl);
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
 }
 .sec-review { --sec: var(--color-ink-3); --sec-tint: var(--color-paper-2); }
 /* Fields scrolled to (by focus or a link) stay clear of the sticky top bar
@@ -3595,15 +3600,22 @@ html:has(#view-scenario-form.active) {
 body:has(#view-scenario-form.active) #toast-container { bottom: 88px; }
 
 .editor-nav {
-  background: var(--color-paper-2);
-  border-right: 1px solid var(--color-rule);
-}
-.editor-steps-panel {
   position: sticky;
   top: calc(var(--header-h) + var(--space-sm));
-  max-height: calc(100vh - var(--header-h) - var(--space-md));
+  background: var(--color-surface);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
+}
+.editor-steps-panel {
+  max-height: calc(100vh - var(--header-h) - var(--space-lg));
   overflow-y: auto;
   padding: var(--space-md) var(--space-sm);
+}
+.editor-main {
+  background: var(--color-surface);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
+  overflow: clip;
 }
 .editor-nav-title {
   font-size: var(--text-xs);
@@ -3638,11 +3650,10 @@ body:has(#view-scenario-form.active) #toast-container { bottom: 88px; }
   cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
-.editor-tab:hover { background: var(--color-paper-3); color: var(--color-ink); }
+.editor-tab:hover { background: var(--color-paper-2); color: var(--color-ink); }
 .editor-tab:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 .editor-tab.active {
-  background: var(--color-surface);
-  box-shadow: var(--shadow-hairline);
+  background: var(--color-paper-2);
   color: var(--color-ink);
 }
 .step-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-top: 3px; }
@@ -3670,6 +3681,8 @@ body:has(#view-scenario-form.active) #toast-container { bottom: 88px; }
 }
 .step-status:empty { display: none; }
 .editor-tab.is-complete .step-status { color: var(--color-success); }
+/* A complete step's ring fills with its section tint. */
+.editor-tab.is-complete:not(.active) .step-num { background: var(--sec-tint, var(--color-paper-2)); color: var(--color-ink); }
 .editor-tab.is-needed .step-status { color: var(--color-warning); }
 .editor-tab.is-error .step-status { color: var(--color-danger); }
 
@@ -3695,26 +3708,21 @@ body:has(#view-scenario-form.active) #toast-container { bottom: 88px; }
   border-color: var(--color-accent);
   color: var(--color-on-accent);
 }
-.editor-nav-key {
-  padding: var(--space-xs) var(--space-2xs) 0;
-  border-top: 1px solid var(--color-rule);
-  font-size: var(--text-xs);
-  color: var(--color-ink-2);
-}
 
 .wizard-progress {
   display: flex;
-  align-items: center;
-  gap: var(--space-xs);
+  flex-direction: column;
+  gap: var(--space-2xs);
   margin-top: var(--space-2xs);
-  padding: 0 var(--space-2xs);
+  padding: 0 var(--space-2xs) var(--space-sm);
+  border-bottom: 1px solid var(--color-rule);
   font-size: var(--text-xs);
   color: var(--color-ink-2);
   font-variant-numeric: tabular-nums;
 }
 .wizard-progress-bar {
-  flex: none;
-  width: 64px;
+  display: block;
+  width: 100%;
   height: 6px;
   border-radius: var(--radius-pill);
   background: var(--color-paper-3);
@@ -3834,27 +3842,13 @@ body:has(#view-scenario-form.active) #toast-container { bottom: 88px; }
 .criteria-chip.is-done { color: var(--color-ink-2); }
 .criteria-chip.is-done i { color: var(--color-success); }
 
-/* Fields: labels state what's required ("*" to save, "Needed for use" to
-   mark ready). Widths follow the content. */
-.field-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3xs) var(--space-md);
-  margin-bottom: var(--space-md);
+/* Fields: one requirement marker, "needed to mark ready", quiet and in
+   words after the label. Widths follow the content. */
+.need-mark {
+  margin-left: 6px;
   font-size: var(--text-xs);
-  color: var(--color-ink-2);
-}
-.use-tag {
-  display: inline-block;
-  margin-left: 2px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  background: var(--color-paper-3);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  line-height: 18px;
-  color: var(--color-ink-2);
-  vertical-align: 1px;
+  font-weight: 500;
+  color: var(--color-ink-3);
   white-space: nowrap;
 }
 .field-row {
@@ -3897,49 +3891,43 @@ body:has(#view-scenario-form.active) #toast-container { bottom: 88px; }
 .form-section-head .form-section-title { margin-bottom: 0; }
 
 /* Starting point for a new scenario */
-.start-point {
-  margin-bottom: var(--space-md);
-  padding: var(--space-sm);
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-md);
-}
-.start-point-title { font-size: var(--text-sm); font-weight: 600; margin-bottom: var(--space-2xs); }
-.start-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2xs); }
+/* Start from: one line of link-buttons under the step header */
+.start-point { margin-bottom: var(--space-md); }
+.start-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2xs); max-width: none; font-size: var(--text-sm); }
+.start-point-title { font-weight: 600; color: var(--color-ink); margin-right: var(--space-3xs); }
+.start-sep { color: var(--color-ink-3); }
 .start-option {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2xs);
-  min-height: 44px;
-  padding: var(--space-xs);
-  background: var(--color-surface);
-  border: 1px solid var(--color-rule-strong);
-  border-radius: var(--radius-md);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 2px;
+  background: none;
+  border: 0;
   font: inherit;
-  text-align: left;
-  color: var(--color-ink);
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
   cursor: pointer;
 }
-.start-option:hover { background: var(--color-paper-2); }
-.start-option:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-.start-option[aria-pressed="true"] { border-color: var(--color-accent); background: var(--color-accent-tint); box-shadow: inset 0 0 0 1px var(--color-accent); }
-.start-option > i { margin-top: 3px; color: var(--color-ink-2); }
-.start-option[aria-pressed="true"] > i { color: var(--color-accent); }
-.start-option strong { display: block; font-size: var(--text-sm); }
-.start-option span span { display: block; font-size: var(--text-xs); color: var(--color-ink-2); }
+.start-option:hover { color: var(--color-accent-hover); }
+.start-option:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 4px; }
+.start-option[aria-pressed="true"] { color: var(--color-ink); font-weight: 600; text-decoration: none; cursor: default; }
+.start-option[aria-pressed="true"] i { color: var(--color-success); font-size: 0.85em; }
 .start-note { margin-top: var(--space-2xs); font-size: var(--text-sm); color: var(--color-ink-2); }
 .start-note i { color: var(--color-ink-3); margin-right: 4px; }
 
-/* Session timing: the parts add up in a row; the total is worked out unless
-   extra time is allowed. */
+/* Session timing: the four parts add up in a row; one total under them, in
+   mono, over a bar that shows each part's share. */
 .timing-block {
   border: 0;
   padding: var(--space-sm) var(--space-md) var(--space-md);
   background: var(--color-paper-2);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-row);
 }
 .timing-block > legend { float: left; width: 100%; padding: 0; margin-bottom: var(--space-2xs); }
 .timing-block > legend + * { clear: left; }
-.timing-sum-row, .timing-total {
+.timing-sum-row {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
@@ -3947,13 +3935,31 @@ body:has(#view-scenario-form.active) #toast-container { bottom: 88px; }
 }
 .timing-part { flex: 0 0 auto; min-width: 8.5rem; margin-bottom: 0; }
 .timing-part .input-unit { width: 8.5rem; }
-.timing-part > label { white-space: nowrap; }
+.timing-part > label { display: flex; flex-direction: column; }
+.timing-part > label .need-mark { margin-left: 0; }
 .timing-op { padding-bottom: 12px; font-size: var(--text-md); font-weight: 600; color: var(--color-ink-3); }
-.timing-result { display: flex; flex-direction: column; gap: 2px; padding-bottom: 8px; }
-.timing-result-label { font-size: var(--text-sm); font-weight: 600; }
-.timing-result output { font-size: var(--text-lg); font-weight: 700; font-variant-numeric: tabular-nums; }
-.timing-total { margin-top: var(--space-sm); }
-.timing-custom { padding-bottom: 12px; }
+.timing-total { margin: var(--space-md) 0 0; }
+.timing-total-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2xs) var(--space-sm); margin-bottom: var(--space-2xs); }
+.timing-total-head label { margin: 0; font-weight: 600; }
+.timing-total-head output {
+  font-family: var(--font-mono);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  letter-spacing: var(--tracking-figure);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+}
+.timing-bar { display: flex; gap: 3px; height: 10px; border-radius: var(--radius-pill); background: var(--meter-track); overflow: hidden; }
+.timing-seg { min-width: 6px; border-radius: var(--radius-pill); }
+/* Quantities are greys (design.md § Charts); the key names each one. */
+.seg-pre { --seg: var(--color-chart-soft); }
+.seg-run { --seg: var(--color-ink-2); }
+.seg-deb { --seg: var(--color-rule-strong); }
+.seg-buf { --seg: var(--meter-draft); }
+.timing-seg { background: var(--seg); }
+.timing-key { display: flex; flex-wrap: wrap; gap: 2px var(--space-sm); margin-top: var(--space-2xs); font-size: var(--text-xs); color: var(--color-ink-2); max-width: none; }
+.timing-key span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 2px; background: var(--seg); vertical-align: 0; }
+.timing-total > .field-error { margin-top: var(--space-2xs); }
 .input-unit { position: relative; display: flex; align-items: center; }
 .input-unit input { padding-right: 44px; font-variant-numeric: tabular-nums; }
 .input-unit .unit { position: absolute; right: 12px; font-size: var(--text-sm); color: var(--color-ink-3); pointer-events: none; }
@@ -4931,8 +4937,9 @@ textarea.auto-grow[rows="4"] { min-height: 116px; }
    "Step 3 of 8 · …" button above the form; on phones the footer wraps and
    Previous / Next show their destination on a second line. */
 @media (max-width: 960px) {
-  .editor-shell { grid-template-columns: minmax(0, 1fr); border-radius: var(--radius-lg); }
-  .editor-nav { border-right: 0; border-bottom: 1px solid var(--color-rule); padding: var(--space-2xs) var(--space-sm); }
+  .editor-shell { grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); }
+  .editor-nav { position: static; padding: var(--space-2xs) var(--space-sm); border-radius: var(--radius-lg); }
+  .editor-main { border-radius: var(--radius-lg); }
   .editor-steps-toggle {
     display: flex;
     align-items: center;
@@ -4960,7 +4967,6 @@ textarea.auto-grow[rows="4"] { min-height: 116px; }
   .editor-nav-title { display: none; }
   .wizard-progress { margin-top: 0; }
   .step-head { scroll-margin-top: calc(var(--header-h) + var(--space-sm)); }
-  .start-options { grid-template-columns: minmax(0, 1fr); }
   .vitals-inputs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .row-role { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
   .row-role > .form-group:last-child { grid-column: 1 / -1; max-width: 12rem; }
@@ -4999,7 +5005,6 @@ textarea.auto-grow[rows="4"] { min-height: 116px; }
   .timing-part { min-width: 7.5rem; }
   .timing-part .input-unit { width: 7.5rem; }
   .timing-op { display: none; }
-  .timing-result { flex-basis: 100%; flex-direction: row; align-items: baseline; gap: var(--space-2xs); padding-bottom: 0; }
   .vitals-inputs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .phase-tab { flex-basis: calc(50% - var(--space-2xs)); max-width: none; }
   .phase-rail { flex-basis: 100%; }

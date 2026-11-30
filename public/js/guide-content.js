@@ -371,7 +371,7 @@ const GUIDE_TOPICS = [
 <p>Admins can start a scenario anywhere. Editors can start one once an Admin has assigned them a programme.</p>
 
 <h2 id="start">Choose how to start</h2>
-<p>Choose <strong>New scenario</strong> in the top bar or on the home page, then pick a starting point:</p>
+<p>Choose <strong>New scenario</strong> in the top bar. The first step starts with a line, <strong>Start from</strong>, where you pick one of three starting points:</p>
 <ul>
   <li><strong>Blank</strong>: typical timings (10 min prebrief, 15 min run, 30 min debrief) and nothing else.</li>
   <li><strong>Standard structure</strong>: three empty phases, a prebrief checklist, the Diamond debrief questions and two faculty roles. No clinical content. A good choice for most new scenarios.</li>
@@ -396,7 +396,7 @@ const GUIDE_TOPICS = [
         summary: 'The eight steps, what each status means, saving, and fixing problems.',
         audience: 'edit',
         view: ['scenario-form'],
-        keywords: 'editor wizard steps sidebar save draft required needed for use complete progress errors validation unsaved previous next',
+        keywords: 'editor wizard steps sidebar save draft required needed to mark ready needed for use left complete progress errors validation unsaved previous next',
         related: ['new-scenario', 'mark-ready', 'timing'],
         body: `
 <p>The editor splits a scenario into eight steps, listed in the sidebar. Work through them in order, or jump to any step.</p>
@@ -414,20 +414,19 @@ const GUIDE_TOPICS = [
 </ol>
 
 <h2 id="status">Reading the sidebar</h2>
-<p>Each step shows its status in words and an icon:</p>
+<p>The sidebar opens with a bar showing how many of the seven sections are complete. Each step shows a short status in words and an icon:</p>
 <ul>
   <li><strong>✓ Complete</strong>: everything it needs is there.</li>
-  <li><strong>! N needed for use</strong>: a required step still missing details.</li>
-  <li><strong>◐ In progress</strong>: started, with a count such as “2 of 4”.</li>
-  <li><strong>○ Not started</strong> or <strong>Optional · not started</strong>.</li>
-  <li><strong>⚠ N problems to fix</strong>: something entered can’t be saved as it is.</li>
+  <li><strong>! N left</strong> on a required step: details still needed before the scenario can be marked ready.</li>
+  <li><strong>◐ N left</strong>: started, with N things still to add.</li>
+  <li><strong>○ Not started</strong>, or <strong>Optional</strong> for a step you can leave.</li>
+  <li><strong>⚠ N to fix</strong>: something entered can’t be saved as it is.</li>
 </ul>
 <p>Each step opens with a short purpose and <strong>Complete when it has</strong> chips. Select a chip to jump to that field.</p>
 
 <h2 id="labels">Field labels</h2>
 <ul>
-  <li><strong>*</strong> means needed to save at all (only the title and code).</li>
-  <li>A grey <strong>Needed for use</strong> tag means needed before the scenario can be marked ready.</li>
+  <li><strong>needed to mark ready</strong> after a label means the scenario can’t be marked ready without it. (The title and code are also needed to save a draft; saving without them says so.)</li>
   <li>Everything else is optional, but makes the scenario more useful.</li>
 </ul>
 
@@ -457,8 +456,8 @@ const GUIDE_TOPICS = [
 <p>The summary appears on cards and in search, so make its first sentence count.</p>
 
 <h2 id="session-timing">Session timing</h2>
-<p>A session is <strong>Prebrief + Scenario run + Debrief</strong>. Enter the three and SimHub works out the total session.</p>
-<p>If the session also needs time for setup, transitions or breaks, tick <strong>Allow extra time for setup, transitions or breaks</strong> and enter the total yourself. SimHub states the extra (“Includes 5 min for setup, transitions or breaks”). If the total is shorter than the parts, it says so and offers <strong>Use N min</strong> to correct it.</p>
+<p>A session is <strong>Prebrief + Scenario run + Debrief + Setup and breaks</strong>. Enter the parts in minutes and SimHub adds up the <strong>Total session</strong>, with a bar showing each part’s share. Leave <strong>Setup and breaks</strong> at 0 if the session needs no extra time; otherwise SimHub states it (“Includes 5 min for setup, transitions or breaks”).</p>
+<p>An older scenario saved with a total shorter than its parts, or with no total, keeps what was saved until you change a timing. SimHub says so and offers <strong>Use N min</strong> to set the total from the parts.</p>
 
 <h2 id="where-shown">Where timings show</h2>
 <p>Everywhere a duration appears, it says which it is: “15 min run · 60 min session” on cards and lists, and “Scenario run time”, “Debrief” and “Whole session, incl. prebrief” in the document. Programme totals count each scenario once.</p>`
