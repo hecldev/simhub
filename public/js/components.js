@@ -1002,6 +1002,9 @@ const components = {
     }
     const exportBtn = document.getElementById('btn-export-lleap');
     if (exportBtn) exportBtn.disabled = scenarios.length === 0;
+    // The Organiser left the top bar; the Library (all scenarios) leads to it.
+    const organiserBtn = document.getElementById('btn-open-organiser');
+    if (organiserBtn) organiserBtn.hidden = !!prog;
 
     const facts = document.getElementById('catalog-facts');
     if (facts) {

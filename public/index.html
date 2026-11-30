@@ -111,10 +111,10 @@
 
       <nav class="nav-links" aria-label="Main">
         <button class="nav-button active" id="nav-btn-home" data-click="app.navigate" data-arg="dashboard">
-          <i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> Programmes
+          <i class="fa-solid fa-house" aria-hidden="true"></i> Home
         </button>
-        <button class="nav-button" id="nav-btn-planner" data-click="app.navigate" data-arg="planner">
-          <i class="fa-solid fa-table-columns" aria-hidden="true"></i> Organiser
+        <button class="nav-button" id="nav-btn-library" data-click="components.openProgramme">
+          <i class="fa-solid fa-layer-group" aria-hidden="true"></i> Library
         </button>
         <button class="nav-button" id="nav-btn-reviews" data-click="app.navigate" data-arg="reviews">
           <i class="fa-solid fa-calendar-check" aria-hidden="true"></i> Reviews
@@ -125,30 +125,30 @@
         <button class="nav-button" id="nav-btn-checklists" data-click="app.navigate" data-arg="checklists">
           <i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Checklists
         </button>
-        <button class="nav-button admin-only" id="nav-btn-new-scenario" data-click="app.navigate" data-arg="scenario-form-new" style="display: none;">
-          <i class="fa-solid fa-plus" aria-hidden="true"></i> New scenario
-        </button>
-        <button class="nav-button admin-only" id="nav-btn-admin-users" data-click="app.navigate" data-arg="admin-users" style="display: none;">
-          <i class="fa-solid fa-users" aria-hidden="true"></i> Users
-        </button>
       </nav>
 
       <div class="user-profile">
         <button type="button" class="icon-btn header-help" id="nav-btn-guide" data-click="guide.openHelp" aria-label="Help with this page" title="Help with this page">
           <i class="fa-regular fa-circle-question" aria-hidden="true"></i>
         </button>
+        <!-- The one global action: shown to people who can create scenarios. -->
+        <button type="button" class="btn btn-ink admin-only header-new" id="nav-btn-new-scenario" data-click="app.navigate" data-arg="scenario-form-new" aria-label="New scenario" style="display: none;">
+          <i class="fa-solid fa-plus" aria-hidden="true"></i><span aria-hidden="true">New<span class="header-new-rest"> scenario</span></span>
+        </button>
         <div class="user-menu" id="user-menu">
           <button class="user-chip-btn" id="user-chip" data-click="app.toggleUserMenu" data-pass="event" aria-expanded="false" aria-controls="user-dropdown">
             <span class="user-avatar" id="user-avatar" aria-hidden="true">?</span>
-            <span class="user-chip-name" id="user-display-name">Clinical Faculty</span>
-            <span id="user-display-badge" class="badge badge-readonly">Read-Only</span>
-            <i class="fa-solid fa-chevron-down user-chip-caret" aria-hidden="true"></i>
+            <span class="user-chip-name sr-only" id="user-display-name">Clinical Faculty</span>
           </button>
           <div class="user-dropdown" id="user-dropdown" style="display: none;">
             <div class="user-dropdown-meta">
               <span class="user-dropdown-name" id="user-dropdown-name">Clinical Faculty</span>
               <span class="text-xs muted" id="user-dropdown-email"></span>
+              <span id="user-display-badge" class="badge badge-readonly">Read-Only</span>
             </div>
+            <button type="button" class="user-dropdown-item admin-only" id="nav-btn-admin-users" data-click="app.navigate" data-arg="admin-users" style="display: none;">
+              <i class="fa-solid fa-users" aria-hidden="true"></i> Users
+            </button>
             <button type="button" class="user-dropdown-item" data-click="app.replayTour">
               <i class="fa-solid fa-compass" aria-hidden="true"></i> Take the tour
             </button>
@@ -257,9 +257,12 @@
       <section id="view-programme" class="view-section">
         <div class="page-header divided">
           <button class="btn btn-ghost" data-click="app.navigate" data-arg="dashboard">
-            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Programmes
+            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Home
           </button>
           <div class="page-actions">
+            <button class="btn btn-secondary" id="btn-open-organiser" data-click="app.navigate" data-arg="planner" hidden>
+              <i class="fa-solid fa-table-columns" aria-hidden="true"></i> Organiser
+            </button>
             <button class="btn btn-ghost" id="btn-import-iris" style="display: none;">
               <i class="fa-solid fa-file-import" aria-hidden="true"></i> Import from iRIS
             </button>

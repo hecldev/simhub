@@ -97,7 +97,7 @@ const GUIDE_TOPICS = [
         keywords: 'permissions access read-only readonly editor admin administrator allowed cannot edit greyed missing button',
         related: ['users', 'find-your-way'],
         body: `
-<p>Everyone has one of three roles. Your role shows beside your name in the top bar.</p>
+<p>Everyone has one of three roles. Your role shows under your name in the account menu (your initials at the right of the top bar).</p>
 
 <h2 id="role-table">At a glance</h2>
 <div class="table-scroll"><table class="g-table">
@@ -133,18 +133,18 @@ const GUIDE_TOPICS = [
 <h2 id="top-bar">The top bar</h2>
 <p>The bar along the top is on every page.</p>
 <ul>
-  <li><strong>Programmes</strong> is your home page: a greeting, the search, a few figures, the scenarios you opened recently, every programme, and a link to each of SimHub’s other pages.</li>
-  <li><strong>Organiser</strong> shows every programme side by side with its scenarios.</li>
+  <li><strong>Home</strong> is your home page: a greeting, the search, a few figures, the scenarios you opened recently and every programme.</li>
+  <li><strong>Library</strong> lists every scenario, including those not yet in a programme. Its <strong>Organiser</strong> button shows every programme side by side with its scenarios.</li>
   <li><strong>Reviews</strong> is the review schedule for the whole library.</li>
   <li><strong>Insights</strong> shows how ready the library is and how the work is going.</li>
   <li><strong>Checklists</strong> holds the questions for the technician and the educator to work through on the day of a session.</li>
-  <li><strong>New scenario</strong> and <strong>Users</strong> appear for the roles that can use them.</li>
+  <li><strong>New scenario</strong>, the dark button at the right, appears for the roles that can write scenarios.</li>
   <li>The <strong>?</strong> button opens the guide at the article for the page you’re on.</li>
-  <li>The menu under your name holds <strong>Take the tour</strong>, <strong>Guide</strong>, the <kbd>/</kbd> shortcut setting, your password, two-step sign-in and <strong>Sign out</strong>.</li>
+  <li>Your initials open the account menu: <strong>Users</strong> (Admins), <strong>Take the tour</strong>, <strong>Guide</strong>, the <kbd>/</kbd> shortcut setting, your password, two-step sign-in and <strong>Sign out</strong>.</li>
 </ul>
 
 <h2 id="search">Search from anywhere on the home page</h2>
-<p>The large search box on <strong>Programmes</strong> finds any scenario or programme. Press <kbd>/</kbd> to jump to it. See <a href="#/guide/search">Search the library</a>.</p>
+<p>The large search box on <strong>Home</strong> finds any scenario or programme. Press <kbd>/</kbd> to jump to it. See <a href="#/guide/search">Search the library</a>.</p>
 
 <h2 id="recent">Recently opened</h2>
 <p>Under the figures on the home page, <strong>Jump back in</strong> shows the last four scenarios you opened in this browser, one tap away, each with its code, programme and timings. They’re remembered on this device only. Until you’ve opened a scenario here, the row shows <strong>Latest in the library</strong> instead: the four scenarios written most recently.</p>
@@ -213,7 +213,7 @@ const GUIDE_TOPICS = [
         body: `
 <h2 id="how">How to search</h2>
 <ol class="g-steps">
-  <li>On <strong>Programmes</strong>, type in the large search box, or press <kbd>/</kbd> to jump to it.</li>
+  <li>On <strong>Home</strong>, type in the large search box, or press <kbd>/</kbd> to jump to it.</li>
   <li>Results appear as you type: <strong>Scenarios</strong> first (the whole library, each scenario once, with the programmes it’s in), then <strong>Programmes</strong>.</li>
   <li>Press <kbd>Enter</kbd> to open the first scenario, or <kbd>↓</kbd> to move into the results.</li>
 </ol>
@@ -805,7 +805,7 @@ const GUIDE_TOPICS = [
         keywords: 'organiser organizer planner board matrix drag drop move copy alt option reorder remove add to programme duplicate undo checkbox overlap',
         related: ['programmes-manage', 'shortcuts'],
         body: `
-<p>The <strong>Organiser</strong> shows the whole curriculum at once. Everyone can look; only Admins can change it.</p>
+<p>The <strong>Organiser</strong> shows the whole curriculum at once. Open it from <strong>Library</strong> in the top bar. Everyone can look; only Admins can change it.</p>
 <p>Under the title, a row of figures sums up the library: how many scenarios and programmes there are, how many scenarios are shared by more than one programme, and how many are <strong>not in a programme</strong>. Choose that last one (<strong>Show only these</strong>) to see just those scenarios, on the board or the matrix; choose it again to show everything.</p>
 
 <h2 id="board">Board view</h2>
@@ -971,6 +971,8 @@ const GUIDE_TOPICS = [
         keywords: 'users accounts add user bulk add create role editor read-only admin programme access allocate password reset temporary provisional disable enable delete export csv stale',
         related: ['roles', 'programmes-manage', 'backup'],
         body: `
+<p>Open <strong>Users</strong> from the account menu: choose your initials at the right of the top bar.</p>
+
 <h2 id="add">Add a user</h2>
 <ol class="g-steps">
   <li>On <strong>Users</strong>, choose <strong>Add user</strong>.</li>

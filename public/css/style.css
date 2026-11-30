@@ -1,7 +1,7 @@
 /* Hallmark · genre: modern-minimal · macrostructure: Workbench (app) · Split Studio (sign-in) · design-system: design.md · designed-as-app
- * theme: custom (vibe: "Apple-calm clinical precision, teal signal on cool grey") · paper oklch(97.4% 0.003 250)
- * accent oklch(49% 0.095 196) refined teal · Geist + Geist Mono · nav: N1b (frosted) · footer: none (app)
- * enrichment: sign-in only, Tier-B hand-built SVG rhythm strip · Light only.
+ * theme: custom (vibe: "Apple-calm clinical precision, teal signal on cool grey") · canvas --color-canvas
+ * accent --color-accent refined teal · Geist + Geist Mono · nav: floating frosted pill, segmented · footer: none (app)
+ * enrichment: the dark monitor panel (home hero, sign-in only) with its ECG trace · otherwise light.
  * pre-emit critique: P4 H5 E4 S5 R4 V4
  */
 @import url("tokens.css");
@@ -33,7 +33,7 @@ body {
   line-height: 1.5;
   letter-spacing: -0.006em;
   color: var(--color-ink);
-  background: var(--color-paper);
+  background: var(--color-canvas);
   min-height: 100vh;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -165,25 +165,31 @@ main:focus { outline: none; }
 .app-container {
   display: grid;
   grid-template-columns: minmax(0, 1fr); /* wide tables scroll inside, never widen the page */
-  grid-template-rows: var(--header-h) 1fr;
+  grid-template-rows: auto 1fr;
   min-height: 100vh;
 }
 
-/* Frosted top bar: content scrolls underneath and stays faintly visible. */
+/* The top bar floats: a frosted pill inset from the edges, as wide as the
+   page column. Content scrolls underneath and stays faintly visible.
+   --header-h is the room it takes from the top (inset + bar). */
 .app-header {
   position: sticky;
-  top: 0;
+  top: var(--chrome-inset);
   z-index: var(--z-sticky);
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
   align-items: center;
-  gap: var(--space-lg);
-  height: var(--header-h);
-  padding: 0 var(--space-lg);
-  background: color-mix(in oklch, var(--color-surface) 76%, transparent);
+  gap: var(--space-sm);
+  width: min(1296px, 100% - 2 * var(--page-gutter));
+  height: var(--chrome-h);
+  margin: var(--chrome-inset) auto 0;
+  padding: var(--space-2xs) var(--space-2xs) var(--space-2xs) var(--space-sm);
+  background: var(--color-chrome);
   -webkit-backdrop-filter: var(--blur-chrome);
   backdrop-filter: var(--blur-chrome);
-  border-bottom: 1px solid var(--color-rule);
+  border: 1px solid var(--color-chrome-rule);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-chrome);
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .app-header { background: var(--color-surface); }
@@ -199,7 +205,7 @@ main:focus { outline: none; }
 .brand-mark {
   width: 32px;
   height: 32px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--color-accent);
   color: var(--color-on-accent);
   display: inline-flex;
@@ -210,17 +216,22 @@ main:focus { outline: none; }
 }
 
 .logo-text {
-  font-size: var(--text-md);
+  font-size: 1.0625rem; /* 17 */
   font-weight: 700;
   letter-spacing: -0.025em;
   color: var(--color-ink);
 }
 
+/* The nav is a segmented control: a grey pill track, the current page a
+   white segment with a hairline ring. Words only (icons return on phones). */
 .nav-links {
   display: flex;
   align-items: center;
-  gap: var(--space-3xs);
+  gap: 2px;
   min-width: 0;
+  padding: var(--space-3xs);
+  background: var(--color-paper-3);
+  border-radius: var(--radius-pill);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -231,7 +242,7 @@ main:focus { outline: none; }
   align-items: center;
   gap: var(--space-2xs);
   height: 36px;
-  padding: 0 var(--space-sm);
+  padding: 0 18px;
   background: transparent;
   border: 0;
   border-radius: var(--radius-pill);
@@ -241,48 +252,54 @@ main:focus { outline: none; }
   color: var(--color-ink-2);
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
-.nav-button i { font-size: 0.85em; color: var(--color-ink-3); transition: color var(--dur-fast) var(--ease-out); }
-.nav-button:hover { color: var(--color-ink); background: var(--color-paper-2); }
-.nav-button:hover i { color: var(--color-ink-2); }
-.nav-button.active { color: var(--color-ink); font-weight: 600; background: var(--color-paper-3); }
+.nav-button > i { display: none; font-size: 0.85em; color: var(--color-ink-3); }
+.nav-button:hover { color: var(--color-ink); }
+.nav-button.active {
+  color: var(--color-ink);
+  font-weight: 600;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-segment);
+}
 .nav-button.active i { color: var(--color-accent); }
 
 .user-profile {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-2xs);
 }
+.header-help { width: 40px; height: 40px; }
+.header-new .header-new-rest { white-space: pre; }
 
 .user-menu { position: relative; }
 
+/* The account button is the avatar alone, with a white gap and a ring.
+   Its name and role are in its aria-label and in the menu it opens. */
 .user-chip-btn {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2xs);
+  justify-content: center;
+  width: 40px;
   height: 40px;
-  padding: 0 var(--space-xs) 0 4px;
+  padding: 0;
   background: transparent;
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: 50%;
   font: inherit;
-  font-size: var(--text-sm);
-  color: var(--color-ink);
   cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-out);
 }
-.user-chip-btn:hover,
-.user-chip-btn.open { background: var(--color-paper-3); }
-.user-chip-btn .user-avatar { width: 32px; height: 32px; font-size: var(--text-xs); }
-.user-chip-name { font-weight: 500; white-space: nowrap; max-width: 18ch; overflow: hidden; text-overflow: ellipsis; }
-
-.user-chip-caret {
-  font-size: 0.65rem;
-  color: var(--color-ink-3);
-  transition: transform var(--dur-base) var(--ease-out);
+.user-chip-btn .user-avatar {
+  width: 40px;
+  height: 40px;
+  font-size: 0.8125rem;
+  border: 0;
+  box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 3.5px var(--avatar-ring, var(--color-accent-line));
+  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
-.user-chip-btn.open .user-chip-caret { transform: rotate(180deg); }
+.user-chip-btn:hover .user-avatar,
+.user-chip-btn.open .user-avatar { box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 3.5px var(--color-ink-3); }
 
 .user-dropdown {
   position: absolute;
@@ -291,7 +308,7 @@ main:focus { outline: none; }
   min-width: 248px;
   background: var(--color-surface);
   border: 1px solid var(--color-rule);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-tile);
   box-shadow: var(--shadow-pop);
   padding: var(--space-2xs);
   z-index: var(--z-dropdown);
@@ -312,6 +329,7 @@ main:focus { outline: none; }
   gap: 2px;
   align-items: flex-start;
 }
+.user-dropdown-meta .badge { margin-top: var(--space-3xs); }
 .user-dropdown-meta .user-dropdown-name { font-weight: 600; font-size: var(--text-sm); }
 
 .user-dropdown-item {
@@ -356,11 +374,15 @@ main:focus { outline: none; }
 }
 .user-dropdown-version:hover { background: var(--color-paper-2); color: var(--color-ink); }
 
+/* The page column: 1296px of content inside a gutter the top bar shares. */
+:root { --page-gutter: var(--space-lg); }
+@media (max-width: 960px) { :root { --page-gutter: var(--space-sm); } }
+
 main {
   width: 100%;
-  max-width: 1360px;
+  max-width: calc(1296px + 2 * var(--page-gutter));
   margin: 0 auto;
-  padding: var(--space-xl) var(--space-lg) var(--space-2xl);
+  padding: var(--space-xl) var(--page-gutter) var(--space-2xl);
   min-width: 0; /* let inner scrollers (stepper, tables) do their job */
 }
 
@@ -450,6 +472,26 @@ main {
   box-shadow: var(--shadow-hairline);
   color: var(--color-ink);
 }
+
+/* The one global action (New scenario in the top bar). */
+.btn-ink {
+  background: var(--color-ink);
+  color: var(--color-surface);
+  box-shadow: var(--shadow-ink);
+}
+.btn-ink:hover { background: var(--color-ink-hover); color: var(--color-surface); }
+.btn-ink i { color: inherit; }
+
+/* Glass buttons sit on the dark panel only. */
+.btn-glass {
+  height: 44px;
+  background: var(--glass-fill-quiet);
+  border-color: var(--glass-rule-strong);
+  color: var(--color-on-night);
+}
+.btn-glass:hover { background: var(--glass-fill); color: var(--color-on-night); }
+.btn-glass:focus-visible { outline-color: var(--color-on-night-accent); }
+.btn-glass.btn-icon { width: 44px; }
 .btn-secondary:hover { background: var(--color-paper-2); }
 .btn-secondary i { color: var(--color-ink-2); }
 
@@ -507,8 +549,8 @@ main {
   align-items: center;
   gap: 5px;
   height: 24px;
-  padding: 0 var(--space-2xs);
-  border-radius: var(--radius-sm);
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
   font-size: var(--text-xs);
   font-weight: 600;
   line-height: 1;
@@ -517,6 +559,16 @@ main {
   color: var(--color-ink-2);
 }
 .badge i { font-size: 0.85em; }
+/* Status pills: a 6px dot before the word. A badge with its own icon keeps
+   the icon instead, so it never shows both. */
+:is(.badge-success, .badge-warning, .badge-danger, .badge-draft):not(:has(> i))::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: currentColor;
+}
 
 .badge-admin   { background: var(--color-ink); color: var(--color-surface); }
 .badge-editor  { background: var(--color-accent-tint); color: var(--color-accent); }
@@ -527,6 +579,7 @@ main {
 .badge-disabled { background: var(--color-warning-tint); color: var(--color-warning); }
 .badge-danger  { background: var(--color-danger-tint); color: var(--color-danger); }
 .badge-accent  { background: var(--color-accent-tint); color: var(--color-accent); }
+.badge-draft   { background: var(--color-paper-3); color: var(--color-ink-2); }
 
 .count-badge {
   min-width: 22px;
@@ -1185,6 +1238,7 @@ input[type="radio"] {
   transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 .search-box:hover { border-color: var(--color-ink-3); }
+.search-box .search-kbd { font-family: var(--font-mono); }
 .search-box:focus-within {
   border-color: var(--color-accent);
   box-shadow: 0 0 0 1px var(--color-accent), 0 0 0 4px var(--color-accent-tint);
@@ -2434,7 +2488,7 @@ button.phase-step:hover { background: var(--color-paper-3); }
 .view-switch {
   display: inline-flex;
   gap: 2px;
-  padding: 3px;
+  padding: var(--space-3xs);
   margin-right: auto;
   background: var(--color-paper-3);
   border-radius: var(--radius-pill);
@@ -2461,7 +2515,7 @@ button.phase-step:hover { background: var(--color-paper-3); }
 .view-switch-btn i { color: var(--color-ink-3); }
 .view-switch-btn[aria-selected="true"] {
   background: var(--color-surface);
-  box-shadow: var(--shadow-hairline);
+  box-shadow: var(--shadow-segment);
   color: var(--color-ink);
   font-weight: 600;
 }
@@ -3041,7 +3095,7 @@ body:has(#planner-bulk:not([hidden])) #toast-container { bottom: 88px; }
   padding: var(--space-2xs);
   background: var(--color-surface);
   border: 1px solid var(--color-rule);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-tile);
   box-shadow: var(--shadow-pop);
   animation: menu-in var(--dur-base) var(--ease-out);
 }
@@ -4222,17 +4276,17 @@ textarea.auto-grow[rows="4"] { min-height: 116px; }
   font-size: var(--text-sm);
 }
 .data-table th {
-  padding: var(--space-xs) var(--space-md);
+  padding: var(--space-sm) var(--space-md) var(--space-xs);
   text-align: left;
   font-size: var(--text-xs);
   font-weight: 600;
-  color: var(--color-ink-2);
-  background: var(--color-paper-2);
+  color: var(--color-ink-3);
+  background: var(--color-surface);
   border-bottom: 1px solid var(--color-rule);
   white-space: nowrap;
 }
 .data-table td {
-  padding: var(--space-xs) var(--space-md);
+  padding: 14px var(--space-md);
   border-bottom: 1px solid var(--color-rule);
   vertical-align: middle;
 }
@@ -4348,7 +4402,7 @@ textarea.auto-grow[rows="4"] { min-height: 116px; }
   gap: var(--space-sm);
   margin-bottom: var(--space-md);
 }
-.modal-title { font-size: var(--text-xl); font-weight: 700; letter-spacing: -0.025em; }
+.modal-title { font-size: var(--text-title); font-weight: 700; letter-spacing: var(--tracking-title); }
 .modal-head .icon-btn { background: var(--color-paper-2); }
 .modal-head .icon-btn:hover { background: var(--color-paper-3); }
 /* Two-step sign-in set-up */
@@ -4729,8 +4783,7 @@ textarea.auto-grow[rows="4"] { min-height: 116px; }
 }
 
 @media (max-width: 960px) {
-  .app-header { gap: var(--space-sm); padding: 0 var(--space-sm); }
-  main { padding: var(--space-md) var(--space-sm); }
+  main { padding: var(--space-md) var(--page-gutter); }
   .stats-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stat-tile:nth-child(3) { border-left: 0; }
   .stat-tile:nth-child(n + 3) { border-top: 1px solid var(--color-rule); }
@@ -4748,17 +4801,22 @@ textarea.auto-grow[rows="4"] { min-height: 116px; }
 }
 
 @media (max-width: 720px) {
+  /* The bar becomes a rounded card of two rows: brand and actions, then the
+     nav as its own scrolling segmented row (a bottom tab bar comes later). */
   .app-header {
     grid-template-columns: auto auto;
-    grid-template-rows: var(--header-h) 44px;
+    grid-template-rows: 40px 44px;
     height: auto;
-    row-gap: 0;
+    row-gap: var(--space-2xs);
+    padding: var(--space-2xs);
+    padding-left: var(--space-xs);
+    border-radius: var(--radius-xl);
   }
   .app-container { grid-template-rows: auto 1fr; }
-  .nav-links { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; margin: 0 calc(-1 * var(--space-sm)); padding: 0 var(--space-2xs) 6px; }
-  .nav-button { height: 36px; padding: 0 var(--space-xs); }
+  .nav-links { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; }
+  .nav-button { height: 36px; padding: 0 var(--space-xs); flex: 1 0 auto; justify-content: center; }
+  .nav-button > i { display: inline; }
   .user-profile { justify-self: end; }
-  .user-chip-name, .user-chip-btn .badge { display: none; }
   .page-header { align-items: flex-start; }
   .page-title, .dash-greeting, .doc-title { font-size: var(--text-xl); letter-spacing: -0.028em; }
   .page-desc { font-size: var(--text-base); }
@@ -5167,20 +5225,16 @@ body.pdf-printing .card-inset { break-inside: avoid; }
   .reviews-table .rv-scenario .rv-sub { overflow-wrap: anywhere; }
 }
 
-/* The header's user chip keeps its avatar and role but drops the name when
-   space is short, so every nav tab keeps its full label. */
-@media (max-width: 1340px) {
-  .app-header { gap: var(--space-md); }
-  .user-chip-name { display: none; }
-  /* Up to seven tabs: tighten them so every label still fits beside the chip. */
-  .nav-links { gap: 2px; }
-  .nav-button { padding: 0 10px; gap: 6px; }
+/* Narrower, the tabs tighten and New scenario says just "New" (its
+   aria-label keeps the full name). Below 720px the tabs get their own row. */
+@media (max-width: 1100px) {
+  .app-header { gap: var(--space-xs); }
+  .nav-button { padding: 0 var(--space-xs); }
+  .header-new .header-new-rest { display: none; }
 }
-/* Narrower still, the tabs keep their words and lose their icons. Below
-   720px the tabs move to their own scrolling row and get them back. */
-@media (max-width: 1100px) and (min-width: 721px) {
-  .app-header { gap: var(--space-sm); }
-  .nav-button > i { display: none; }
+/* Just above the phone layout the wordmark gives way to the nav. */
+@media (max-width: 820px) and (min-width: 721px), (max-width: 400px) {
+  .logo-text { display: none; }
 }
 
 @media (max-width: 1100px) {

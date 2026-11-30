@@ -330,7 +330,7 @@ async function run() {
     // --- 9. Unsaved changes are protected
     console.log('\nUnsaved changes');
     await page.type('#form-authors', ' (edited)');
-    await page.evaluate(() => { document.querySelector('#nav-btn-planner').click(); });
+    await page.evaluate(() => { document.querySelector('#nav-btn-reviews').click(); });
     await settle();
     check(await page.$eval('#modal-container', el => el.style.display) === 'flex' && await page.evaluate(() => document.activeElement.id) === 'confirm-cancel-btn', 'Leaving with unsaved changes asks first, starting on Keep editing');
     await page.keyboard.press('Enter');

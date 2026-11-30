@@ -516,7 +516,7 @@ const app = {
       }
     });
 
-    // New scenario navbar nav-button — also available to Editors who hold at
+    // New scenario (the top bar's ink button) — also available to Editors who hold at
     // least one programme allocation (the .admin-only loop above hid/disabled
     // it for non-admins, so re-enable it here when appropriate).
     const newScenarioNav = document.getElementById('nav-btn-new-scenario');
@@ -526,7 +526,7 @@ const app = {
       if (canCreate) newScenarioNav.removeAttribute('disabled');
     }
 
-    // Admin users navbar nav-button
+    // Users, in the account menu (Admins)
     const adminUsersNav = document.getElementById('nav-btn-admin-users');
     if (adminUsersNav) {
       adminUsersNav.style.display = isAdmin ? 'flex' : 'none';
@@ -582,15 +582,13 @@ const app = {
     this.currentView = viewId;
     const backToTop = document.getElementById('btn-back-to-top');
     if (backToTop) backToTop.hidden = true;
+    this.closeUserMenu();
 
-    // Highlight the matching header tab
-    const activeNavId = (viewId === 'dashboard' || viewId === 'programme') ? 'nav-btn-home'
-      // The editor counts as "New scenario" only for a new one; editing an
-      // existing scenario stays under Programmes, where it was opened.
-      : viewId.startsWith('scenario-form')
-        ? (document.getElementById('form-scenario-id')?.value ? 'nav-btn-home' : 'nav-btn-new-scenario')
-      : viewId === 'admin-users' ? 'nav-btn-admin-users'
-      : viewId === 'planner' ? 'nav-btn-planner'
+    // Highlight the matching header tab. Library is every scenario (the
+    // programme view with no programme chosen); a programme stays under Home.
+    const activeNavId = viewId === 'dashboard' ? 'nav-btn-home'
+      : viewId === 'programme' ? (components.activeProgrammeId ? 'nav-btn-home' : 'nav-btn-library')
+      : viewId === 'planner' ? 'nav-btn-library'
       : viewId === 'reviews' ? 'nav-btn-reviews'
       : viewId === 'insights' ? 'nav-btn-insights'
       : viewId === 'checklists' ? 'nav-btn-checklists'

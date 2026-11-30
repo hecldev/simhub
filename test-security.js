@@ -156,9 +156,9 @@ async function run() {
       await page.goto(`${A.base}/#/users`, { waitUntil: 'networkidle2' });
       await page.waitForSelector('#audit-tbody tr', { timeout: 8000 }).catch(() => {});
       check(await page.$$eval('#audit-tbody tr', rows => rows.length) > 0, 'The audit log appears on the Users page');
-      await page.click('#nav-btn-planner');
+      await page.click('#nav-btn-reviews');
       await wait(400);
-      check(await page.$eval('#view-planner', el => el.classList.contains('active')), 'Navigation buttons work without inline handlers');
+      check(await page.$eval('#view-reviews', el => el.classList.contains('active')), 'Navigation buttons work without inline handlers');
       check(cspErrors.length === 0, `No Content Security Policy violations in the browser${cspErrors.length ? ': ' + cspErrors[0] : ''}`);
       check(pageErrors.length === 0, `No script errors${pageErrors.length ? ': ' + pageErrors[0] : ''}`);
       await browser.close();

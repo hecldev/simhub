@@ -194,5 +194,15 @@
   --z-toast:    500;
 
   --chrome-inset: 16px;  /* the floating top bar's gap from the edges */
-  --header-h: 64px;
+  --chrome-h: 56px;      /* the top bar itself */
+  --header-h: calc(var(--chrome-inset) + var(--chrome-h));  /* room the bar takes from the top; sticky offsets use it */
+}
+
+/* Phones: the bar sits closer to the edges and holds two rows (brand and
+   actions, then the nav), 8 + 114px in all; phone rules add 44px for the nav row. */
+@media (max-width: 720px) {
+  :root {
+    --chrome-inset: 8px;
+    --header-h: 78px;
+  }
 }
