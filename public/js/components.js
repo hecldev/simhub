@@ -126,109 +126,140 @@ const components = {
     return simRules.reviewStatus(nextReviewDue);
   },
 
-  // Review chip for scenario cards: status colour with an icon and words.
-  // Missing and unreadable dates are said plainly, never shown as current.
-  reviewChip(nextReviewDue) {
-    const { state, days } = simRules.reviewStatus(nextReviewDue);
-    const title = state === 'missing' ? 'No review date set'
-      : `Next review due ${simRules.formatDate(nextReviewDue)}`;
-    const chip = {
-      overdue: ['badge-danger', 'fa-circle-exclamation', 'Review overdue'],
-      soon:    ['badge-warning', 'fa-clock', days === 0 ? 'Review due today' : `Review due in ${days} day${days === 1 ? '' : 's'}`],
-      current: ['badge-success', 'fa-circle-check', 'Review current'],
-      invalid: ['badge-warning', 'fa-triangle-exclamation', 'Review date not valid'],
-      missing: ['badge-neutral', 'fa-calendar-xmark', 'No review date']
-    }[state];
-    return `<span class="badge ${chip[0]}" title="${esc(title)}"><i class="fa-solid ${chip[1]}" aria-hidden="true"></i> ${chip[2]}</span>`;
+  // Minutes as words a reader takes in at a glance: "45 min", "7.5 h".
+  hoursText(minutes) {
+    const m = Math.max(0, Math.round(minutes || 0));
+    if (m < 60) return { value: String(m), unit: 'min' };
+    const h = Math.round((m / 60) * 10) / 10;
+    return { value: String(h).replace(/\.0$/, ''), unit: 'h' };
   },
 
-  // Draft / incomplete badge for lists (ready scenarios carry no badge).
-  stateBadge(s) {
-    if (s.state === 'draft' || s.status === 'draft') return '<span class="badge badge-warning"><i class="fa-regular fa-file-lines" aria-hidden="true"></i> Draft</span>';
-    if (s.state === 'incomplete') {
-      const n = Array.isArray(s.missing) ? s.missing.length : 0;
-      return `<span class="badge badge-warning" title="${esc(n ? `Missing: ${s.missing.join(', ')}` : 'Governance details missing')}"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Incomplete</span>`;
-    }
-    return '';
+  // Readiness and review sums for the hero, defined as Insights defines
+  // them: ready for use over all scenarios; "in date" is a valid review date
+  // that hasn't passed, over all scenarios.
+  librarySums() {
+    const today = simRules.todayIso();
+    const total = this.allScenarios.length;
+    const ready = this.allScenarios.filter(s => s.state === 'ready').length;
+    const buckets = this.allScenarios.map(s => simRules.reviewBucket(s.nextReviewDue, today));
+    const inDate = buckets.filter(b => b !== 'overdue' && b !== 'undated').length;
+    const pct = (n) => (total ? Math.round((n / total) * 100) : 0);
+    return { today, total, ready, readyPct: pct(ready), inDate, inDatePct: pct(inDate) };
   },
 
-  // Dashboard stat tiles. Counts are of unique scenarios: a scenario shared
-  // by two programmes counts (and its run time adds) once.
+  // The four figures along the home hero's foot. Counts are of unique
+  // scenarios: a scenario shared by two programmes counts (and its run time
+  // adds) once. The same readiness and review sums as Insights.
   renderDashboardStats() {
     const strip = document.getElementById('dashboard-stats');
     if (!strip) return;
+    const sum = this.librarySums();
+    const total = sum.total;
+    const run = this.hoursText(this.minutesOf(this.allScenarios));
+    const figure = (value, unit, label, title = '') => `
+      <div class="hero-figure"${title ? ` title="${esc(title)}"` : ''}>
+        <span class="hero-figure-value">${value}${unit ? `<span class="hero-figure-unit">${unit}</span>` : ''}</span>
+        <span class="hero-figure-label">${label}</span>
+      </div>`;
+    strip.innerHTML = [
+      figure(String(total), '', 'Scenarios in the library'),
+      total ? figure(String(sum.readyPct), '%', `Ready for use (${sum.ready} of ${total})`)
+        : figure('—', '', 'Ready for use'),
+      total ? figure(String(sum.inDatePct), '%', 'Reviews in date', `${sum.inDate} of ${total} have a valid review date that hasn’t passed`)
+        : figure('—', '', 'Reviews in date'),
+      figure(run.value, run.unit === 'h' ? ' h' : ' min', 'Scenario run time', 'The scenario run times added up, each scenario counted once. Debrief and prebrief are not included.')
+    ].join('');
+  },
 
-    const states = this.allScenarios.map(s => simRules.reviewStatus(s.nextReviewDue).state);
-    const count = (st) => states.filter(x => x === st).length;
-    const overdue = count('overdue');
-    const due = overdue + count('soon');
-    const undated = count('missing') + count('invalid');
-    const runMinutes = this.allScenarios.reduce((sum, s) => sum + (parseInt(s.duration) || 0), 0);
-    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  // "Needs your attention": a row per kind of thing to look at, most urgent
+  // first, each a link to the view that shows it. Rows with nothing in them
+  // are left out; with none left, a calm "All clear".
+  attentionItems() {
+    const today = simRules.todayIso();
+    const bucketOf = (s) => simRules.reviewBucket(s.nextReviewDue, today);
+    const live = this.allScenarios.filter(s => s.status !== 'draft');
+    const byDue = (a, b) => String(simRules.readDate(a.nextReviewDue).iso || '').localeCompare(String(simRules.readDate(b.nextReviewDue).iso || ''));
+    const names = (list) => !list.length ? ''
+      : list.length === 1 ? list[0].title
+      : list.length === 2 ? `${list[0].title}, ${list[1].title}`
+      : `${list[0].title}, ${list[1].title} and ${list.length - 2} more`;
+    const overdue = live.filter(s => bucketOf(s) === 'overdue').sort(byDue);
+    const due30 = live.filter(s => bucketOf(s) === 'due30').sort(byDue);
+    const undated = live.filter(s => bucketOf(s) === 'undated');
+    const drafts = this.allScenarios.filter(s => s.status === 'draft');
+    const assigned = new Set(this.allProgrammes.flatMap(p => Array.isArray(p.scenarioIds) ? p.scenarioIds : []));
+    const loose = live.filter(s => !assigned.has(s.id));
+    const shortDate = (v) => { const d = simRules.readDate(v); return d.iso ? new Date(`${d.iso}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''; };
+    const oldest = drafts.map(d => d.review?.createdAt || d.createdAt).filter(Boolean).sort()[0];
+    const weeks = oldest ? Math.floor((Date.now() - new Date(oldest).getTime()) / (7 * 864e5)) : null;
+    const started = weeks == null ? 'Waiting to be marked ready for use'
+      : weeks < 1 ? 'Oldest started this week'
+      : `Oldest started ${weeks} week${weeks === 1 ? '' : 's'} ago`;
+    return [
+      { key: 'overdue', n: overdue.length, label: overdue.length === 1 ? 'Review overdue' : 'Reviews overdue', tone: 'danger',
+        sub: overdue.length === 1 ? `${overdue[0].title} · due ${shortDate(overdue[0].nextReviewDue)}` : names(overdue),
+        click: 'components.openReviews', arg: 'overdue' },
+      { key: 'due30', n: due30.length, label: 'Reviews due in 30 days', tone: 'warning', sub: names(due30), click: 'components.openReviews', arg: 'due30' },
+      { key: 'undated', n: undated.length, label: 'No valid review date', tone: 'warning', sub: names(undated), click: 'components.openReviews', arg: 'undated' },
+      { key: 'drafts', n: drafts.length, label: 'Drafts awaiting sign-off', sub: started, click: 'components.focusDrafts' },
+      { key: 'loose', n: loose.length, label: 'Not in a programme', sub: 'Only reachable from the full library', click: 'app.openOrganiserUnassigned' }
+    ].filter(r => r.n > 0);
+  },
 
-    // The review tile opens the Reviews page, filtered to what needs doing.
-    const reviewLink = (status, label) => `<button type="button" class="stat-link" data-click="components.openReviews" data-arg="${status}">${label} <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>`;
-    // Each figure sits beside an icon square; the review tile keeps its
-    // status colour in the figure and words, never in the icon alone.
-    const icon = (name) => `<span class="stat-icon" aria-hidden="true"><i class="fa-solid ${name}"></i></span>`;
-    const reviewIcon = icon('fa-calendar-check');
-    let reviewTile;
-    if (due > 0) {
-      reviewTile = `
-      <div class="stat-tile stat-warn">
-        ${reviewIcon}
-        <div class="stat-text">
-          ${reviewLink(overdue ? 'overdue' : 'due30', overdue ? 'See overdue reviews' : 'See reviews')}
-          <span class="stat-label">Review due within ${this.REVIEW_SOON_DAYS} days${overdue ? ` · ${overdue} overdue` : ''}${undated ? ` · ${plural(undated, 'scenario')} without a valid date` : ''}</span>
-          <span class="stat-value">${due}</span>
-        </div>
+  renderAttention() {
+    const box = document.getElementById('dashboard-attention');
+    if (!box) return;
+    const rows = this.allScenarios.length ? this.attentionItems() : [];
+    const head = `
+      <div class="attention-head">
+        <h2 class="attention-title" id="attention-title">Needs your attention</h2>
+        <button type="button" class="attention-link" data-click="components.openReviews">Open reviews <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
       </div>`;
-    } else if (undated > 0) {
-      reviewTile = `
-      <div class="stat-tile stat-attention">
-        ${reviewIcon}
-        <div class="stat-text">
-          ${reviewLink('undated', 'See reviews')}
-          <span class="stat-label">${undated === 1 ? 'Scenario has' : 'Scenarios have'} no valid review date</span>
-          <span class="stat-value">${undated}</span>
-        </div>
+    if (!rows.length) {
+      box.innerHTML = `${head}
+      <div class="attention-clear">
+        <span class="attention-clear-icon" aria-hidden="true"><i class="fa-solid fa-circle-check"></i></span>
+        <p><strong>All clear</strong><span>${this.allScenarios.length ? 'Every review is in date and every scenario is in a programme.' : 'Nothing to look at until the library has scenarios.'}</span></p>
       </div>`;
-    } else {
-      reviewTile = `
-      <div class="stat-tile stat-ok">
-        ${reviewIcon}
-        <div class="stat-text">
-          ${this.allScenarios.length ? reviewLink('all', 'Review schedule') : ''}
-          <span class="stat-label">${this.allScenarios.length ? `Nothing due in ${this.REVIEW_SOON_DAYS} days` : 'No scenarios to review yet'}</span>
-          <span class="stat-value"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> All current</span>
-        </div>
-      </div>`;
+      return;
     }
+    box.innerHTML = `${head}
+      <ul class="attention-list">
+        ${rows.map(r => `
+        <li>
+          <button type="button" class="attention-row attention-${r.key}${r.key === 'overdue' ? ' is-urgent' : ''}" data-click="${r.click}"${r.arg ? ` data-arg="${r.arg}"` : ''}>
+            <span class="attention-n${r.tone ? ` tone-${r.tone}` : ''}">${r.n}</span>
+            <span class="attention-text">
+              <span class="attention-label">${esc(r.label)}</span>
+              <span class="attention-sub">${esc(r.sub)}</span>
+            </span>
+            ${r.key === 'overdue' ? '<span class="badge badge-danger">Overdue</span>' : '<i class="fa-solid fa-chevron-right attention-go" aria-hidden="true"></i>'}
+          </button>
+        </li>`).join('')}
+      </ul>`;
+  },
 
-    strip.innerHTML = `
-      <div class="stat-tile">
-        ${icon('fa-file-medical')}
-        <div class="stat-text">
-          <span class="stat-label">Scenarios in the library</span>
-          <span class="stat-value">${this.allScenarios.length}</span>
-        </div>
-      </div>
-      <div class="stat-tile">
-        ${icon('fa-graduation-cap')}
-        <div class="stat-text">
-          <span class="stat-label">Programmes</span>
-          <span class="stat-value">${this.allProgrammes.length}</span>
-        </div>
-      </div>
-      <div class="stat-tile" title="The scenario run times added up, each scenario counted once. Debrief and prebrief are not included.">
-        ${icon('fa-stopwatch')}
-        <div class="stat-text">
-          <span class="stat-label">Scenario run time, all scenarios</span>
-          <span class="stat-value">${runMinutes}<span class="stat-unit">min</span></span>
-        </div>
-      </div>
-      ${reviewTile}
-    `;
+  // From the attention panel: bring the Drafts section into view.
+  focusDrafts() {
+    const box = document.getElementById('dashboard-drafts');
+    const title = document.getElementById('drafts-title');
+    if (!box || box.hidden || !title) return;
+    title.setAttribute('tabindex', '-1');
+    title.focus({ preventScroll: true });
+    box.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  },
+
+  // The hero's ECG trace: a P wave, QRS and T wave every 200 units across a
+  // 1400 × 80 box. Decoration; drawn once on arrival.
+  renderHeroTrace() {
+    const path = document.getElementById('hero-trace-path');
+    if (!path || path.getAttribute('d')) return;
+    const y = 56;
+    let d = `M0 ${y}`;
+    for (let x = 0; x < 1400; x += 200) {
+      d += ` L${x + 40} ${y} Q${x + 52} ${y - 10} ${x + 64} ${y} L${x + 80} ${y} L${x + 86} ${y + 6} L${x + 94} ${y - 44} L${x + 102} ${y + 14} L${x + 108} ${y} L${x + 130} ${y} Q${x + 148} ${y - 16} ${x + 166} ${y} L${x + 200} ${y}`;
+    }
+    path.setAttribute('d', d);
   },
 
   // --- 1. DASHBOARD: PROGRAMME CARDS ---
@@ -237,6 +268,20 @@ const components = {
   programmeScenarios(prog) {
     const ids = Array.isArray(prog?.scenarioIds) ? prog.scenarioIds : [];
     return this.allScenarios.filter(s => ids.includes(s.id));
+  },
+
+  // A list's readiness for a programme cover: not ready (draft or
+  // incomplete) first, then review overdue, due soon, and the rest ready.
+  readinessCounts(scenarios) {
+    const r = { ready: 0, due: 0, overdue: 0, notReady: 0 };
+    for (const s of scenarios) {
+      if (s.status === 'draft' || s.state !== 'ready') { r.notReady++; continue; }
+      const { state } = simRules.reviewStatus(s.nextReviewDue);
+      if (state === 'overdue') r.overdue++;
+      else if (state === 'soon') r.due++;
+      else r.ready++;
+    }
+    return r;
   },
 
   minutesOf(scenarios) {
@@ -250,11 +295,12 @@ const components = {
 
   renderDashboard() {
     this.renderGreeting();
+    this.renderHeroTrace();
     this.renderDashboardStats();
+    this.renderAttention();
     this.renderRecent();
     this.renderDraftsPanel();
     this.renderProgrammeCards();
-    this.renderExplore();
     this.bindDashboardTools();
   },
 
@@ -287,7 +333,6 @@ const components = {
 
   openLibraryToolsMenu(anchor) {
     this.openMenu(anchor, [
-      { icon: 'fa-file-import', label: 'Import from iRIS…', onClick: () => irisImport.open() },
       { icon: 'fa-trash-can', label: 'Recycle bin', onClick: () => app.navigate('recycle-bin') },
       'sep',
       { icon: 'fa-download', label: 'Export library', onClick: () => this.exportBackup() },
@@ -323,6 +368,35 @@ const components = {
     return 'fa-file-medical';
   },
 
+  // A scenario's status as a pill with a word: Draft, Incomplete, or its
+  // review state (Review overdue, Due soon, Ready).
+  // With { detail: true } (programme cards and rows) a due review says when,
+  // and an incomplete scenario also shows its review state.
+  statusPill(s, { detail = false } = {}) {
+    if (s.status === 'draft' || s.state === 'draft') return '<span class="badge badge-draft">Draft</span>';
+    const { state, days } = simRules.reviewStatus(s.nextReviewDue);
+    const due = s.nextReviewDue ? ` title="Next review due ${esc(simRules.formatDate(s.nextReviewDue))}"` : '';
+    const review = state === 'overdue' ? `<span class="badge badge-danger"${due}>Review overdue</span>`
+      : state === 'soon' ? `<span class="badge badge-warning"${due}>${detail ? (days === 0 ? 'Due today' : `Due in ${days} day${days === 1 ? '' : 's'}`) : 'Due soon'}</span>`
+      : state === 'invalid' ? '<span class="badge badge-warning">Date not valid</span>'
+      : state === 'missing' ? '<span class="badge badge-neutral">No review date</span>'
+      : `<span class="badge badge-success"${due}>Ready</span>`;
+    if (s.state === 'incomplete') {
+      const n = Array.isArray(s.missing) ? s.missing.length : 0;
+      const pill = `<span class="badge badge-draft" title="${esc(n ? `Missing: ${s.missing.join(', ')}` : 'Governance details missing')}">Incomplete</span>`;
+      return detail && state !== 'current' ? pill + review : pill;
+    }
+    return review;
+  },
+
+  // The category a scenario shows in its icon square: the programme on
+  // screen, else the first programme it's in.
+  scenarioCategory(s) {
+    const prog = (this.activeProgrammeId && this.allProgrammes.find(p => p.id === this.activeProgrammeId && (p.scenarioIds || []).includes(s.id)))
+      || this.allProgrammes.find(p => Array.isArray(p.scenarioIds) && p.scenarioIds.includes(s.id));
+    return this.programmeCategory(prog);
+  },
+
   // The scenarios row under the hero: "Jump back in" with up to four
   // scenarios opened recently in this browser, or, before anything has been
   // opened here (a first sign-in), "Latest in the library" with the four most
@@ -341,7 +415,7 @@ const components = {
     }
     box.hidden = items.length === 0;
     if (!items.length) { box.innerHTML = ''; return; }
-    const programmesOf = (s) => this.allProgrammes.filter(p => Array.isArray(p.scenarioIds) && p.scenarioIds.includes(s.id));
+    const firstProgramme = (s) => this.allProgrammes.find(p => Array.isArray(p.scenarioIds) && p.scenarioIds.includes(s.id));
     box.innerHTML = `
       <section class="home-section" aria-labelledby="recent-title">
         <div class="home-section-head">
@@ -349,68 +423,41 @@ const components = {
             <h2 class="home-section-title" id="recent-title">${recent ? 'Jump back in' : 'Latest in the library'}</h2>
             <p class="home-section-sub">${recent ? 'Scenarios you opened recently on this device.' : 'The scenarios written most recently.'}</p>
           </div>
-          <button type="button" class="btn btn-ghost" data-click="components.openProgramme">All scenarios <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+          <button type="button" class="btn btn-secondary" data-click="components.openProgramme">All scenarios <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
         </div>
         <ul class="scn-tiles">
           ${items.map((s, i) => {
-            const progs = programmesOf(s);
-            const where = progs.length ? `${progs[0].name}${progs.length > 1 ? ` + ${progs.length - 1} more` : ''}` : 'Not in a programme';
+            const cat = this.programmeCategory(firstProgramme(s));
+            const sections = Array.isArray(s.sections) ? s.sections : [];
+            const done = sections.filter(x => x === 'complete').length;
+            const isDraft = s.status === 'draft';
+            const pct = sections.length ? Math.round((done / sections.length) * 100) : 0;
+            const foot = isDraft && sections.length ? `
+              <span class="scn-tile-foot scn-tile-progress">
+                <span class="scn-tile-row"><span>${done} of ${sections.length} sections</span><span class="mono">${pct}%</span></span>
+                <span class="scn-tile-bar" aria-hidden="true"><span style="width: ${pct}%"></span></span>
+              </span>` : `
+              <span class="scn-tile-foot">
+                <span class="scn-tile-row"><span class="scn-tile-modality">${esc(s.modality || 'Modality not stated')}</span><span class="mono" title="Scenario run time">${esc(String(parseInt(s.duration) || 0))} min</span></span>
+              </span>`;
             return `
           <li style="--i: ${i}">
             <button type="button" class="scn-tile" data-recent-scenario="${esc(s.id)}">
               <span class="scn-tile-top">
-                <span class="scn-tile-icon" aria-hidden="true"><i class="fa-solid ${this.modalityIcon(s.modality)}"></i></span>
-                <span class="scenario-code">${esc(s.code)}</span>
-                ${s.status === 'draft' ? '<span class="badge badge-warning">Draft</span>' : ''}
+                <span class="icon-square ${cat ? `cat-${esc(cat.color)}` : ''}" aria-hidden="true"><i class="fa-solid ${this.modalityIcon(s.modality)}"></i></span>
+                ${this.statusPill(s)}
               </span>
-              <span class="scn-tile-title">${esc(s.title)}</span>
-              <span class="scn-tile-meta"><i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> <span>${esc(where)}</span></span>
-              <span class="scn-tile-foot">
-                <span class="scn-tile-time">${esc(this.timingText(s))}</span>
-                <span class="scn-tile-go" aria-hidden="true"><i class="fa-solid fa-arrow-right"></i></span>
+              <span class="scn-tile-name">
+                <span class="scn-tile-code">${esc(s.code)}</span>
+                <span class="scn-tile-title">${esc(s.title)}</span>
               </span>
+              ${foot}
             </button>
           </li>`;
           }).join('')}
         </ul>
       </section>`;
     box.querySelectorAll('[data-recent-scenario]').forEach(b => b.addEventListener('click', () => this.viewScenarioDetail(b.dataset.recentScenario)));
-  },
-
-  // "Explore SimHub": every page this person can use, as a quiet card: an
-  // icon square, the page's name, one line on what it's for and an arrow.
-  renderExplore() {
-    const box = document.getElementById('dashboard-explore');
-    if (!box) return;
-    const features = [
-      { icon: 'fa-table-columns', name: 'Organiser', text: 'Arrange scenarios into programmes on a board or a matrix.', click: 'app.navigate', arg: 'planner' },
-      { icon: 'fa-calendar-check', name: 'Reviews', text: 'See which scenarios are due for review, and record reviews.', click: 'app.navigate', arg: 'reviews' },
-      { icon: 'fa-chart-line', name: 'Insights', text: 'Readiness, the review horizon and a year of activity.', click: 'app.navigate', arg: 'insights' },
-      { icon: 'fa-clipboard-list', name: 'Checklists', text: 'Questions for the technician and educator on the day.', click: 'app.navigate', arg: 'checklists' },
-      api.canCreateScenarios() && { icon: 'fa-pen-to-square', name: 'Scenario editor', text: 'Write a new scenario in eight guided steps.', click: 'app.navigate', arg: 'scenario-form-new' },
-      { icon: 'fa-book-open', name: 'Guide', text: 'Step-by-step help for every page, and a one-minute tour.', click: 'guide.openHome' },
-      api.isAdmin() && { icon: 'fa-user-gear', name: 'Users', text: 'Accounts, roles and who can edit each programme.', click: 'app.navigate', arg: 'admin-users' }
-    ].filter(Boolean);
-    box.innerHTML = `
-      <section class="home-section home-explore" aria-labelledby="explore-title">
-        <div class="home-section-head">
-          <div>
-            <h2 class="home-section-title" id="explore-title">Explore SimHub</h2>
-            <p class="home-section-sub">Everything you can do here, one tap away.</p>
-          </div>
-        </div>
-        <div class="feature-grid" data-count="${features.length}">
-          ${features.map((f, i) => `
-          <article class="panel feature-card" style="--i: ${i}">
-            <span class="feature-icon" aria-hidden="true"><i class="fa-solid ${f.icon}"></i></span>
-            <div class="feature-text">
-              <h3><button type="button" class="card-link" data-click="${f.click}"${f.arg ? ` data-arg="${f.arg}"` : ''}>${f.name}</button></h3>
-              <p>${f.text}</p>
-            </div>
-            <span class="feature-go" aria-hidden="true"><i class="fa-solid fa-arrow-right"></i></span>
-          </article>`).join('')}
-        </div>
-      </section>`;
   },
 
   // "F1" for "Foundation Year 1 Induction", "U5" for "Undergraduate Medicine
@@ -487,15 +534,18 @@ const components = {
     const first = String(api.user?.name || '').trim().split(/\s+/)[0];
     const greeting = document.getElementById('dash-greeting');
     const date = document.getElementById('dash-date');
-    if (greeting) greeting.textContent = `Good ${part}${first ? `, ${first}` : ''}`;
+    if (greeting) greeting.textContent = `Good ${part}${first ? `, ${first}` : ''}.`;
     if (date) date.textContent = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
     // One line on the library, in the reader's terms.
     const lede = document.getElementById('dash-lede');
     if (lede) {
       const n = this.allScenarios.length, p = this.allProgrammes.length;
       const count = (k, word) => `<strong>${k} ${word}${k === 1 ? '' : 's'}</strong>`;
+      const words = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
+      const k = n ? this.attentionItems().length : 0;
+      const look = k ? `${words[k] || k} thing${k === 1 ? ' needs' : 's need'} a look.` : 'Nothing needs a look right now.';
       lede.innerHTML = n || p
-        ? `Your library holds ${count(n, 'scenario')} in ${count(p, 'programme')}. Search it, or pick up below.`
+        ? `Your library holds ${count(n, 'scenario')} across ${count(p, 'programme')}. ${look}`
         : api.isAdmin() ? 'Your library is empty. Start with a scenario or a programme.'
         : 'Nothing is in the library yet. Scenarios appear here as your faculty add them.';
     }
@@ -546,20 +596,24 @@ const components = {
 
     const isAdmin = api.isAdmin();
     let order = 0;
-    // A programme card: a category-tinted cover with a typographic monogram
-    // and the category's name, then the name, description, totals and the
-    // first three scenarios. Admin actions sit in one ⋯ menu.
+    // A programme card: a 112px dotted cover in the category's tint, a white
+    // monogram tile overlapping the body, the category pill; then the name,
+    // description, the readiness bar with its words, and the totals.
     const cardFor = (p, q = '') => {
       const scenarios = this.programmeScenarios(p);
       const category = this.programmeCategory(p);
-      const shown = scenarios.slice(0, 3);
-      const more = scenarios.length - shown.length;
       const i = Math.min(order++, 8);
+      const r = this.readinessCounts(scenarios);
+      const run = this.hoursText(this.minutesOf(scenarios));
+      const segs = [['ready', r.ready], ['due', r.due], ['overdue', r.overdue], ['draft', r.notReady]].filter(([, n]) => n > 0);
+      const words = !scenarios.length ? 'No scenarios yet'
+        : r.ready === scenarios.length ? `All ${scenarios.length} ready for use`
+        : [[r.ready, 'ready'], [r.due, 'due soon'], [r.overdue, 'overdue'], [r.notReady, 'not ready']].filter(([n]) => n).map(([n, w]) => `<span>${n} ${w}</span>`).join('');
       return `
         <article class="panel programme-card ${category ? `has-category cat-${esc(category.color)}` : ''} ${isAdmin ? 'has-menu' : ''}" style="--i: ${i}">
           <div class="programme-cover">
             <span class="programme-monogram" aria-hidden="true">${esc(this.programmeMonogram(p.name))}</span>
-            ${category ? `<span class="programme-cat"><span class="cat-dot" aria-hidden="true"></span>${esc(category.name)}</span>` : ''}
+            ${category ? `<span class="programme-cat">${esc(category.name)}</span>` : ''}
           </div>
           ${isAdmin ? `
           <button type="button" class="icon-btn programme-card-menu" data-prog-menu="${esc(p.id)}" aria-label="Actions for ${esc(p.name)}" aria-haspopup="menu" aria-expanded="false" title="Open, edit or delete">
@@ -568,20 +622,16 @@ const components = {
           <div class="programme-card-body">
             <div class="programme-card-head">
               <h3><button class="card-link" data-click="components.openProgramme" data-arg="${esc(p.id)}">${q ? this.highlight(p.name, q) : esc(p.name)}</button></h3>
+              <p class="programme-card-desc">${p.description ? (q ? this.highlight(p.description, q) : esc(p.description)) : 'No description yet.'}</p>
             </div>
-            <p class="programme-card-desc">${p.description ? (q ? this.highlight(p.description, q) : esc(p.description)) : 'No description yet.'}</p>
-            <p class="programme-facts" title="Scenario run times, and whole sessions including debrief and prebrief, each scenario counted once">
-              <strong>${scenarios.length}</strong> scenario${scenarios.length === 1 ? '' : 's'}${scenarios.length ? ` <span aria-hidden="true">·</span> ${esc(this.timingText(scenarios))}` : ''}
+            <div class="programme-readiness">
+              ${segs.length ? `<span class="meter" aria-hidden="true">${segs.map(([k, n]) => `<span class="meter-${k}" style="flex: ${n}"></span>`).join('')}</span>` : ''}
+              <p class="programme-readiness-words">${words}</p>
+            </div>
+            <p class="programme-facts" title="Scenario run times added up, each scenario counted once">
+              <span>${scenarios.length} scenario${scenarios.length === 1 ? '' : 's'}</span>
+              ${scenarios.length ? `<span class="mono">${run.value} ${run.unit} run</span>` : ''}
             </p>
-            <ul class="programme-scenarios">
-              ${shown.map(s => `
-                <li class="programme-scenario-row">
-                  <span class="row-title"><span class="scenario-code">${esc(s.code)}</span> <span>${esc(s.title)}</span></span>
-                  <span class="text-xs muted nowrap" title="Scenario run time">${esc(s.duration)} min</span>
-                </li>
-              `).join('') || '<li class="empty-note programme-scenario-row">No scenarios assigned yet.</li>'}
-              ${more > 0 ? `<li class="programme-more">+ ${more} more</li>` : ''}
-            </ul>
           </div>
         </article>
       `;
@@ -618,7 +668,7 @@ const components = {
                 <span aria-hidden="true">·</span> ${esc(this.timingText(s))}
               </span>
             </span>
-            ${this.stateBadge(s)}
+            ${this.statusPill(s, { detail: true })}
             <span class="search-hit-go" aria-hidden="true"><i class="fa-solid fa-chevron-right"></i></span>
           </button>
         </li>`;
@@ -669,8 +719,13 @@ const components = {
     const programmes = this.allProgrammes.filter(p => active === 'all' || categoryOf(p) === active)
       .sort((a, b) => String(a.name).localeCompare(String(b.name)));
     if (countEl) countEl.textContent = '';
-    const headCount = document.getElementById('programmes-count');
-    if (headCount) headCount.textContent = programmes.length ? String(programmes.length) : '';
+    const sub = document.getElementById('programmes-sub');
+    if (sub) {
+      const n = this.allProgrammes.length;
+      const cats = (this.allCategories || []).filter(c => this.allProgrammes.some(p => p.categoryId === c.id)).length;
+      sub.textContent = !n ? 'Teaching tracks that group scenarios.'
+        : `${n} programme${n === 1 ? '' : 's'}${cats > 1 ? `, grouped by category` : ''}. Choose one to see its scenarios.`;
+    }
 
     // "All" groups programmes under their categories (in category order)
     // when there's more than one group; a category tab shows just its programmes.
@@ -1002,11 +1057,15 @@ const components = {
     }
     const exportBtn = document.getElementById('btn-export-lleap');
     if (exportBtn) exportBtn.disabled = scenarios.length === 0;
+    // The Organiser left the top bar; the Library (all scenarios) leads to it.
+    const organiserBtn = document.getElementById('btn-open-organiser');
+    if (organiserBtn) organiserBtn.hidden = !!prog;
 
     const facts = document.getElementById('catalog-facts');
     if (facts) {
-      facts.textContent = scenarios.length
-        ? `${scenarios.length} scenario${scenarios.length === 1 ? '' : 's'} · ${this.timingText(scenarios)}`
+      // Figures in mono: "4 scenarios · 70 min run · 240 min sessions".
+      facts.innerHTML = scenarios.length
+        ? `<span class="fig">${scenarios.length}</span> scenario${scenarios.length === 1 ? '' : 's'} · ${esc(this.timingText(scenarios)).replace(/\d+/g, n => `<span class="fig">${n}</span>`)}`
         : 'No scenarios yet';
     }
     this.bindScenarioLayoutSwitch();
@@ -1113,7 +1172,9 @@ const components = {
       return;
     }
 
-    const chips = (s) => `${s.status === 'draft' ? this.stateBadge(s) : this.reviewChip(s.nextReviewDue)}${s.state === 'incomplete' ? this.stateBadge(s) : ''}`;
+    const chips = (s) => this.statusPill(s, { detail: true });
+    const mark = (text) => searchQuery ? this.highlight(text, searchQuery) : esc(text);
+    const iconSquare = (s) => { const cat = this.scenarioCategory(s); return `<span class="icon-square ${cat ? `cat-${esc(cat.color)}` : ''}" aria-hidden="true"><i class="fa-solid ${this.modalityIcon(s.modality)}"></i></span>`; };
 
     if (layout === 'list') {
       container.innerHTML = `
@@ -1121,7 +1182,7 @@ const components = {
           ${filtered.map((s, i) => `
           <li style="--i: ${Math.min(i, 8)}">
             <button type="button" class="scenario-row" data-click="components.viewScenarioDetail" data-arg="${esc(s.id)}">
-              <span class="scenario-code">${searchQuery ? this.highlight(s.code, searchQuery) : esc(s.code)}</span>
+              <span class="scenario-row-code">${mark(s.code)}</span>
               <span class="scenario-row-main">
                 <span class="scenario-row-title">${searchQuery ? this.highlight(s.title, searchQuery) : esc(s.title)}</span>
                 <span class="scenario-row-sub">${esc(s.targetLearners) || 'Learners not specified'}${s.modality ? ` <span aria-hidden="true">·</span> ${esc(s.modality)}` : ''}</span>
@@ -1137,27 +1198,23 @@ const components = {
 
     container.innerHTML = filtered.map((s, i) => `
       <article class="panel scenario-card" style="--i: ${Math.min(i, 8)}">
-        <div>
-          <div class="scenario-card-header">
-            <span class="scenario-code">${searchQuery ? this.highlight(s.code, searchQuery) : esc(s.code)}</span>
-            ${s.status === 'draft'
-              ? '<span class="badge badge-warning"><i class="fa-solid fa-file-circle-exclamation" aria-hidden="true"></i> Draft</span>'
-              : `<span class="scenario-modality" title="${esc(s.modality)}">${esc(s.modality)}</span>`}
-          </div>
-          <h3><button class="card-link" data-click="components.viewScenarioDetail" data-arg="${esc(s.id)}">${searchQuery ? this.highlight(s.title, searchQuery) : esc(s.title)}</button></h3>
-          <p class="scenario-summary-text">${s.summary ? (searchQuery ? this.highlight(s.summary, searchQuery) : esc(s.summary)) : 'No summary provided.'}</p>
+        <div class="scenario-card-top">
+          ${iconSquare(s)}
+          <span class="scenario-chips">${chips(s)}</span>
         </div>
-
+        <div class="scenario-card-name">
+          <span class="scn-tile-code">${mark(s.code)}</span>
+          <h3><button class="card-link" data-click="components.viewScenarioDetail" data-arg="${esc(s.id)}">${mark(s.title)}</button></h3>
+        </div>
+        <p class="scenario-summary-text">${s.summary ? mark(s.summary) : 'No summary provided.'}</p>
         <div class="scenario-card-foot">
           <span class="scenario-learners" title="${esc(s.targetLearners) || ''}">
             <i class="fa-solid fa-users" aria-hidden="true"></i> <span>${esc(s.targetLearners) || 'Learners not specified'}</span>
           </span>
-          <div class="scenario-meta-row">
-            <span class="scenario-meta-item" title="Scenario run time, and the whole session including debrief and prebrief">
-              <i class="fa-regular fa-clock" aria-hidden="true"></i> ${esc(this.timingText(s))}
-            </span>
-            <span class="scenario-chips">${s.status === 'draft' ? '' : this.reviewChip(s.nextReviewDue)}${s.state === 'incomplete' ? this.stateBadge(s) : ''}</span>
-          </div>
+          <span class="scn-tile-row">
+            <span class="scn-tile-modality" title="${esc(s.modality)}">${esc(s.modality) || 'Modality not stated'}</span>
+            <span class="scenario-timing" title="Scenario run time, and the whole session including debrief and prebrief">${esc(this.timingText(s))}</span>
+          </span>
         </div>
       </article>
     `).join('');
@@ -1469,14 +1526,14 @@ const components = {
       document.getElementById('btn-detail-back-label').innerText = this.detailReturnView === 'programme'
         ? (backProg ? backProg.name : 'All scenarios')
         : this.detailReturnView === 'planner' ? 'Organiser'
-        : this.detailReturnView === 'reviews' ? 'Reviews' : 'Programmes';
+        : this.detailReturnView === 'reviews' ? 'Reviews' : 'Home';
 
       const pdfBtn = document.getElementById('btn-export-pdf');
       if (pdfBtn) pdfBtn.onclick = () => this.exportScenarioToPDF(id);
 
-      // Edit/Delete are shown per-scenario: Admins for all, Editors only for
-      // scenarios in their allocated programmes. This overrides the blanket
-      // role gating applied at login for these two buttons.
+      // Edit (and Move to recycle bin, in the ⋯ menu) are per-scenario:
+      // Admins for all, Editors only for scenarios in their allocated
+      // programmes. This overrides the blanket role gating applied at login.
       const canEdit = this.canEditScenario(id);
       const editBtn = document.getElementById('btn-edit-scenario');
       if (editBtn) {
@@ -1488,12 +1545,6 @@ const components = {
       const moreBtn = document.getElementById('btn-detail-more');
       if (moreBtn) moreBtn.onclick = () => this.openDetailMenu(moreBtn, id);
 
-      const deleteBtn = document.getElementById('btn-delete-scenario');
-      if (deleteBtn) {
-        deleteBtn.onclick = () => this.deleteScenario(id);
-        deleteBtn.style.display = canEdit ? '' : 'none';
-        if (canEdit) deleteBtn.removeAttribute('disabled');
-      }
 
       const kit = this.scenarioDocKit(raw);
       const { techOutcomes, nonTechOutcomes, facilitators, SPs, equipment, medications, progression, rawPhases, trendNote,
@@ -2089,29 +2140,31 @@ const components = {
     // Status: draft / incomplete / ready, from the shared rules.
     const state = stateOverride || simRules.scenarioState(raw);
     const { missing } = simRules.readiness(raw);
+    // Status pills: a dot and a word.
     const statusBadge = {
-      draft: '<span class="badge badge-warning"><i class="fa-regular fa-file-lines" aria-hidden="true"></i> Draft</span>',
-      incomplete: '<span class="badge badge-warning"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Incomplete</span>',
-      ready: '<span class="badge badge-success"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Ready for use</span>'
+      draft: '<span class="badge badge-draft">Draft</span>',
+      incomplete: '<span class="badge badge-draft">Incomplete</span>',
+      ready: '<span class="badge badge-success">Ready for use</span>'
     }[state];
     const reviewDue = simRules.reviewStatus(raw.nextReviewDue);
-    const reviewNote = reviewDue.state === 'overdue' ? ' <span class="badge badge-danger"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> Overdue</span>'
-      : reviewDue.state === 'soon' ? ' <span class="badge badge-warning"><i class="fa-solid fa-clock" aria-hidden="true"></i> Due soon</span>'
-      : reviewDue.state === 'invalid' ? ' <span class="badge badge-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Not a valid date</span>' : '';
+    const reviewNote = reviewDue.state === 'overdue' ? ' <span class="badge badge-danger">Review overdue</span>'
+      : reviewDue.state === 'soon' ? ' <span class="badge badge-warning">Due soon</span>'
+      : reviewDue.state === 'invalid' ? ' <span class="badge badge-warning">Not a valid date</span>' : '';
 
+    // Code, title and kicker, then one line under the title: the status
+    // pill, the version and the review dates (and a pill when a review is due).
+    const reviewer = simRules.lastReviewer(raw);
     const docHeader = (kicker) => `
         <header class="doc-header">
-          <div>
-            <span class="scenario-code">${scenario.code}</span>
-            <h1 class="doc-title">${scenario.title}</h1>
-            <p class="doc-kicker">${kicker}</p>
-          </div>
-          <dl class="doc-governance">
-            <dt>Status</dt><dd>${statusBadge}</dd>
-            <dt>Version</dt><dd>${scenario.version || '—'}</dd>
-            <dt>Last reviewed</dt><dd>${esc(simRules.formatDate(raw.lastReviewed, 'Not entered'))}${simRules.lastReviewer(raw) ? `<span class="doc-gov-sub">by ${esc(simRules.lastReviewer(raw))}</span>` : ''}</dd>
-            <dt>Review due</dt><dd>${esc(simRules.formatDate(raw.nextReviewDue, 'Not entered'))}${reviewNote}</dd>
-          </dl>
+          <span class="scenario-code doc-code">${scenario.code}</span>
+          <h1 class="doc-title">${scenario.title}</h1>
+          <p class="doc-kicker">${kicker}</p>
+          <p class="doc-governance">
+            <span class="doc-gov-item doc-gov-status"><span class="sr-only">Status: </span>${statusBadge}</span>
+            <span class="doc-gov-item">Version <strong>${scenario.version || '—'}</strong></span>
+            <span class="doc-gov-item">Last reviewed <strong>${esc(simRules.formatDate(raw.lastReviewed, 'not entered'))}</strong>${reviewer ? ` by ${esc(reviewer)}` : ''}</span>
+            <span class="doc-gov-item">Review due <strong>${esc(simRules.formatDate(raw.nextReviewDue, 'not entered'))}</strong>${reviewNote}</span>
+          </p>
         </header>`;
 
     return {
@@ -2257,15 +2310,15 @@ const components = {
 
   async deleteScenario(id) {
     const ok = await app.confirm({
-      title: 'Delete this scenario?',
-      message: 'It will be moved to the recycle bin, where an Admin can restore it or erase it permanently.',
-      confirmText: 'Delete Scenario',
+      title: 'Move this scenario to the recycle bin?',
+      message: 'An Admin can restore it from the recycle bin, or erase it permanently.',
+      confirmText: 'Move to recycle bin',
       danger: true
     });
     if (!ok) return;
     try {
       await api.deleteScenario(id);
-      app.showToast('Scenario deleted successfully.', 'success');
+      app.showToast('Moved to the recycle bin.', 'success');
       await this.init(); // reload lists
       app.navigate('dashboard');
     } catch (err) {
@@ -2519,15 +2572,17 @@ const components = {
     for (const sec of sections) {
       if (sec.state === 'complete') complete++;
       const problems = document.getElementById(sec.id)?.querySelectorAll('[aria-invalid="true"]').length || 0;
+      // A short status on screen ("2 left"); the full one in the accessible name.
+      const left = sec.total - sec.done;
       const status = problems
-        ? { cls: 'is-error', icon: 'fa-solid fa-triangle-exclamation', text: `${problems} problem${problems === 1 ? '' : 's'} to fix` }
+        ? { cls: 'is-error', icon: 'fa-solid fa-triangle-exclamation', text: `${problems} to fix`, long: `${problems} problem${problems === 1 ? '' : 's'} to fix` }
         : sec.state === 'complete'
           ? { cls: 'is-complete', icon: 'fa-solid fa-circle-check', text: 'Complete' }
           : sec.neededForUse.length
-            ? { cls: 'is-needed', icon: 'fa-solid fa-circle-exclamation', text: `${sec.neededForUse.length} needed for use` }
+            ? { cls: 'is-needed', icon: 'fa-solid fa-circle-exclamation', text: `${sec.neededForUse.length} left`, long: `${sec.neededForUse.length} detail${sec.neededForUse.length === 1 ? '' : 's'} needed to mark ready` }
             : sec.state === 'partial'
-              ? { cls: 'is-partial', icon: 'fa-solid fa-circle-half-stroke', text: `In progress · ${sec.done} of ${sec.total}` }
-              : { cls: 'is-empty', icon: 'fa-regular fa-circle', text: sec.required ? 'Not started' : 'Optional · not started' };
+              ? { cls: 'is-partial', icon: 'fa-solid fa-circle-half-stroke', text: `${left} left`, long: `In progress, ${sec.done} of ${sec.total} done` }
+              : { cls: 'is-empty', icon: 'fa-regular fa-circle', text: sec.required ? 'Not started' : 'Optional', long: sec.required ? 'Not started' : 'Optional, not started' };
       this.setStepStatus(sec.id, status, sec);
       this.renderStepCriteria(sec);
     }
@@ -2535,12 +2590,12 @@ const components = {
     const live = this.editorMode === 'live';
     this.setStepStatus(this.REVIEW_TAB, ready
       ? { cls: 'is-complete', icon: 'fa-solid fa-circle-check', text: live ? 'Ready for use' : 'Ready to mark ready' }
-      : { cls: 'is-needed', icon: 'fa-solid fa-list-check', text: `${missing.length} detail${missing.length === 1 ? '' : 's'} needed for use` });
+      : { cls: 'is-needed', icon: 'fa-solid fa-list-check', text: `${missing.length} left`, long: `${missing.length} detail${missing.length === 1 ? '' : 's'} needed to mark ready` });
 
     const progress = document.getElementById('editor-progress');
     if (progress && progress.dataset.done !== `${complete}`) {
       progress.dataset.done = `${complete}`;
-      progress.innerHTML = `<span class="wizard-progress-bar" aria-hidden="true"><span style="width:${(complete / sections.length) * 100}%"></span></span>${complete} of ${sections.length} sections complete`;
+      progress.innerHTML = `<span class="wizard-progress-text"><span class="fig">${complete}</span> of <span class="fig">${sections.length}</span> sections complete</span><span class="wizard-progress-bar" aria-hidden="true"><span style="width:${(complete / sections.length) * 100}%"></span></span>`;
     }
     this.refreshPhaseHeads();
     this.updateCodeHint(s);
@@ -2553,7 +2608,7 @@ const components = {
     const tab = document.querySelector(`#editor-steps .editor-tab[data-step="${tabId}"]`);
     if (!tab) return;
     const idx = this.EDITOR_TABS.indexOf(tabId);
-    const key = `${status.cls}|${status.text}`;
+    const key = `${status.cls}|${status.text}|${status.long || ''}`;
     if (tab.dataset.status !== key) {
       tab.dataset.status = key;
       tab.classList.remove('is-error', 'is-complete', 'is-needed', 'is-partial', 'is-empty');
@@ -2561,7 +2616,7 @@ const components = {
       tab.querySelector('.step-status').innerHTML = `<i class="${status.icon}" aria-hidden="true"></i> ${esc(status.text)}`;
     }
     // The accessible name keeps the visible name and adds the position.
-    tab.setAttribute('aria-label', `Step ${idx + 1} of ${this.EDITOR_TABS.length}: ${this.stepLabel(tabId)}${sec?.required ? ', required' : ''}, ${status.text}`);
+    tab.setAttribute('aria-label', `Step ${idx + 1} of ${this.EDITOR_TABS.length}: ${this.stepLabel(tabId)}${sec?.required ? ', required' : ''}, ${status.long || status.text}`);
   },
 
   // "Complete when it has: ✓ Title ○ Summary …": each item jumps to its field.
@@ -2640,11 +2695,11 @@ const components = {
   },
 
   // --- Session timing ---
-  // Prebrief + scenario + debrief = parts total. The total session is that
-  // sum unless "Allow extra time" is ticked, when the author sets a longer
-  // total and the extra is shown as setup / transition time. A saved total
-  // that doesn't match is kept and explained, never rewritten: shorter than
-  // the parts is flagged with a one-click fix.
+  // Prebrief + scenario + debrief + setup, transitions or breaks = the total
+  // session, shown as one figure and a proportional bar. A saved total longer
+  // than its parts loads as that buffer. A saved total that's shorter, or
+  // missing, is held as saved and explained (never rewritten) until a timing
+  // is changed or "Use N min" is chosen.
 
   readMinutes(id) {
     const el = document.getElementById(id);
@@ -2655,50 +2710,63 @@ const components = {
   },
 
   updateTimingUI() {
-    const custom = document.getElementById('form-total-custom');
     const total = document.getElementById('form-totalSessionTime');
+    const bufferEl = document.getElementById('form-session-buffer');
     const hint = document.getElementById('session-hint');
-    if (!custom || !total || !hint) return;
+    if (!total || !bufferEl || !hint) return;
     const pre = this.readMinutes('form-prebrief-duration');
     const run = this.readMinutes('form-duration');
     const deb = this.readMinutes('form-debriefDuration');
     const sum = (pre || 0) + (run || 0) + (deb || 0);
-    const sumEl = document.getElementById('timing-sum');
-    if (sumEl) sumEl.textContent = `${sum} min`;
-
-    if (!custom.checked) {
-      if (total.value !== String(sum)) total.value = String(sum);
-      total.readOnly = true;
-    } else {
-      total.readOnly = false;
+    const bufferRaw = bufferEl.value.trim();
+    const buffer = this.readMinutes('form-session-buffer');
+    const badBuffer = bufferRaw !== '' && buffer === null;
+    if (!this.timingHold) {
+      const next = String(sum + (buffer || 0));
+      if (total.value !== next) total.value = next;
     }
     const totalVal = this.readMinutes('form-totalSessionTime');
+    const sumEl = document.getElementById('timing-sum');
+    if (sumEl) sumEl.textContent = totalVal === null ? '—' : `${totalVal} min`;
+
+    // The bar: each part's share of the session, in its own tone.
+    const bar = document.getElementById('timing-bar');
+    if (bar) {
+      const parts = [['pre', pre || 0], ['run', run || 0], ['deb', deb || 0], ['buf', this.timingHold ? 0 : (buffer || 0)]];
+      const whole = parts.reduce((n, [, v]) => n + v, 0);
+      const sig = parts.map(([, v]) => v).join(',');
+      if (bar.dataset.sig !== sig) {
+        bar.dataset.sig = sig;
+        bar.innerHTML = whole ? parts.filter(([, v]) => v > 0).map(([k, v]) => `<span class="timing-seg seg-${k}" style="flex: ${v}"></span>`).join('') : '';
+      }
+    }
+
     const flagged = total.getAttribute('aria-invalid') === 'true';
     let html = '', warn = false;
-    if (!custom.checked) {
-      html = 'Worked out from prebrief + scenario + debrief.';
-    } else if (total.value.trim() === '') {
-      html = `No total entered.${this.editorTimingNote ? ` ${this.editorTimingNote}` : ''}`;
+    if (badBuffer) {
+      html = 'Setup, transitions or breaks must be whole minutes, 0 or more.';
       warn = true;
-    } else if (totalVal === null) {
-      html = '';
-    } else if (totalVal === sum) {
-      html = 'The same as prebrief + scenario + debrief.';
-    } else if (totalVal > sum) {
+    } else if (this.timingHold && totalVal === null) {
+      html = `No total session time was saved. <button type="button" class="link-btn" id="btn-use-session-total">Use ${sum} min</button>`;
+      warn = true;
+    } else if (this.timingHold && totalVal !== null && totalVal < sum) {
+      html = flagged ? `<button type="button" class="link-btn" id="btn-use-session-total">Use ${sum} min</button>`
+        : `The saved total, ${totalVal} min, is shorter than prebrief + scenario + debrief (${sum} min). <button type="button" class="link-btn" id="btn-use-session-total">Use ${sum} min</button>`;
+      warn = !flagged;
+    } else if (totalVal !== null && totalVal > sum) {
       html = `Includes ${totalVal - sum} min for setup, transitions or breaks.`;
-    } else if (!flagged) {
-      html = `Shorter than prebrief + scenario + debrief (${sum} min). The total must cover them.`;
-      warn = true;
+    } else {
+      html = 'Prebrief + scenario + debrief, with no extra time.';
     }
-    if (custom.checked && totalVal !== sum) html += ` <button type="button" class="link-btn" id="btn-use-session-total">Use ${sum} min</button>`;
     hint.classList.toggle('is-warning', warn);
     if (hint.dataset.html !== html) {
       hint.dataset.html = html;
       hint.innerHTML = html;
       document.getElementById('btn-use-session-total')?.addEventListener('click', () => {
-        total.value = String(sum);
-        total.dispatchEvent(new Event('input', { bubbles: true }));
-        total.dispatchEvent(new Event('change', { bubbles: true }));
+        this.timingHold = false;
+        bufferEl.value = '0';
+        bufferEl.dispatchEvent(new Event('input', { bubbles: true }));
+        bufferEl.dispatchEvent(new Event('change', { bubbles: true }));
       });
     }
     const note = (id, label, value, field) => {
@@ -3534,10 +3602,10 @@ const components = {
   },
 
   startPointHtml(kind, source) {
+    // One line of link-buttons; the chosen one is ink and bold, with a tick.
     const opt = (k, icon, title, desc) => `
-      <button type="button" class="start-option" data-start="${k}" aria-pressed="${k === kind}">
-        <i class="${icon}" aria-hidden="true"></i>
-        <span><strong>${title}</strong><span>${desc}</span></span>
+      <button type="button" class="start-option" data-start="${k}" aria-pressed="${k === kind}" title="${desc}">
+        ${k === kind ? '<i class="fa-solid fa-check" aria-hidden="true"></i> ' : ''}${title}
       </button>`;
     const note = kind === 'copy' && source
       ? `<p class="start-note"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copied from <strong>${esc([source.code, source.title].filter(Boolean).join(' – '))}</strong>. Review dates, sign-off and ASPiH reviews start again; attached files aren’t copied.</p>`
@@ -3546,12 +3614,14 @@ const components = {
         : '';
     return `
       <div class="start-point" id="start-point" role="group" aria-labelledby="start-point-title">
-        <p class="start-point-title" id="start-point-title">Start from</p>
-        <div class="start-options">
-          ${opt('blank', 'fa-regular fa-file', 'Blank scenario', 'Typical timings only.')}
-          ${opt('structure', 'fa-solid fa-list-ol', 'Standard structure', 'Empty phases, checklists and debrief questions.')}
-          ${opt('copy', 'fa-regular fa-copy', 'Copy a scenario…', 'Its content, with governance to redo.')}
-        </div>
+        <p class="start-line">
+          <span class="start-point-title" id="start-point-title">Start from</span>
+          ${opt('blank', '', 'Blank scenario', 'Typical timings only.')}
+          <span class="start-sep" aria-hidden="true">·</span>
+          ${opt('structure', '', 'Standard structure', 'Empty phases, checklists and debrief questions.')}
+          <span class="start-sep" aria-hidden="true">·</span>
+          ${opt('copy', '', 'Copy a scenario…', 'Its content, with governance to redo.')}
+        </p>
         ${note}
       </div>`;
   },
@@ -3694,13 +3764,15 @@ const components = {
       };
       this.queueEditorProgress = queue;
       form.addEventListener('input', (e) => {
+        // Changing any timing takes over a total that was held as saved.
+        if (e.target.matches?.('.timing-input:not(#form-totalSessionTime)')) this.timingHold = false;
         this.clearFieldError(e.target);
         if (e.target.matches?.('textarea.auto-grow')) this.autoGrow(e.target);
         queue();
       });
       form.addEventListener('change', (e) => {
         this.clearFieldError(e.target);
-        if (e.target.matches?.('.timing-input, #form-total-custom')) this.validateTimingFields();
+        if (e.target.matches?.('.timing-input')) this.validateTimingFields();
         queue();
       });
       form.addEventListener('click', (e) => {
@@ -3721,8 +3793,11 @@ const components = {
 
     const s = existingData || seed || simRules.blankScenario({ today: simRules.todayIso(), author: api.user?.name || '' });
     const n = this.EDITOR_TABS.length;
-    const REQ = '<span class="required-mark" aria-hidden="true">*</span><span class="sr-only"> (required)</span>';
-    const USE = '<span class="use-tag">Needed for use</span>';
+    // One requirement marker: "needed to mark ready". (Title and code are
+    // also needed to save a draft; saving without them says so on the field.)
+    const NEED = '<span class="need-mark">needed to mark ready</span>';
+    const REQ = NEED;
+    const USE = NEED;
     const sec = (id) => simRules.SECTIONS.find(x => x.id === id);
     const stepHead = (id) => {
       const x = sec(id);
@@ -3785,10 +3860,11 @@ const components = {
           </div>`;
     const allergyState = simRules.allergyState(s.patientInfo?.background?.allergies);
 
-    // Timing mode: worked out (total = parts) unless a saved total differs.
+    // Timing: a longer saved total becomes the buffer; a shorter or missing
+    // one is held as saved and explained (see updateTimingUI).
     const timing = simRules.sessionTiming(s);
-    const customTotal = timing.state !== 'matches';
-    this.editorTimingNote = existingData && timing.state === 'missing' ? 'This scenario was saved without one.' : '';
+    this.timingHold = !!existingData && (timing.state === 'short' || timing.state === 'missing');
+    const bufferValue = timing.state === 'extra' ? timing.extra : 0;
 
     // A saved modality outside the list is kept as its own option.
     const modalities = ['High-fidelity manikin', 'Simulated participant / Actor', 'Hybrid (Manikin + Actor)', 'Low-fidelity task trainer'];
@@ -3804,7 +3880,6 @@ const components = {
       <div id="tab-general" class="form-tab-group">
         ${stepHead('tab-general')}
         ${existingData ? '' : this.startPointHtml(startKind, startSource)}
-        <p class="field-legend"><span><span class="required-mark" aria-hidden="true">*</span> Required to save</span><span>${USE} Needed before it can be marked ready</span><span>Everything else is optional</span></p>
         ${programmePickerHtml}
         <div class="form-group">
           <label for="form-title">Scenario title ${REQ}</label>
@@ -3843,25 +3918,24 @@ const components = {
 
         <fieldset class="timing-block">
           <legend class="form-section-title">Session timing</legend>
-          <p class="section-help">Whole minutes. The total session is worked out from prebrief + scenario + debrief, unless you allow extra time for setup, transitions or breaks.</p>
+          <p class="section-help">Whole minutes. The total session adds them up, with any time you allow for setup, transitions or breaks.</p>
           <div class="timing-sum-row">
             ${minutesField('form-prebrief-duration', 'Prebrief', s.prebrief?.duration)}
             <span class="timing-op" aria-hidden="true">+</span>
             ${minutesField('form-duration', 'Scenario run', s.overview?.duration, { min: 1, tag: USE })}
             <span class="timing-op" aria-hidden="true">+</span>
             ${minutesField('form-debriefDuration', 'Debrief', s.overview?.debriefDuration)}
-            <span class="timing-op" aria-hidden="true">=</span>
-            <div class="timing-result">
-              <span class="timing-result-label" id="timing-sum-label">Parts total</span>
-              <output id="timing-sum" aria-labelledby="timing-sum-label" for="form-prebrief-duration form-duration form-debriefDuration">0 min</output>
-            </div>
+            <span class="timing-op" aria-hidden="true">+</span>
+            ${minutesField('form-session-buffer', 'Setup and breaks', bufferValue, { cls: 'timing-part timing-buffer' })}
           </div>
-          <div class="timing-total">
-            ${minutesField('form-totalSessionTime', 'Total session time', s.overview?.totalSessionTime, { min: 1, tag: USE, cls: 'timing-part timing-total-field', help: 'session-hint' })}
-            <label class="check-row timing-custom">
-              <input type="checkbox" id="form-total-custom" ${customTotal ? 'checked' : ''}>
-              <span>Allow extra time for setup, transitions or breaks</span>
-            </label>
+          <div class="timing-total form-group">
+            <div class="timing-total-head">
+              <label for="form-totalSessionTime" id="timing-sum-label">Total session ${USE}</label>
+              <output id="timing-sum" aria-hidden="true">—</output>
+              <input type="number" id="form-totalSessionTime" class="timing-input timing-total-input sr-only" readonly tabindex="-1" aria-describedby="session-hint" value="${minutesValue(s.overview?.totalSessionTime)}">
+            </div>
+            <div class="timing-bar" id="timing-bar" aria-hidden="true"></div>
+            <p class="timing-key" aria-hidden="true"><span class="seg-pre">Prebrief</span><span class="seg-run">Scenario</span><span class="seg-deb">Debrief</span><span class="seg-buf">Setup and breaks</span></p>
           </div>
           <p class="form-help" id="session-hint" aria-live="polite"></p>
           ${existingData || startKind === 'copy' ? '' : '<p class="form-help">Typical timings are filled in. Change them to match your session.</p>'}
@@ -5640,27 +5714,23 @@ const components = {
         return;
       }
 
-      grid.innerHTML = scenarios.map(s => `
-        <article class="panel scenario-card">
-          <div>
-            <div class="scenario-card-header">
-              <span class="scenario-code">${esc(s.code)}</span>
-              <span class="badge badge-danger">Deleted</span>
-            </div>
-            <h3>${esc(s.title)}</h3>
-            <p class="scenario-summary-text">${esc(s.summary) || 'No summary provided.'}</p>
+      const when = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+      grid.innerHTML = scenarios.map((s, i) => `
+        <article class="panel scenario-card recycle-card" style="--i: ${Math.min(i, 8)}">
+          <div class="scenario-card-top">
+            <span class="icon-square" aria-hidden="true"><i class="fa-solid fa-trash-can"></i></span>
+            <span class="badge badge-danger">Deleted</span>
           </div>
-
-          <div>
-            <div class="scenario-meta-row">
-              <span class="scenario-meta-item">
-                <i class="fa-solid fa-user-pen" aria-hidden="true"></i> ${esc(s.authors) || 'Unknown author'}
-              </span>
-              <span class="scenario-meta-item">
-                <i class="fa-regular fa-clock" aria-hidden="true"></i> Deleted ${esc(new Date(s.deletedAt).toLocaleString())}
-              </span>
-            </div>
-
+          <div class="scenario-card-name">
+            <span class="scn-tile-code">${esc(s.code)}</span>
+            <h3>${esc(s.title)}</h3>
+          </div>
+          <p class="scenario-summary-text">${esc(s.summary) || 'No summary provided.'}</p>
+          <div class="scenario-card-foot">
+            <span class="scn-tile-row">
+              <span class="scn-tile-modality">${esc(s.authors) || 'Unknown author'}</span>
+              <span class="scenario-timing">Deleted ${esc(when(s.deletedAt))}</span>
+            </span>
             <div class="scenario-actions">
               <button class="btn btn-secondary btn-grow" data-click="components.restoreScenario" data-arg="${esc(s.id)}">
                 <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Restore
@@ -5853,7 +5923,7 @@ const components = {
       <span class="planner-fig"><strong>${total}</strong> scenario${total === 1 ? '' : 's'}</span>
       <span class="planner-fig"><strong>${progs}</strong> programme${progs === 1 ? '' : 's'}</span>
       ${shared ? `<span class="planner-fig" title="The same scenario, shared: editing it changes it everywhere"><i class="fa-solid fa-link" aria-hidden="true"></i><strong>${shared}</strong> in more than one</span>` : ''}
-      ${drafts ? `<span class="planner-fig"><span class="badge badge-warning">Draft</span><strong>${drafts}</strong> awaiting approval</span>` : ''}
+      ${drafts ? `<span class="planner-fig"><span class="badge badge-draft">Draft</span><strong>${drafts}</strong> awaiting approval</span>` : ''}
       ${loose
         ? `<button type="button" class="planner-fig planner-fig-alert" data-only="none" aria-pressed="${st.only === 'none'}">
              <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
@@ -5909,8 +5979,8 @@ const components = {
       const shown = col.scenarios.filter(s => match(s) && (!onlyNone || isNone));
       const hidden = n - shown.length;
       const meta = isNone
-        ? `${n} scenario${n === 1 ? '' : 's'}`
-        : `${n} scenario${n === 1 ? '' : 's'} · ${this.minutesOf(col.scenarios)} min run`;
+        ? `<span class="fig">${n}</span> scenario${n === 1 ? '' : 's'}`
+        : `<span class="fig">${n}</span> scenario${n === 1 ? '' : 's'} · <span class="fig">${this.minutesOf(col.scenarios)}</span> min run`;
       const empty = q && hidden ? `<p>No matches for “${esc(q)}”.</p>`
         : onlyNone && !isNone && n ? `<p>${n} scenario${n === 1 ? '' : 's'} hidden while showing only those not in a programme.</p>`
         : isNone ? `<p><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Every scenario is in a programme.</p>`
@@ -5925,7 +5995,7 @@ const components = {
               ${isNone
                 ? '<span class="planner-col-cat"><i class="fa-solid fa-inbox" aria-hidden="true"></i> Unassigned</span>'
                 : cat ? `<span class="planner-col-cat"><span class="cat-dot cat-${esc(cat.color)}" aria-hidden="true"></span>${esc(cat.name)}</span>`
-                : '<span class="planner-col-cat">No category</span>'}
+                : (this.allCategories || []).length ? '<span class="planner-col-cat">No category</span>' : ''}
               ${canEdit && !isNone ? `
               <span class="planner-col-tools">
                 <button type="button" class="icon-btn" data-col-add="${esc(col.id)}" aria-label="Add scenarios to ${esc(col.name)}" title="Add scenarios">
@@ -5965,7 +6035,7 @@ const components = {
             <span class="planner-card-mins">${esc(s.duration)} min</span>
           </span>
           <span class="planner-card-title">${esc(s.title)}</span>
-          ${draft ? '<span class="planner-card-note"><span class="badge badge-warning">Draft</span> Approve it before adding it to a programme</span>' : ''}
+          ${draft ? '<span class="planner-card-note"><span class="badge badge-draft">Draft</span> Approve it before adding it to a programme</span>' : ''}
           ${shared ? `<span class="planner-card-shared" title="${esc(`The same scenario is also in ${others.join(', ')}`)}"><i class="fa-solid fa-link" aria-hidden="true"></i> Also in ${others.length === 1 ? esc(others[0]) : `${others.length} other programmes`}<span class="sr-only">${others.length === 1 ? '' : `: ${esc(others.join(', '))}`}</span></span>` : ''}
         </button>
         ${canEdit ? `
@@ -5996,7 +6066,7 @@ const components = {
       const n = (p.scenarioIds || []).length;
       return `
       <th scope="col" class="pm-head" data-pm-col="${i}">
-        ${cat ? `<span class="pm-head-cat"><span class="cat-dot cat-${esc(cat.color)}" aria-hidden="true"></span>${esc(cat.name)}</span>` : '<span class="pm-head-cat">No category</span>'}
+        ${cat ? `<span class="pm-head-cat"><span class="cat-dot cat-${esc(cat.color)}" aria-hidden="true"></span>${esc(cat.name)}</span>` : ((this.allCategories || []).length ? '<span class="pm-head-cat">No category</span>' : '')}
         <button type="button" class="pm-head-btn" data-open-prog="${esc(p.id)}" title="Open ${esc(p.name)}">${esc(p.name)}</button>
         <span class="pm-head-count">${n} scenario${n === 1 ? '' : 's'}</span>
       </th>`;
@@ -6020,7 +6090,7 @@ const components = {
             </button>
           </th>
           ${cells}
-          <td class="pm-total">${s.status === 'draft' ? '<span class="badge badge-warning">Draft</span>' : count === 0 ? '<span class="badge badge-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Not in any</span>' : count}</td>
+          <td class="pm-total">${s.status === 'draft' ? '<span class="badge badge-draft">Draft</span>' : count === 0 ? '<span class="badge badge-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Not in any</span>' : count}</td>
         </tr>`;
     }).join('') || `<tr><td class="table-empty" colspan="${progs.length + 2}">${q ? `No scenarios match “${esc(q)}”.` : 'No scenarios to show.'}</td></tr>`;
 
@@ -6108,6 +6178,7 @@ const components = {
       st.only = st.only === t.dataset.only ? null : t.dataset.only;
       this.clearPlannerSelection();
       this.renderPlanner();
+      app.syncUrl('planner', { replace: true });
       document.querySelector(`#planner-summary [data-only="${t.dataset.only}"]`)?.focus();
     });
 
@@ -7118,7 +7189,7 @@ const components = {
 
   // Blocks that must not be cut by a page break. Multi-column grids are kept
   // whole as units: a spacer placed inside one would become a grid cell.
-  PDF_KEEP_TOGETHER: ['.doc-header', '.draft-banner', '.detail-section-header', '.brief-title', '.doc-subhead', '.phase-head',
+  PDF_KEEP_TOGETHER: ['.doc-header', '.draft-banner', '.detail-section-header', '.brief-title', '.brief-subhead', '.brief-sub', '.doc-subhead', '.phase-head',
     '.phase-trigger', '.presenting', '.patient-card', '.sbar-row', '.doc-stats', '.fact-grid', '.vitals-row', '.trend',
     '.phase-track', '.outcomes-grid', '.split-2', '.debrief-phase', '.debrief-guidance', '.meta-table tr', '.check-list li',
     '.block-title', '.debrief-phase h4'],

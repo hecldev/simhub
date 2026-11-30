@@ -16,7 +16,6 @@ LICENSE
 test-*.js
 scripts/dev-server.js
 capture-screenshots.js
-scripts/capture-home-art.js
 scripts/release.js
 dev-helpers.js
 scenario_template.md

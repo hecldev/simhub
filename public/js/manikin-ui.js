@@ -278,7 +278,7 @@ Object.assign(components, {
       const warnings = c.problems.filter(p => p.level !== 'error');
       return `
         <li class="mk-bulk-row">
-          <span class="mk-bulk-name"><span class="scenario-code">${esc(c.s.code)}</span> ${esc(c.s.title)}${c.s.status === 'draft' ? ' <span class="badge badge-warning">Draft</span>' : ''}</span>
+          <span class="mk-bulk-name"><span class="scenario-code">${esc(c.s.code)}</span> ${esc(c.s.title)}${c.s.status === 'draft' ? ' <span class="badge badge-draft">Draft</span>' : ''}</span>
           ${errors.length ? `<span class="mk-bulk-status is-error"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> Skipped: ${esc(errors[0].message)}${errors.length > 1 ? ` (+${errors.length - 1} more)` : ''}</span>`
             : warnings.length ? `<span class="mk-bulk-status is-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${esc(warnings[0].message)}</span>`
             : `<span class="mk-bulk-status is-ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${c.phases} phase${c.phases === 1 ? '' : 's'}</span>`}

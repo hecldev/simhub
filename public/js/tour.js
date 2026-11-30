@@ -86,9 +86,10 @@ const tour = {
       {
         id: 'nav',
         view: 'dashboard',
-        target: () => [...document.querySelectorAll('.nav-links .nav-button')].filter(b => b.style.display !== 'none'),
+        // The top nav, or on phones the tab bar at the foot of the screen.
+        target: () => [...document.querySelectorAll('.nav-links .nav-button, #tab-bar .tab-btn')].filter(b => b.offsetParent !== null),
         title: 'Find your way around',
-        body: `<p>The top bar is on every page. <strong>Programmes</strong> is your home page, the <strong>Organiser</strong> shows the whole curriculum at once, and <strong>Reviews</strong> keeps track of when each scenario is due for review.</p>`
+        body: `<p>The top bar is on every page. <strong>Home</strong> holds your programmes, <strong>Library</strong> lists every scenario (and opens the <strong>Organiser</strong>, the whole curriculum at once), and <strong>Reviews</strong> keeps track of when each scenario is due for review.</p>`
       },
       {
         id: 'search',
@@ -133,7 +134,7 @@ const tour = {
         view: 'dashboard',
         target: () => document.getElementById('dashboard-sidebar'),
         title: 'Library tools',
-        body: `<p>Start a new scenario or programme here. The <strong>⋯</strong> button holds the <strong>Recycle bin</strong>, which restores deleted scenarios, and <strong>Export library</strong>, which saves a full backup you can import later.</p>`
+        body: `<p>Start a programme or import iRIS briefings here. The <strong>⋯</strong> button holds the <strong>Recycle bin</strong>, which restores deleted scenarios, and <strong>Export library</strong>, which saves a full backup you can import later.</p>`
       },
       sample && {
         id: 'scenario',
@@ -171,13 +172,6 @@ const tour = {
         title: 'Write a scenario',
         body: `<p>The editor follows the master template, from the overview and timings to governance and sign-off. Each step says what it needs to be complete.</p><p><strong>Save draft</strong> is always at the bottom of the screen. The final <strong>Review</strong> step shows what’s still needed and previews the faculty brief before you mark a scenario ready for use.</p>`
       },
-      isAdmin && {
-        id: 'users',
-        view: 'dashboard',
-        target: () => document.getElementById('nav-btn-admin-users'),
-        title: 'People and access',
-        body: `<p>Add faculty accounts, set each person’s role, and choose which programmes an Editor can change. API keys for scripts and AI assistants are here too.</p>`
-      },
       {
         id: 'guide',
         view: 'dashboard',
@@ -191,6 +185,7 @@ const tour = {
         target: () => document.getElementById('user-chip'),
         title: 'Your account',
         body: `<p>Change your password or sign out from this menu. You can take this tour again, or open the <strong>Guide</strong>, from here at any time.</p>`
+          + (isAdmin ? `<p><strong>Users</strong> is here too: add faculty accounts, set each person’s role, choose which programmes an Editor can change, and manage API keys.</p>` : '')
       }
     ];
     return steps.filter(Boolean);

@@ -168,20 +168,21 @@ async function run() {
     await setValue('#form-prebrief-duration', '20');
     await settle();
     check(await page.$eval('#form-totalSessionTime', el => el.value) === '65' && /65 min/.test(await page.$eval('#timing-sum', el => el.textContent)), 'Changing a part updates the worked-out total');
-    await page.click('#form-total-custom');
-    await setValue('#form-totalSessionTime', '80');
+    check(await page.$$eval('#timing-bar .timing-seg', els => els.length) === 3, 'The bar shows one segment per part that has time');
+    await setValue('#form-session-buffer', '15');
     await settle();
-    check(/Includes 15 min for setup/.test(await page.$eval('#session-hint', el => el.textContent)), 'A longer total is explained as setup / transition time');
-    await setValue('#form-totalSessionTime', '30');
+    check(await page.$eval('#form-totalSessionTime', el => el.value) === '80' && /Includes 15 min for setup/.test(await page.$eval('#session-hint', el => el.textContent)), 'Setup and breaks add to the total and are explained');
+    check(await page.$$eval('#timing-bar .timing-seg', els => els.length) === 4, 'The bar adds a segment for setup and breaks');
+    await setValue('#form-session-buffer', '-5');
     await settle();
-    check(/at least 65 minutes/.test(await page.$eval('#form-totalSessionTime-error', el => el.textContent).catch(() => '')), 'A total shorter than its parts is flagged inline as soon as it’s changed');
+    check(/0 or more/.test(await page.$eval('#session-hint', el => el.textContent)) && await page.$eval('#form-totalSessionTime', el => el.value) === '65', 'A negative buffer is explained and left out of the total');
     await setValue('#form-duration', '-5');
     await settle();
     check(/can’t be negative|can't be negative|at least 1/.test(await page.$eval('#form-duration-error', el => el.textContent).catch(() => '')), 'A negative run time is flagged inline');
     await setValue('#form-duration', '15');
-    await page.click('#form-total-custom');
+    await setValue('#form-session-buffer', '0');
     await settle();
-    check(await page.$eval('#form-totalSessionTime', el => el.value) === '65' && !(await page.$('#form-totalSessionTime-error')), 'Going back to a worked-out total clears the problem');
+    check(await page.$eval('#form-totalSessionTime', el => el.value) === '65' && !(await page.$('#form-totalSessionTime-error')), 'Clearing the buffer goes back to the parts total');
     await setValue('#form-prebrief-duration', '10');
 
     // --- 5. Phases
@@ -306,7 +307,7 @@ async function run() {
     await page.waitForSelector('#view-scenario-form.active');
     await settle();
     check(await page.evaluate(() => components.isEditorDirty()) === false, 'An older record opens with no unsaved changes');
-    check(await page.$eval('#form-total-custom', el => el.checked) && /Includes 5 min/.test(await page.$eval('#session-hint', el => el.textContent)), 'Its 60 min total is kept and explained as 5 min of setup, not rewritten');
+    check(await page.$eval('#form-session-buffer', el => el.value) === '5' && await page.$eval('#form-totalSessionTime', el => el.value) === '60' && /Includes 5 min/.test(await page.$eval('#session-hint', el => el.textContent)), 'Its 60 min total is kept, shown as 5 min of setup and breaks, not rewritten');
     check(await page.$eval('#form-modality', el => el.value) === 'Virtual reality', 'A modality outside the list is kept');
     const legacyAspih = await page.evaluate(() => [...document.querySelectorAll('#aspih-list .aspih-item')].map(i => ({ d: i.dataset.domain, s: i.querySelector('input:checked').value, hint: i.querySelector('.form-help')?.textContent || '' })));
     check(legacyAspih.find(a => a.d === 'Core values (safety, EDI, sustainability, excellence)')?.s === 'met', 'An older "Met" tick is shown as Met');
@@ -330,7 +331,7 @@ async function run() {
     // --- 9. Unsaved changes are protected
     console.log('\nUnsaved changes');
     await page.type('#form-authors', ' (edited)');
-    await page.evaluate(() => { document.querySelector('#nav-btn-planner').click(); });
+    await page.evaluate(() => { document.querySelector('#nav-btn-reviews').click(); });
     await settle();
     check(await page.$eval('#modal-container', el => el.style.display) === 'flex' && await page.evaluate(() => document.activeElement.id) === 'confirm-cancel-btn', 'Leaving with unsaved changes asks first, starting on Keep editing');
     await page.keyboard.press('Enter');

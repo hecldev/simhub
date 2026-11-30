@@ -97,7 +97,7 @@ const GUIDE_TOPICS = [
         keywords: 'permissions access read-only readonly editor admin administrator allowed cannot edit greyed missing button',
         related: ['users', 'find-your-way'],
         body: `
-<p>Everyone has one of three roles. Your role shows beside your name in the top bar.</p>
+<p>Everyone has one of three roles. Your role shows under your name in the account menu (your initials at the right of the top bar).</p>
 
 <h2 id="role-table">At a glance</h2>
 <div class="table-scroll"><table class="g-table">
@@ -116,7 +116,7 @@ const GUIDE_TOPICS = [
 
 <h2 id="editors">How Editors work</h2>
 <p>An Editor can change scenarios only in the programmes an Admin has assigned to them. Everywhere else they read, like a Read-Only user. That suits course leads who look after their own content.</p>
-<p>If you’re an Editor and can’t see <strong>Edit</strong> on a scenario, it isn’t in one of your programmes. Ask an Admin to add you to that programme.</p>
+<p>If you’re an Editor and can’t see <strong>Edit scenario</strong> on a scenario, it isn’t in one of your programmes. Ask an Admin to add you to that programme.</p>
 
 <h2 id="change-role">Changing someone’s role</h2>
 <p>Only Admins can change roles, on the <strong>Users</strong> page. See <a href="#/guide/users">Add and manage users</a>.</p>`
@@ -127,30 +127,32 @@ const GUIDE_TOPICS = [
         summary: 'The top bar, the home page, search, recently opened scenarios, links and the help button.',
         audience: 'all',
         view: ['dashboard'],
-        keywords: 'navigation menu top bar home dashboard tabs recent recently opened jump back in latest explore features bookmark link address back tour help',
+        keywords: 'navigation menu top bar home dashboard tabs recent recently opened jump back in latest needs attention all clear figures bookmark link address back tour help',
         related: ['search', 'programmes-browse', 'shortcuts'],
         body: `
 <h2 id="top-bar">The top bar</h2>
 <p>The bar along the top is on every page.</p>
 <ul>
-  <li><strong>Programmes</strong> is your home page: a greeting, the search, a few figures, the scenarios you opened recently, every programme, and a link to each of SimHub’s other pages.</li>
-  <li><strong>Organiser</strong> shows every programme side by side with its scenarios.</li>
+  <li><strong>Home</strong> is your home page: a greeting, the search, a few figures, the scenarios you opened recently and every programme.</li>
+  <li><strong>Library</strong> lists every scenario, including those not yet in a programme. Its <strong>Organiser</strong> button shows every programme side by side with its scenarios.</li>
   <li><strong>Reviews</strong> is the review schedule for the whole library.</li>
   <li><strong>Insights</strong> shows how ready the library is and how the work is going.</li>
   <li><strong>Checklists</strong> holds the questions for the technician and the educator to work through on the day of a session.</li>
-  <li><strong>New scenario</strong> and <strong>Users</strong> appear for the roles that can use them.</li>
+  <li><strong>New scenario</strong>, the dark button at the right, appears for the roles that can write scenarios.</li>
   <li>The <strong>?</strong> button opens the guide at the article for the page you’re on.</li>
-  <li>The menu under your name holds <strong>Take the tour</strong>, <strong>Guide</strong>, the <kbd>/</kbd> shortcut setting, your password, two-step sign-in and <strong>Sign out</strong>.</li>
+  <li>On a phone, the pages are in a bar at the foot of the screen: <strong>Home</strong>, <strong>Library</strong>, <strong>Reviews</strong>, <strong>Checklists</strong> and <strong>More</strong> (Insights, the Organiser, the Guide and, for Admins, Users and the recycle bin).</li>
+  <li>Your initials open the account menu: <strong>Users</strong> (Admins), <strong>Take the tour</strong>, <strong>Guide</strong>, the <kbd>/</kbd> shortcut setting, your password, two-step sign-in and <strong>Sign out</strong>.</li>
 </ul>
 
 <h2 id="search">Search from anywhere on the home page</h2>
-<p>The large search box on <strong>Programmes</strong> finds any scenario or programme. Press <kbd>/</kbd> to jump to it. See <a href="#/guide/search">Search the library</a>.</p>
+<p>The large search box on <strong>Home</strong> finds any scenario or programme. Press <kbd>/</kbd> to jump to it. See <a href="#/guide/search">Search the library</a>.</p>
 
 <h2 id="recent">Recently opened</h2>
+<h2 id="attention">Needs your attention</h2>
+<p>Beside the search, <strong>Needs your attention</strong> lists what to look at, most urgent first: reviews overdue, reviews due in the next 30 days, scenarios without a valid review date, drafts awaiting sign-off and scenarios not in a programme. Choose a row to open the list it counts. Rows with nothing in them are left out; when there’s nothing to look at it says <strong>All clear</strong>. Under it, four figures: scenarios in the library, how many are ready for use, how many reviews are in date, and the total scenario run time.</p>
+
 <p>Under the figures on the home page, <strong>Jump back in</strong> shows the last four scenarios you opened in this browser, one tap away, each with its code, programme and timings. They’re remembered on this device only. Until you’ve opened a scenario here, the row shows <strong>Latest in the library</strong> instead: the four scenarios written most recently.</p>
 
-<h2 id="explore">Explore SimHub</h2>
-<p>At the foot of the home page, <strong>Explore SimHub</strong> has a card for each page you can use (the Organiser, Reviews, Insights, Checklists, the Guide, and the scenario editor and Users for the roles that have them), each with an icon and a line on what it’s for. Select a card to open that page.</p>
 
 <h2 id="addresses">Every page has its own address</h2>
 <p>You can bookmark any page or send its address to a colleague: a programme, a scenario (including which tab is open), the editor, a filtered review list. Reloading keeps your place, and your browser’s Back and Forward buttons work as you’d expect.</p>
@@ -197,7 +199,7 @@ const GUIDE_TOPICS = [
 <h2 id="badges">What the badges mean</h2>
 <ul>
   <li><span class="badge badge-success">Review current</span>, <span class="badge badge-warning">Review due in 30 days</span> or <span class="badge badge-danger">Review overdue</span> show where a scenario is in its review cycle.</li>
-  <li><span class="badge badge-warning">Draft</span> means it isn’t ready for use yet. Read-Only users never see drafts.</li>
+  <li><span class="badge badge-draft">Draft</span> means it isn’t ready for use yet. Read-Only users never see drafts.</li>
   <li><span class="badge badge-neutral">Incomplete</span> means it’s in use but some governance details are missing.</li>
 </ul>
 
@@ -213,7 +215,7 @@ const GUIDE_TOPICS = [
         body: `
 <h2 id="how">How to search</h2>
 <ol class="g-steps">
-  <li>On <strong>Programmes</strong>, type in the large search box, or press <kbd>/</kbd> to jump to it.</li>
+  <li>On <strong>Home</strong>, type in the large search box, or press <kbd>/</kbd> to jump to it.</li>
   <li>Results appear as you type: <strong>Scenarios</strong> first (the whole library, each scenario once, with the programmes it’s in), then <strong>Programmes</strong>.</li>
   <li>Press <kbd>Enter</kbd> to open the first scenario, or <kbd>↓</kbd> to move into the results.</li>
 </ol>
@@ -263,7 +265,7 @@ const GUIDE_TOPICS = [
 <h2 id="actions">What you can do from here</h2>
 <ul>
   <li><strong>Download PDF</strong> saves the tab you’re looking at.</li>
-  <li><strong>Edit</strong> and <strong>Delete</strong> appear if you can change this scenario.</li>
+  <li><strong>Edit scenario</strong> appears if you can change this scenario, and <strong>Move to recycle bin</strong> is at the foot of the <strong>⋯</strong> menu.</li>
   <li>The <strong>⋯</strong> menu holds <strong>Review history</strong>, and for editors <strong>Record review…</strong>, <strong>Change due date…</strong>, <strong>Rename…</strong> and <strong>Copy…</strong>.</li>
 </ul>`
       },
@@ -370,7 +372,7 @@ const GUIDE_TOPICS = [
 <p>Admins can start a scenario anywhere. Editors can start one once an Admin has assigned them a programme.</p>
 
 <h2 id="start">Choose how to start</h2>
-<p>Choose <strong>New scenario</strong> in the top bar or on the home page, then pick a starting point:</p>
+<p>Choose <strong>New scenario</strong> in the top bar. The first step starts with a line, <strong>Start from</strong>, where you pick one of three starting points:</p>
 <ul>
   <li><strong>Blank</strong>: typical timings (10 min prebrief, 15 min run, 30 min debrief) and nothing else.</li>
   <li><strong>Standard structure</strong>: three empty phases, a prebrief checklist, the Diamond debrief questions and two faculty roles. No clinical content. A good choice for most new scenarios.</li>
@@ -395,7 +397,7 @@ const GUIDE_TOPICS = [
         summary: 'The eight steps, what each status means, saving, and fixing problems.',
         audience: 'edit',
         view: ['scenario-form'],
-        keywords: 'editor wizard steps sidebar save draft required needed for use complete progress errors validation unsaved previous next',
+        keywords: 'editor wizard steps sidebar save draft required needed to mark ready needed for use left complete progress errors validation unsaved previous next',
         related: ['new-scenario', 'mark-ready', 'timing'],
         body: `
 <p>The editor splits a scenario into eight steps, listed in the sidebar. Work through them in order, or jump to any step.</p>
@@ -413,20 +415,19 @@ const GUIDE_TOPICS = [
 </ol>
 
 <h2 id="status">Reading the sidebar</h2>
-<p>Each step shows its status in words and an icon:</p>
+<p>The sidebar opens with a bar showing how many of the seven sections are complete. Each step shows a short status in words and an icon:</p>
 <ul>
   <li><strong>✓ Complete</strong>: everything it needs is there.</li>
-  <li><strong>! N needed for use</strong>: a required step still missing details.</li>
-  <li><strong>◐ In progress</strong>: started, with a count such as “2 of 4”.</li>
-  <li><strong>○ Not started</strong> or <strong>Optional · not started</strong>.</li>
-  <li><strong>⚠ N problems to fix</strong>: something entered can’t be saved as it is.</li>
+  <li><strong>! N left</strong> on a required step: details still needed before the scenario can be marked ready.</li>
+  <li><strong>◐ N left</strong>: started, with N things still to add.</li>
+  <li><strong>○ Not started</strong>, or <strong>Optional</strong> for a step you can leave.</li>
+  <li><strong>⚠ N to fix</strong>: something entered can’t be saved as it is.</li>
 </ul>
 <p>Each step opens with a short purpose and <strong>Complete when it has</strong> chips. Select a chip to jump to that field.</p>
 
 <h2 id="labels">Field labels</h2>
 <ul>
-  <li><strong>*</strong> means needed to save at all (only the title and code).</li>
-  <li>A grey <strong>Needed for use</strong> tag means needed before the scenario can be marked ready.</li>
+  <li><strong>needed to mark ready</strong> after a label means the scenario can’t be marked ready without it. (The title and code are also needed to save a draft; saving without them says so.)</li>
   <li>Everything else is optional, but makes the scenario more useful.</li>
 </ul>
 
@@ -456,8 +457,8 @@ const GUIDE_TOPICS = [
 <p>The summary appears on cards and in search, so make its first sentence count.</p>
 
 <h2 id="session-timing">Session timing</h2>
-<p>A session is <strong>Prebrief + Scenario run + Debrief</strong>. Enter the three and SimHub works out the total session.</p>
-<p>If the session also needs time for setup, transitions or breaks, tick <strong>Allow extra time for setup, transitions or breaks</strong> and enter the total yourself. SimHub states the extra (“Includes 5 min for setup, transitions or breaks”). If the total is shorter than the parts, it says so and offers <strong>Use N min</strong> to correct it.</p>
+<p>A session is <strong>Prebrief + Scenario run + Debrief + Setup and breaks</strong>. Enter the parts in minutes and SimHub adds up the <strong>Total session</strong>, with a bar showing each part’s share. Leave <strong>Setup and breaks</strong> at 0 if the session needs no extra time; otherwise SimHub states it (“Includes 5 min for setup, transitions or breaks”).</p>
+<p>An older scenario saved with a total shorter than its parts, or with no total, keeps what was saved until you change a timing. SimHub says so and offers <strong>Use N min</strong> to set the total from the parts.</p>
 
 <h2 id="where-shown">Where timings show</h2>
 <p>Everywhere a duration appears, it says which it is: “15 min run · 60 min session” on cards and lists, and “Scenario run time”, “Debrief” and “Whole session, incl. prebrief” in the document. Programme totals count each scenario once.</p>`
@@ -604,7 +605,7 @@ const GUIDE_TOPICS = [
 <div class="table-scroll"><table class="g-table">
   <thead><tr><th scope="col">Status</th><th scope="col">What it means</th><th scope="col">Who sees it</th></tr></thead>
   <tbody>
-    <tr><th scope="row"><span class="badge badge-warning">Draft</span></th><td>Being written, imported or drafted by an AI assistant. Not in any programme yet.</td><td>Editors of its programme and Admins</td></tr>
+    <tr><th scope="row"><span class="badge badge-draft">Draft</span></th><td>Being written, imported or drafted by an AI assistant. Not in any programme yet.</td><td>Editors of its programme and Admins</td></tr>
     <tr><th scope="row"><span class="badge badge-neutral">Incomplete</span></th><td>In use, but governance details are missing. Older scenarios show this until their details are added.</td><td>Everyone</td></tr>
     <tr><th scope="row"><span class="badge badge-success">Ready for use</span></th><td>Every required detail is there.</td><td>Everyone</td></tr>
   </tbody>
@@ -805,7 +806,7 @@ const GUIDE_TOPICS = [
         keywords: 'organiser organizer planner board matrix drag drop move copy alt option reorder remove add to programme duplicate undo checkbox overlap',
         related: ['programmes-manage', 'shortcuts'],
         body: `
-<p>The <strong>Organiser</strong> shows the whole curriculum at once. Everyone can look; only Admins can change it.</p>
+<p>The <strong>Organiser</strong> shows the whole curriculum at once. Open it from <strong>Library</strong> in the top bar. Everyone can look; only Admins can change it.</p>
 <p>Under the title, a row of figures sums up the library: how many scenarios and programmes there are, how many scenarios are shared by more than one programme, and how many are <strong>not in a programme</strong>. Choose that last one (<strong>Show only these</strong>) to see just those scenarios, on the board or the matrix; choose it again to show everything.</p>
 
 <h2 id="board">Board view</h2>
@@ -971,6 +972,8 @@ const GUIDE_TOPICS = [
         keywords: 'users accounts add user bulk add create role editor read-only admin programme access allocate password reset temporary provisional disable enable delete export csv stale',
         related: ['roles', 'programmes-manage', 'backup'],
         body: `
+<p>Open <strong>Users</strong> from the account menu: choose your initials at the right of the top bar.</p>
+
 <h2 id="add">Add a user</h2>
 <ol class="g-steps">
   <li>On <strong>Users</strong>, choose <strong>Add user</strong>.</li>
@@ -1032,7 +1035,7 @@ const GUIDE_TOPICS = [
 
 <h2 id="steps">Import</h2>
 <ol class="g-steps">
-  <li>On the home page, open the <strong>⋯</strong> library tools and choose <strong>Import from iRIS…</strong> (or use the button on a programme’s page).</li>
+  <li>On the home page, choose <strong>Import from iRIS</strong> under the search (or use the button on a programme’s page).</li>
   <li>Drop any number of PDFs on the drop zone, or select it to choose files.</li>
   <li>Check each row: what was read (title, patient, learners, phases and readings), and under <strong>Details</strong>, anything to check. Edit the code if needed.</li>
   <li>Choose a programme for each row, or one for all with <strong>Apply to all</strong>.</li>

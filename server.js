@@ -1551,6 +1551,8 @@ app.get('/api/scenarios', authenticate, (req, res) => {
           // draft / incomplete / ready, and what's missing for "ready".
           state: rules.scenarioState(data),
           missing: rules.readiness(data).missing.map(m => m.label),
+          // Each editor step's state (complete / partial / empty), in order.
+          sections: rules.sectionStatus(data).map(x => x.state),
           review: data.review || null
         };
       });

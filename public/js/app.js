@@ -516,7 +516,7 @@ const app = {
       }
     });
 
-    // New scenario navbar nav-button — also available to Editors who hold at
+    // New scenario (the top bar's ink button) — also available to Editors who hold at
     // least one programme allocation (the .admin-only loop above hid/disabled
     // it for non-admins, so re-enable it here when appropriate).
     const newScenarioNav = document.getElementById('nav-btn-new-scenario');
@@ -526,7 +526,7 @@ const app = {
       if (canCreate) newScenarioNav.removeAttribute('disabled');
     }
 
-    // Admin users navbar nav-button
+    // Users, in the account menu (Admins)
     const adminUsersNav = document.getElementById('nav-btn-admin-users');
     if (adminUsersNav) {
       adminUsersNav.style.display = isAdmin ? 'flex' : 'none';
@@ -582,21 +582,23 @@ const app = {
     this.currentView = viewId;
     const backToTop = document.getElementById('btn-back-to-top');
     if (backToTop) backToTop.hidden = true;
+    this.closeUserMenu();
 
-    // Highlight the matching header tab
-    const activeNavId = (viewId === 'dashboard' || viewId === 'programme') ? 'nav-btn-home'
-      // The editor counts as "New scenario" only for a new one; editing an
-      // existing scenario stays under Programmes, where it was opened.
-      : viewId.startsWith('scenario-form')
-        ? (document.getElementById('form-scenario-id')?.value ? 'nav-btn-home' : 'nav-btn-new-scenario')
-      : viewId === 'admin-users' ? 'nav-btn-admin-users'
-      : viewId === 'planner' ? 'nav-btn-planner'
+    // Highlight the matching header tab. Library is every scenario (the
+    // programme view with no programme chosen); a programme stays under Home.
+    const activeNavId = viewId === 'dashboard' ? 'nav-btn-home'
+      : viewId === 'programme' ? (components.activeProgrammeId ? 'nav-btn-home' : 'nav-btn-library')
+      : viewId === 'planner' ? 'nav-btn-library'
       : viewId === 'reviews' ? 'nav-btn-reviews'
       : viewId === 'insights' ? 'nav-btn-insights'
       : viewId === 'checklists' ? 'nav-btn-checklists'
       : viewId === 'guide' ? 'nav-btn-guide' : null;
-    document.querySelectorAll('header nav button, #nav-btn-guide').forEach(btn => {
-      const on = btn.id === activeNavId;
+    // The phone tab bar mirrors the top nav; "More" holds Insights, the
+    // guide and the Admin pages.
+    const inMore = ['nav-btn-insights', 'nav-btn-guide'].includes(activeNavId) || ['admin-users', 'recycle-bin', 'iris-import'].includes(viewId);
+    document.querySelectorAll('header nav button, #nav-btn-guide, #tab-bar [data-nav]').forEach(btn => {
+      const key = btn.dataset.nav || btn.id;
+      const on = key === 'more' ? inMore : key === activeNavId;
       btn.classList.toggle('active', on);
       if (on) btn.setAttribute('aria-current', 'page');
       else btn.removeAttribute('aria-current');
@@ -648,7 +650,7 @@ const app = {
   // --- ROUTES ---
   // Each main view and record has a stable address, so a reload keeps the
   // page and Back/Forward work:
-  //   #/                         Programmes (dashboard), ?q= keeps a search
+  //   #/                         Home (dashboard), ?q= keeps a search
   //   #/programmes/<id | all>    a programme's scenarios, ?q= keeps a filter
   //   #/scenarios/<id>           a scenario, ?view=brief|full|files
   //   #/scenarios/<id>/edit      the editor
@@ -658,7 +660,8 @@ const app = {
   //   #/checklists               session checklists, ?list= picks one
   //   #/guide                    the guide's home, ?q= keeps a search
   //   #/guide/<article>          a guide article, ?section= scrolls to one part
-  //   #/organiser  #/users  #/recycle-bin  #/import (Admins: import from iRIS)
+  //   #/organiser (?show=unassigned: only scenarios in no programme)
+  //   #/users  #/recycle-bin  #/import (Admins: import from iRIS)
 
   parseRoute(hash) {
     const [path, query = ''] = String(hash || '').replace(/^#/, '').split('?');
@@ -670,7 +673,7 @@ const app = {
     if (parts[0] === 'scenarios' && parts[1] === 'new') return { name: 'new' };
     if (parts[0] === 'scenarios' && parts[1] && parts[2] === 'edit') return { name: 'edit', id: parts[1] };
     if (parts[0] === 'scenarios' && parts[1]) return { name: 'scenario', id: parts[1], view: params.get('view') };
-    if (parts[0] === 'organiser') return { name: 'planner' };
+    if (parts[0] === 'organiser') return { name: 'planner', show: params.get('show') };
     if (parts[0] === 'reviews') return { name: 'reviews', status: params.get('status') || 'all', q, programme: params.get('programme') || 'all' };
     if (parts[0] === 'insights') return { name: 'insights', programme: params.get('programme') || 'all' };
     if (parts[0] === 'checklists') return { name: 'checklists', list: params.get('list') };
@@ -679,6 +682,28 @@ const app = {
     if (parts[0] === 'recycle-bin') return { name: 'recycle-bin' };
     if (parts[0] === 'import') return { name: 'iris-import' };
     return { name: 'unknown' };
+  },
+
+  // Phones: the tab bar's More menu.
+  openMoreMenu() {
+    const anchor = document.getElementById('tab-more');
+    if (!anchor) return;
+    components.openMenu(anchor, [
+      { icon: 'fa-chart-simple', label: 'Insights', onClick: () => this.navigate('insights') },
+      { icon: 'fa-table-columns', label: 'Organiser', onClick: () => this.navigate('planner') },
+      { icon: 'fa-book-open', label: 'Guide', onClick: () => guide.openHome() },
+      ...(api.isAdmin() ? ['sep', { icon: 'fa-users', label: 'Users', onClick: () => this.navigate('admin-users') },
+        { icon: 'fa-trash-can', label: 'Recycle bin', onClick: () => this.navigate('recycle-bin') }] : []),
+      'sep',
+      { icon: 'fa-compass', label: 'Take the tour', onClick: () => this.replayTour() }
+    ]);
+  },
+
+  // From the home page's "Not in a programme": the Organiser showing only
+  // the scenarios in no programme.
+  openOrganiserUnassigned() {
+    components.plannerState().only = 'none';
+    this.navigate('planner');
   },
 
   routeFor(viewId) {
@@ -696,7 +721,7 @@ const app = {
         const id = document.getElementById('form-scenario-id')?.value;
         return id ? `#/scenarios/${encodeURIComponent(id)}/edit` : '#/scenarios/new';
       }
-      case 'planner': return '#/organiser';
+      case 'planner': return components.planner?.only === 'none' ? '#/organiser?show=unassigned' : '#/organiser';
       case 'reviews': {
         const st = components.reviewsState();
         const params = new URLSearchParams();
@@ -775,6 +800,7 @@ const app = {
           this.navigate(api.isAdmin() ? 'iris-import' : 'dashboard');
           break;
         case 'planner':
+          components.plannerState().only = route.show === 'unassigned' ? 'none' : null;
           this.navigate('planner');
           break;
         case 'insights':

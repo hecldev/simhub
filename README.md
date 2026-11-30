@@ -12,13 +12,13 @@ teams who want the structure of a commercial simulation platform without the
 licence fees, per-seat pricing, or handing their scenario library to a
 third-party cloud.
 
-| Sign in | Programme dashboard |
+| Sign in | Home |
 | --- | --- |
-| ![The SimHub sign-in screen](public/screenshots/01_login_screen.png) | ![The dashboard showing programme cards with their scenarios and total run time](public/screenshots/02_dashboard.png) |
-| **Programme scenarios** | **Scenario details** |
-| ![A programme's scenario list](public/screenshots/03_programme.png) | ![A scenario document showing governance, overview and phases](public/screenshots/04_details.png) |
+| ![The SimHub sign-in screen: the statement and an ECG trace on a dark monitor panel beside the sign-in card](public/screenshots/01_login_screen.png) | ![The home page: a greeting and search on a dark monitor panel, a Needs your attention list of overdue reviews, drafts and unassigned scenarios, and four library figures](public/screenshots/02_dashboard.png) |
+| **Programme scenarios** | **Scenario document** |
+| ![A programme's scenarios as cards, each with its status pill, code, summary, learners and timing](public/screenshots/03_programme.png) | ![A scenario's faculty brief: status, version and review dates on one line under the title, then the patient, scenario and observations](public/screenshots/04_details.png) |
 | **User administration** | **Scenario editor** |
-| ![The user administration table with roles and programme access](public/screenshots/05_users.png) | ![The step-by-step scenario editor](public/screenshots/06_editor.png) |
+| ![The user administration table with roles and programme access](public/screenshots/05_users.png) | ![The step-by-step scenario editor: a sidebar of sections with progress, and the overview step's fields](public/screenshots/06_editor.png) |
 
 ## Why it exists
 

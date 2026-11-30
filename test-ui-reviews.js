@@ -309,8 +309,8 @@ async function run() {
 
     await page.evaluate(() => app.navigate('dashboard'));
     await wait(400);
-    const link = await page.$('#dashboard-stats .stat-link');
-    check(!!link, 'The dashboard review tile links to the Reviews page');
+    const link = await page.$('#dashboard-attention .attention-row[data-arg]');
+    check(!!link, 'The home attention panel links to the Reviews page');
     await link.click();
     await wait(400);
     check(await page.evaluate(() => app.currentView) === 'reviews' && /status=/.test(page.url()), 'It opens Reviews filtered to what needs doing');
@@ -538,12 +538,14 @@ async function run() {
         const due = [...table.querySelectorAll('th')].find(th => /Next review due/.test(th.textContent));
         const act = table.querySelector('tbody .col-actions button');
         const nav = document.querySelector('.nav-links');
-        const users = document.getElementById('nav-btn-admin-users');
+        const last = [...nav.querySelectorAll('.nav-button')].pop();
+        const bar = document.querySelector('.app-header').getBoundingClientRect();
+        const newBtn = document.getElementById('nav-btn-new-scenario').getBoundingClientRect();
         return { fits: table.scrollWidth <= wrap.clientWidth, due: due.getBoundingClientRect().right <= right, act: act.getBoundingClientRect().right <= right,
-          nav: nav.scrollWidth <= nav.clientWidth && users.getBoundingClientRect().right <= nav.getBoundingClientRect().right + 1 };
+          nav: nav.scrollWidth <= nav.clientWidth && last.getBoundingClientRect().right <= nav.getBoundingClientRect().right + 1 && newBtn.right <= bar.right };
       });
       check(m.fits && m.due && m.act, `At ${width}px the table fits, with the due status and actions on screen`);
-      check(m.nav, `At ${width}px every nav tab, including Users, is fully shown`);
+      check(m.nav, `At ${width}px every nav tab and New scenario are fully shown`);
       if (width === 1022) await shot('reviews-1022.png');
     }
     await page.setViewport({ width: 1280, height: 860 });
