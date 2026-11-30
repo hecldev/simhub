@@ -646,7 +646,7 @@ const app = {
   // --- ROUTES ---
   // Each main view and record has a stable address, so a reload keeps the
   // page and Back/Forward work:
-  //   #/                         Programmes (dashboard), ?q= keeps a search
+  //   #/                         Home (dashboard), ?q= keeps a search
   //   #/programmes/<id | all>    a programme's scenarios, ?q= keeps a filter
   //   #/scenarios/<id>           a scenario, ?view=brief|full|files
   //   #/scenarios/<id>/edit      the editor
@@ -656,7 +656,8 @@ const app = {
   //   #/checklists               session checklists, ?list= picks one
   //   #/guide                    the guide's home, ?q= keeps a search
   //   #/guide/<article>          a guide article, ?section= scrolls to one part
-  //   #/organiser  #/users  #/recycle-bin  #/import (Admins: import from iRIS)
+  //   #/organiser (?show=unassigned: only scenarios in no programme)
+  //   #/users  #/recycle-bin  #/import (Admins: import from iRIS)
 
   parseRoute(hash) {
     const [path, query = ''] = String(hash || '').replace(/^#/, '').split('?');
@@ -668,7 +669,7 @@ const app = {
     if (parts[0] === 'scenarios' && parts[1] === 'new') return { name: 'new' };
     if (parts[0] === 'scenarios' && parts[1] && parts[2] === 'edit') return { name: 'edit', id: parts[1] };
     if (parts[0] === 'scenarios' && parts[1]) return { name: 'scenario', id: parts[1], view: params.get('view') };
-    if (parts[0] === 'organiser') return { name: 'planner' };
+    if (parts[0] === 'organiser') return { name: 'planner', show: params.get('show') };
     if (parts[0] === 'reviews') return { name: 'reviews', status: params.get('status') || 'all', q, programme: params.get('programme') || 'all' };
     if (parts[0] === 'insights') return { name: 'insights', programme: params.get('programme') || 'all' };
     if (parts[0] === 'checklists') return { name: 'checklists', list: params.get('list') };
@@ -677,6 +678,13 @@ const app = {
     if (parts[0] === 'recycle-bin') return { name: 'recycle-bin' };
     if (parts[0] === 'import') return { name: 'iris-import' };
     return { name: 'unknown' };
+  },
+
+  // From the home page's "Not in a programme": the Organiser showing only
+  // the scenarios in no programme.
+  openOrganiserUnassigned() {
+    components.plannerState().only = 'none';
+    this.navigate('planner');
   },
 
   routeFor(viewId) {
@@ -694,7 +702,7 @@ const app = {
         const id = document.getElementById('form-scenario-id')?.value;
         return id ? `#/scenarios/${encodeURIComponent(id)}/edit` : '#/scenarios/new';
       }
-      case 'planner': return '#/organiser';
+      case 'planner': return components.planner?.only === 'none' ? '#/organiser?show=unassigned' : '#/organiser';
       case 'reviews': {
         const st = components.reviewsState();
         const params = new URLSearchParams();
@@ -773,6 +781,7 @@ const app = {
           this.navigate(api.isAdmin() ? 'iris-import' : 'dashboard');
           break;
         case 'planner':
+          components.plannerState().only = route.show === 'unassigned' ? 'none' : null;
           this.navigate('planner');
           break;
         case 'insights':

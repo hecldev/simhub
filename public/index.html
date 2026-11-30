@@ -181,53 +181,59 @@
       <section id="view-dashboard" class="view-section active">
         <div class="dashboard-grid">
           <div class="main-catalog-panel">
-            <!-- Welcome hero: one raised sheet. Date over the greeting, a line
-                 on the library, the search that reaches every programme and
-                 scenario, and the Admin's library tools; a faculty brief on
-                 monitor paper beside it; the figures along its foot. -->
+            <!-- Home hero: the dark monitor panel. Date, greeting and a line on
+                 the library, the search that reaches every programme and
+                 scenario, and the Admin's library tools; "Needs your attention"
+                 beside them; an ECG trace; the four figures along its foot. -->
             <header class="home-hero">
-              <div class="home-hero-main">
-                <p class="dash-date" id="dash-date"></p>
-                <h1 class="dash-greeting" id="dash-greeting">Welcome</h1>
-                <p class="home-lede" id="dash-lede"></p>
-                <div class="dash-search">
-                  <div class="search-box search-hero">
-                    <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
-                    <label for="programme-search" class="sr-only">Search programmes and scenarios</label>
-                    <input type="search" id="programme-search" placeholder="Find a scenario or programme" autocomplete="off" data-input="components.renderProgrammeCards">
-                    <button type="button" class="search-clear" aria-label="Clear search" hidden data-click="components.clearSearch" data-arg="programme-search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
-                    <kbd class="search-kbd" aria-hidden="true">/</kbd>
+              <span class="home-hero-glow" aria-hidden="true"></span>
+              <div class="home-hero-top">
+                <div class="home-hero-main">
+                  <p class="hero-date"><span class="hero-date-dot" aria-hidden="true"></span><span id="dash-date"></span></p>
+                  <h1 class="dash-greeting" id="dash-greeting">Welcome</h1>
+                  <p class="home-lede" id="dash-lede"></p>
+                  <div class="dash-search">
+                    <div class="search-box search-hero">
+                      <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
+                      <label for="programme-search" class="sr-only">Search programmes and scenarios</label>
+                      <input type="search" id="programme-search" placeholder="Search scenarios, codes or programmes" autocomplete="off" data-input="components.renderProgrammeCards">
+                      <button type="button" class="search-clear" aria-label="Clear search" hidden data-click="components.clearSearch" data-arg="programme-search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                      <kbd class="search-kbd" aria-hidden="true">/ to search</kbd>
+                    </div>
+                    <p class="results-count dash-search-count" id="programme-results-count" aria-live="polite"></p>
                   </div>
-                  <p class="results-count dash-search-count" id="programme-results-count" aria-live="polite"></p>
+                  <div class="dash-tools admin-only" id="dashboard-sidebar" role="group" aria-label="Library tools" style="display: none;">
+                    <button class="btn btn-glass" data-click="components.openProgrammeModal">
+                      <i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New programme
+                    </button>
+                    <button class="btn btn-glass" data-click="irisImport.open">
+                      <i class="fa-solid fa-file-import" aria-hidden="true"></i> Import from iRIS
+                    </button>
+                    <button class="btn btn-glass btn-icon" id="btn-library-tools" aria-label="More library tools" aria-haspopup="menu" aria-expanded="false" title="Recycle bin, export and import">
+                      <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+                    </button>
+                    <input type="file" id="backup-file-input" accept=".json" class="sr-only" tabindex="-1" aria-hidden="true" data-change="components.handleImportBackup" data-pass="event">
+                  </div>
                 </div>
-                <div class="dash-tools admin-only" id="dashboard-sidebar" role="group" aria-label="Library tools" style="display: none;">
-                  <button class="btn btn-primary" data-click="app.navigate" data-arg="scenario-form-new">
-                    <i class="fa-solid fa-plus" aria-hidden="true"></i> New scenario
-                  </button>
-                  <button class="btn btn-secondary" data-click="components.openProgrammeModal">
-                    <i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New programme
-                  </button>
-                  <button class="icon-btn dash-more" id="btn-library-tools" aria-label="More library tools" aria-haspopup="menu" aria-expanded="false" title="Recycle bin, export and import">
-                    <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
-                  </button>
-                  <input type="file" id="backup-file-input" accept=".json" class="sr-only" tabindex="-1" aria-hidden="true" data-change="components.handleImportBackup" data-pass="event">
-                </div>
+                <section class="attention" id="dashboard-attention" aria-labelledby="attention-title">
+                  <!-- Dynamically populated: what needs a look, most urgent first -->
+                </section>
               </div>
-              <div class="home-hero-art" aria-hidden="true">
-                <img src="img/home/brief.webp" width="1440" height="900" alt="" decoding="async" fetchpriority="high">
-              </div>
-              <div class="stats-strip" id="dashboard-stats">
-                <!-- Dynamically populated stat tiles -->
+              <svg class="hero-trace" aria-hidden="true" focusable="false" viewBox="0 0 1400 80" preserveAspectRatio="none">
+                <path id="hero-trace-path" pathLength="1"/>
+              </svg>
+              <div class="hero-figures" id="dashboard-stats">
+                <!-- Dynamically populated figures -->
               </div>
             </header>
 
             <div id="dashboard-recent" hidden></div>
             <div id="dashboard-drafts" hidden></div>
 
-            <div class="scenario-catalog-header home-programmes-head">
+            <div class="home-section-head home-programmes-head">
               <div>
-                <h2 class="section-title">Programmes <span class="programme-group-count" id="programmes-count"></span></h2>
-                <p class="page-desc">Choose a programme to see its scenarios.</p>
+                <h2 class="home-section-title">Programmes</h2>
+                <p class="home-section-sub" id="programmes-sub">Choose a programme to see its scenarios.</p>
               </div>
             </div>
 
@@ -247,8 +253,6 @@
               <!-- Dynamically populated programme cards -->
             </div>
 
-            <!-- Every page SimHub has for this person, each with a picture of it -->
-            <div id="dashboard-explore"></div>
           </div>
         </div>
       </section>

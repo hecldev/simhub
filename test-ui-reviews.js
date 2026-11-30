@@ -309,8 +309,8 @@ async function run() {
 
     await page.evaluate(() => app.navigate('dashboard'));
     await wait(400);
-    const link = await page.$('#dashboard-stats .stat-link');
-    check(!!link, 'The dashboard review tile links to the Reviews page');
+    const link = await page.$('#dashboard-attention .attention-row[data-arg]');
+    check(!!link, 'The home attention panel links to the Reviews page');
     await link.click();
     await wait(400);
     check(await page.evaluate(() => app.currentView) === 'reviews' && /status=/.test(page.url()), 'It opens Reviews filtered to what needs doing');

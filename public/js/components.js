@@ -152,83 +152,140 @@ const components = {
     return '';
   },
 
-  // Dashboard stat tiles. Counts are of unique scenarios: a scenario shared
-  // by two programmes counts (and its run time adds) once.
+  // Minutes as words a reader takes in at a glance: "45 min", "7.5 h".
+  hoursText(minutes) {
+    const m = Math.max(0, Math.round(minutes || 0));
+    if (m < 60) return { value: String(m), unit: 'min' };
+    const h = Math.round((m / 60) * 10) / 10;
+    return { value: String(h).replace(/\.0$/, ''), unit: 'h' };
+  },
+
+  // Readiness and review sums for the hero, defined as Insights defines
+  // them: ready for use over all scenarios; "in date" is a valid review date
+  // that hasn't passed, over all scenarios.
+  librarySums() {
+    const today = simRules.todayIso();
+    const total = this.allScenarios.length;
+    const ready = this.allScenarios.filter(s => s.state === 'ready').length;
+    const buckets = this.allScenarios.map(s => simRules.reviewBucket(s.nextReviewDue, today));
+    const inDate = buckets.filter(b => b !== 'overdue' && b !== 'undated').length;
+    const pct = (n) => (total ? Math.round((n / total) * 100) : 0);
+    return { today, total, ready, readyPct: pct(ready), inDate, inDatePct: pct(inDate) };
+  },
+
+  // The four figures along the home hero's foot. Counts are of unique
+  // scenarios: a scenario shared by two programmes counts (and its run time
+  // adds) once. The same readiness and review sums as Insights.
   renderDashboardStats() {
     const strip = document.getElementById('dashboard-stats');
     if (!strip) return;
+    const sum = this.librarySums();
+    const total = sum.total;
+    const run = this.hoursText(this.minutesOf(this.allScenarios));
+    const figure = (value, unit, label, title = '') => `
+      <div class="hero-figure"${title ? ` title="${esc(title)}"` : ''}>
+        <span class="hero-figure-value">${value}${unit ? `<span class="hero-figure-unit">${unit}</span>` : ''}</span>
+        <span class="hero-figure-label">${label}</span>
+      </div>`;
+    strip.innerHTML = [
+      figure(String(total), '', 'Scenarios in the library'),
+      total ? figure(String(sum.readyPct), '%', `Ready for use (${sum.ready} of ${total})`)
+        : figure('—', '', 'Ready for use'),
+      total ? figure(String(sum.inDatePct), '%', 'Reviews in date', `${sum.inDate} of ${total} have a valid review date that hasn’t passed`)
+        : figure('—', '', 'Reviews in date'),
+      figure(run.value, run.unit === 'h' ? ' h' : ' min', 'Scenario run time', 'The scenario run times added up, each scenario counted once. Debrief and prebrief are not included.')
+    ].join('');
+  },
 
-    const states = this.allScenarios.map(s => simRules.reviewStatus(s.nextReviewDue).state);
-    const count = (st) => states.filter(x => x === st).length;
-    const overdue = count('overdue');
-    const due = overdue + count('soon');
-    const undated = count('missing') + count('invalid');
-    const runMinutes = this.allScenarios.reduce((sum, s) => sum + (parseInt(s.duration) || 0), 0);
-    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  // "Needs your attention": a row per kind of thing to look at, most urgent
+  // first, each a link to the view that shows it. Rows with nothing in them
+  // are left out; with none left, a calm "All clear".
+  attentionItems() {
+    const today = simRules.todayIso();
+    const bucketOf = (s) => simRules.reviewBucket(s.nextReviewDue, today);
+    const live = this.allScenarios.filter(s => s.status !== 'draft');
+    const byDue = (a, b) => String(simRules.readDate(a.nextReviewDue).iso || '').localeCompare(String(simRules.readDate(b.nextReviewDue).iso || ''));
+    const names = (list) => !list.length ? ''
+      : list.length === 1 ? list[0].title
+      : list.length === 2 ? `${list[0].title}, ${list[1].title}`
+      : `${list[0].title}, ${list[1].title} and ${list.length - 2} more`;
+    const overdue = live.filter(s => bucketOf(s) === 'overdue').sort(byDue);
+    const due30 = live.filter(s => bucketOf(s) === 'due30').sort(byDue);
+    const undated = live.filter(s => bucketOf(s) === 'undated');
+    const drafts = this.allScenarios.filter(s => s.status === 'draft');
+    const assigned = new Set(this.allProgrammes.flatMap(p => Array.isArray(p.scenarioIds) ? p.scenarioIds : []));
+    const loose = live.filter(s => !assigned.has(s.id));
+    const shortDate = (v) => { const d = simRules.readDate(v); return d.iso ? new Date(`${d.iso}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''; };
+    const oldest = drafts.map(d => d.review?.createdAt || d.createdAt).filter(Boolean).sort()[0];
+    const weeks = oldest ? Math.floor((Date.now() - new Date(oldest).getTime()) / (7 * 864e5)) : null;
+    const started = weeks == null ? 'Waiting to be marked ready for use'
+      : weeks < 1 ? 'Oldest started this week'
+      : `Oldest started ${weeks} week${weeks === 1 ? '' : 's'} ago`;
+    return [
+      { key: 'overdue', n: overdue.length, label: overdue.length === 1 ? 'Review overdue' : 'Reviews overdue', tone: 'danger',
+        sub: overdue.length === 1 ? `${overdue[0].title} · due ${shortDate(overdue[0].nextReviewDue)}` : names(overdue),
+        click: 'components.openReviews', arg: 'overdue' },
+      { key: 'due30', n: due30.length, label: 'Reviews due in 30 days', tone: 'warning', sub: names(due30), click: 'components.openReviews', arg: 'due30' },
+      { key: 'undated', n: undated.length, label: 'No valid review date', tone: 'warning', sub: names(undated), click: 'components.openReviews', arg: 'undated' },
+      { key: 'drafts', n: drafts.length, label: 'Drafts awaiting sign-off', sub: started, click: 'components.focusDrafts' },
+      { key: 'loose', n: loose.length, label: 'Not in a programme', sub: 'Only reachable from the full library', click: 'app.openOrganiserUnassigned' }
+    ].filter(r => r.n > 0);
+  },
 
-    // The review tile opens the Reviews page, filtered to what needs doing.
-    const reviewLink = (status, label) => `<button type="button" class="stat-link" data-click="components.openReviews" data-arg="${status}">${label} <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>`;
-    // Each figure sits beside an icon square; the review tile keeps its
-    // status colour in the figure and words, never in the icon alone.
-    const icon = (name) => `<span class="stat-icon" aria-hidden="true"><i class="fa-solid ${name}"></i></span>`;
-    const reviewIcon = icon('fa-calendar-check');
-    let reviewTile;
-    if (due > 0) {
-      reviewTile = `
-      <div class="stat-tile stat-warn">
-        ${reviewIcon}
-        <div class="stat-text">
-          ${reviewLink(overdue ? 'overdue' : 'due30', overdue ? 'See overdue reviews' : 'See reviews')}
-          <span class="stat-label">Review due within ${this.REVIEW_SOON_DAYS} days${overdue ? ` · ${overdue} overdue` : ''}${undated ? ` · ${plural(undated, 'scenario')} without a valid date` : ''}</span>
-          <span class="stat-value">${due}</span>
-        </div>
+  renderAttention() {
+    const box = document.getElementById('dashboard-attention');
+    if (!box) return;
+    const rows = this.allScenarios.length ? this.attentionItems() : [];
+    const head = `
+      <div class="attention-head">
+        <h2 class="attention-title" id="attention-title">Needs your attention</h2>
+        <button type="button" class="attention-link" data-click="components.openReviews">Open reviews <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
       </div>`;
-    } else if (undated > 0) {
-      reviewTile = `
-      <div class="stat-tile stat-attention">
-        ${reviewIcon}
-        <div class="stat-text">
-          ${reviewLink('undated', 'See reviews')}
-          <span class="stat-label">${undated === 1 ? 'Scenario has' : 'Scenarios have'} no valid review date</span>
-          <span class="stat-value">${undated}</span>
-        </div>
+    if (!rows.length) {
+      box.innerHTML = `${head}
+      <div class="attention-clear">
+        <span class="attention-clear-icon" aria-hidden="true"><i class="fa-solid fa-circle-check"></i></span>
+        <p><strong>All clear</strong><span>${this.allScenarios.length ? 'Every review is in date and every scenario is in a programme.' : 'Nothing to look at until the library has scenarios.'}</span></p>
       </div>`;
-    } else {
-      reviewTile = `
-      <div class="stat-tile stat-ok">
-        ${reviewIcon}
-        <div class="stat-text">
-          ${this.allScenarios.length ? reviewLink('all', 'Review schedule') : ''}
-          <span class="stat-label">${this.allScenarios.length ? `Nothing due in ${this.REVIEW_SOON_DAYS} days` : 'No scenarios to review yet'}</span>
-          <span class="stat-value"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> All current</span>
-        </div>
-      </div>`;
+      return;
     }
+    box.innerHTML = `${head}
+      <ul class="attention-list">
+        ${rows.map(r => `
+        <li>
+          <button type="button" class="attention-row attention-${r.key}${r.key === 'overdue' ? ' is-urgent' : ''}" data-click="${r.click}"${r.arg ? ` data-arg="${r.arg}"` : ''}>
+            <span class="attention-n${r.tone ? ` tone-${r.tone}` : ''}">${r.n}</span>
+            <span class="attention-text">
+              <span class="attention-label">${esc(r.label)}</span>
+              <span class="attention-sub">${esc(r.sub)}</span>
+            </span>
+            ${r.key === 'overdue' ? '<span class="badge badge-danger">Overdue</span>' : '<i class="fa-solid fa-chevron-right attention-go" aria-hidden="true"></i>'}
+          </button>
+        </li>`).join('')}
+      </ul>`;
+  },
 
-    strip.innerHTML = `
-      <div class="stat-tile">
-        ${icon('fa-file-medical')}
-        <div class="stat-text">
-          <span class="stat-label">Scenarios in the library</span>
-          <span class="stat-value">${this.allScenarios.length}</span>
-        </div>
-      </div>
-      <div class="stat-tile">
-        ${icon('fa-graduation-cap')}
-        <div class="stat-text">
-          <span class="stat-label">Programmes</span>
-          <span class="stat-value">${this.allProgrammes.length}</span>
-        </div>
-      </div>
-      <div class="stat-tile" title="The scenario run times added up, each scenario counted once. Debrief and prebrief are not included.">
-        ${icon('fa-stopwatch')}
-        <div class="stat-text">
-          <span class="stat-label">Scenario run time, all scenarios</span>
-          <span class="stat-value">${runMinutes}<span class="stat-unit">min</span></span>
-        </div>
-      </div>
-      ${reviewTile}
-    `;
+  // From the attention panel: bring the Drafts section into view.
+  focusDrafts() {
+    const box = document.getElementById('dashboard-drafts');
+    const title = document.getElementById('drafts-title');
+    if (!box || box.hidden || !title) return;
+    title.setAttribute('tabindex', '-1');
+    title.focus({ preventScroll: true });
+    box.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  },
+
+  // The hero's ECG trace: a P wave, QRS and T wave every 200 units across a
+  // 1400 × 80 box. Decoration; drawn once on arrival.
+  renderHeroTrace() {
+    const path = document.getElementById('hero-trace-path');
+    if (!path || path.getAttribute('d')) return;
+    const y = 56;
+    let d = `M0 ${y}`;
+    for (let x = 0; x < 1400; x += 200) {
+      d += ` L${x + 40} ${y} Q${x + 52} ${y - 10} ${x + 64} ${y} L${x + 80} ${y} L${x + 86} ${y + 6} L${x + 94} ${y - 44} L${x + 102} ${y + 14} L${x + 108} ${y} L${x + 130} ${y} Q${x + 148} ${y - 16} ${x + 166} ${y} L${x + 200} ${y}`;
+    }
+    path.setAttribute('d', d);
   },
 
   // --- 1. DASHBOARD: PROGRAMME CARDS ---
@@ -237,6 +294,20 @@ const components = {
   programmeScenarios(prog) {
     const ids = Array.isArray(prog?.scenarioIds) ? prog.scenarioIds : [];
     return this.allScenarios.filter(s => ids.includes(s.id));
+  },
+
+  // A list's readiness for a programme cover: not ready (draft or
+  // incomplete) first, then review overdue, due soon, and the rest ready.
+  readinessCounts(scenarios) {
+    const r = { ready: 0, due: 0, overdue: 0, notReady: 0 };
+    for (const s of scenarios) {
+      if (s.status === 'draft' || s.state !== 'ready') { r.notReady++; continue; }
+      const { state } = simRules.reviewStatus(s.nextReviewDue);
+      if (state === 'overdue') r.overdue++;
+      else if (state === 'soon') r.due++;
+      else r.ready++;
+    }
+    return r;
   },
 
   minutesOf(scenarios) {
@@ -250,11 +321,12 @@ const components = {
 
   renderDashboard() {
     this.renderGreeting();
+    this.renderHeroTrace();
     this.renderDashboardStats();
+    this.renderAttention();
     this.renderRecent();
     this.renderDraftsPanel();
     this.renderProgrammeCards();
-    this.renderExplore();
     this.bindDashboardTools();
   },
 
@@ -287,7 +359,6 @@ const components = {
 
   openLibraryToolsMenu(anchor) {
     this.openMenu(anchor, [
-      { icon: 'fa-file-import', label: 'Import from iRIS…', onClick: () => irisImport.open() },
       { icon: 'fa-trash-can', label: 'Recycle bin', onClick: () => app.navigate('recycle-bin') },
       'sep',
       { icon: 'fa-download', label: 'Export library', onClick: () => this.exportBackup() },
@@ -323,6 +394,19 @@ const components = {
     return 'fa-file-medical';
   },
 
+  // A scenario's status as a pill with a word: Draft, Incomplete, or its
+  // review state (Review overdue, Due soon, Ready).
+  statusPill(s) {
+    if (s.status === 'draft' || s.state === 'draft') return '<span class="badge badge-draft">Draft</span>';
+    if (s.state === 'incomplete') return '<span class="badge badge-draft">Incomplete</span>';
+    const { state } = simRules.reviewStatus(s.nextReviewDue);
+    if (state === 'overdue') return '<span class="badge badge-danger">Review overdue</span>';
+    if (state === 'soon') return '<span class="badge badge-warning">Due soon</span>';
+    if (state === 'invalid') return '<span class="badge badge-warning">Date not valid</span>';
+    if (state === 'missing') return '<span class="badge badge-neutral">No review date</span>';
+    return '<span class="badge badge-success">Ready</span>';
+  },
+
   // The scenarios row under the hero: "Jump back in" with up to four
   // scenarios opened recently in this browser, or, before anything has been
   // opened here (a first sign-in), "Latest in the library" with the four most
@@ -341,7 +425,7 @@ const components = {
     }
     box.hidden = items.length === 0;
     if (!items.length) { box.innerHTML = ''; return; }
-    const programmesOf = (s) => this.allProgrammes.filter(p => Array.isArray(p.scenarioIds) && p.scenarioIds.includes(s.id));
+    const firstProgramme = (s) => this.allProgrammes.find(p => Array.isArray(p.scenarioIds) && p.scenarioIds.includes(s.id));
     box.innerHTML = `
       <section class="home-section" aria-labelledby="recent-title">
         <div class="home-section-head">
@@ -349,68 +433,41 @@ const components = {
             <h2 class="home-section-title" id="recent-title">${recent ? 'Jump back in' : 'Latest in the library'}</h2>
             <p class="home-section-sub">${recent ? 'Scenarios you opened recently on this device.' : 'The scenarios written most recently.'}</p>
           </div>
-          <button type="button" class="btn btn-ghost" data-click="components.openProgramme">All scenarios <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+          <button type="button" class="btn btn-secondary" data-click="components.openProgramme">All scenarios <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
         </div>
         <ul class="scn-tiles">
           ${items.map((s, i) => {
-            const progs = programmesOf(s);
-            const where = progs.length ? `${progs[0].name}${progs.length > 1 ? ` + ${progs.length - 1} more` : ''}` : 'Not in a programme';
+            const cat = this.programmeCategory(firstProgramme(s));
+            const sections = Array.isArray(s.sections) ? s.sections : [];
+            const done = sections.filter(x => x === 'complete').length;
+            const isDraft = s.status === 'draft';
+            const pct = sections.length ? Math.round((done / sections.length) * 100) : 0;
+            const foot = isDraft && sections.length ? `
+              <span class="scn-tile-foot scn-tile-progress">
+                <span class="scn-tile-row"><span>${done} of ${sections.length} sections</span><span class="mono">${pct}%</span></span>
+                <span class="scn-tile-bar" aria-hidden="true"><span style="width: ${pct}%"></span></span>
+              </span>` : `
+              <span class="scn-tile-foot">
+                <span class="scn-tile-row"><span class="scn-tile-modality">${esc(s.modality || 'Modality not stated')}</span><span class="mono" title="Scenario run time">${esc(String(parseInt(s.duration) || 0))} min</span></span>
+              </span>`;
             return `
           <li style="--i: ${i}">
             <button type="button" class="scn-tile" data-recent-scenario="${esc(s.id)}">
               <span class="scn-tile-top">
-                <span class="scn-tile-icon" aria-hidden="true"><i class="fa-solid ${this.modalityIcon(s.modality)}"></i></span>
-                <span class="scenario-code">${esc(s.code)}</span>
-                ${s.status === 'draft' ? '<span class="badge badge-warning">Draft</span>' : ''}
+                <span class="icon-square ${cat ? `cat-${esc(cat.color)}` : ''}" aria-hidden="true"><i class="fa-solid ${this.modalityIcon(s.modality)}"></i></span>
+                ${this.statusPill(s)}
               </span>
-              <span class="scn-tile-title">${esc(s.title)}</span>
-              <span class="scn-tile-meta"><i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> <span>${esc(where)}</span></span>
-              <span class="scn-tile-foot">
-                <span class="scn-tile-time">${esc(this.timingText(s))}</span>
-                <span class="scn-tile-go" aria-hidden="true"><i class="fa-solid fa-arrow-right"></i></span>
+              <span class="scn-tile-name">
+                <span class="scn-tile-code">${esc(s.code)}</span>
+                <span class="scn-tile-title">${esc(s.title)}</span>
               </span>
+              ${foot}
             </button>
           </li>`;
           }).join('')}
         </ul>
       </section>`;
     box.querySelectorAll('[data-recent-scenario]').forEach(b => b.addEventListener('click', () => this.viewScenarioDetail(b.dataset.recentScenario)));
-  },
-
-  // "Explore SimHub": every page this person can use, as a quiet card: an
-  // icon square, the page's name, one line on what it's for and an arrow.
-  renderExplore() {
-    const box = document.getElementById('dashboard-explore');
-    if (!box) return;
-    const features = [
-      { icon: 'fa-table-columns', name: 'Organiser', text: 'Arrange scenarios into programmes on a board or a matrix.', click: 'app.navigate', arg: 'planner' },
-      { icon: 'fa-calendar-check', name: 'Reviews', text: 'See which scenarios are due for review, and record reviews.', click: 'app.navigate', arg: 'reviews' },
-      { icon: 'fa-chart-line', name: 'Insights', text: 'Readiness, the review horizon and a year of activity.', click: 'app.navigate', arg: 'insights' },
-      { icon: 'fa-clipboard-list', name: 'Checklists', text: 'Questions for the technician and educator on the day.', click: 'app.navigate', arg: 'checklists' },
-      api.canCreateScenarios() && { icon: 'fa-pen-to-square', name: 'Scenario editor', text: 'Write a new scenario in eight guided steps.', click: 'app.navigate', arg: 'scenario-form-new' },
-      { icon: 'fa-book-open', name: 'Guide', text: 'Step-by-step help for every page, and a one-minute tour.', click: 'guide.openHome' },
-      api.isAdmin() && { icon: 'fa-user-gear', name: 'Users', text: 'Accounts, roles and who can edit each programme.', click: 'app.navigate', arg: 'admin-users' }
-    ].filter(Boolean);
-    box.innerHTML = `
-      <section class="home-section home-explore" aria-labelledby="explore-title">
-        <div class="home-section-head">
-          <div>
-            <h2 class="home-section-title" id="explore-title">Explore SimHub</h2>
-            <p class="home-section-sub">Everything you can do here, one tap away.</p>
-          </div>
-        </div>
-        <div class="feature-grid" data-count="${features.length}">
-          ${features.map((f, i) => `
-          <article class="panel feature-card" style="--i: ${i}">
-            <span class="feature-icon" aria-hidden="true"><i class="fa-solid ${f.icon}"></i></span>
-            <div class="feature-text">
-              <h3><button type="button" class="card-link" data-click="${f.click}"${f.arg ? ` data-arg="${f.arg}"` : ''}>${f.name}</button></h3>
-              <p>${f.text}</p>
-            </div>
-            <span class="feature-go" aria-hidden="true"><i class="fa-solid fa-arrow-right"></i></span>
-          </article>`).join('')}
-        </div>
-      </section>`;
   },
 
   // "F1" for "Foundation Year 1 Induction", "U5" for "Undergraduate Medicine
@@ -487,15 +544,18 @@ const components = {
     const first = String(api.user?.name || '').trim().split(/\s+/)[0];
     const greeting = document.getElementById('dash-greeting');
     const date = document.getElementById('dash-date');
-    if (greeting) greeting.textContent = `Good ${part}${first ? `, ${first}` : ''}`;
+    if (greeting) greeting.textContent = `Good ${part}${first ? `, ${first}` : ''}.`;
     if (date) date.textContent = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
     // One line on the library, in the reader's terms.
     const lede = document.getElementById('dash-lede');
     if (lede) {
       const n = this.allScenarios.length, p = this.allProgrammes.length;
       const count = (k, word) => `<strong>${k} ${word}${k === 1 ? '' : 's'}</strong>`;
+      const words = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
+      const k = n ? this.attentionItems().length : 0;
+      const look = k ? `${words[k] || k} thing${k === 1 ? ' needs' : 's need'} a look.` : 'Nothing needs a look right now.';
       lede.innerHTML = n || p
-        ? `Your library holds ${count(n, 'scenario')} in ${count(p, 'programme')}. Search it, or pick up below.`
+        ? `Your library holds ${count(n, 'scenario')} across ${count(p, 'programme')}. ${look}`
         : api.isAdmin() ? 'Your library is empty. Start with a scenario or a programme.'
         : 'Nothing is in the library yet. Scenarios appear here as your faculty add them.';
     }
@@ -546,20 +606,24 @@ const components = {
 
     const isAdmin = api.isAdmin();
     let order = 0;
-    // A programme card: a category-tinted cover with a typographic monogram
-    // and the category's name, then the name, description, totals and the
-    // first three scenarios. Admin actions sit in one ⋯ menu.
+    // A programme card: a 112px dotted cover in the category's tint, a white
+    // monogram tile overlapping the body, the category pill; then the name,
+    // description, the readiness bar with its words, and the totals.
     const cardFor = (p, q = '') => {
       const scenarios = this.programmeScenarios(p);
       const category = this.programmeCategory(p);
-      const shown = scenarios.slice(0, 3);
-      const more = scenarios.length - shown.length;
       const i = Math.min(order++, 8);
+      const r = this.readinessCounts(scenarios);
+      const run = this.hoursText(this.minutesOf(scenarios));
+      const segs = [['ready', r.ready], ['due', r.due], ['overdue', r.overdue], ['draft', r.notReady]].filter(([, n]) => n > 0);
+      const words = !scenarios.length ? 'No scenarios yet'
+        : r.ready === scenarios.length ? `All ${scenarios.length} ready for use`
+        : [[r.ready, 'ready'], [r.due, 'due soon'], [r.overdue, 'overdue'], [r.notReady, 'not ready']].filter(([n]) => n).map(([n, w]) => `<span>${n} ${w}</span>`).join('');
       return `
         <article class="panel programme-card ${category ? `has-category cat-${esc(category.color)}` : ''} ${isAdmin ? 'has-menu' : ''}" style="--i: ${i}">
           <div class="programme-cover">
             <span class="programme-monogram" aria-hidden="true">${esc(this.programmeMonogram(p.name))}</span>
-            ${category ? `<span class="programme-cat"><span class="cat-dot" aria-hidden="true"></span>${esc(category.name)}</span>` : ''}
+            ${category ? `<span class="programme-cat">${esc(category.name)}</span>` : ''}
           </div>
           ${isAdmin ? `
           <button type="button" class="icon-btn programme-card-menu" data-prog-menu="${esc(p.id)}" aria-label="Actions for ${esc(p.name)}" aria-haspopup="menu" aria-expanded="false" title="Open, edit or delete">
@@ -568,20 +632,16 @@ const components = {
           <div class="programme-card-body">
             <div class="programme-card-head">
               <h3><button class="card-link" data-click="components.openProgramme" data-arg="${esc(p.id)}">${q ? this.highlight(p.name, q) : esc(p.name)}</button></h3>
+              <p class="programme-card-desc">${p.description ? (q ? this.highlight(p.description, q) : esc(p.description)) : 'No description yet.'}</p>
             </div>
-            <p class="programme-card-desc">${p.description ? (q ? this.highlight(p.description, q) : esc(p.description)) : 'No description yet.'}</p>
-            <p class="programme-facts" title="Scenario run times, and whole sessions including debrief and prebrief, each scenario counted once">
-              <strong>${scenarios.length}</strong> scenario${scenarios.length === 1 ? '' : 's'}${scenarios.length ? ` <span aria-hidden="true">·</span> ${esc(this.timingText(scenarios))}` : ''}
+            <div class="programme-readiness">
+              ${segs.length ? `<span class="meter" aria-hidden="true">${segs.map(([k, n]) => `<span class="meter-${k}" style="flex: ${n}"></span>`).join('')}</span>` : ''}
+              <p class="programme-readiness-words">${words}</p>
+            </div>
+            <p class="programme-facts" title="Scenario run times added up, each scenario counted once">
+              <span>${scenarios.length} scenario${scenarios.length === 1 ? '' : 's'}</span>
+              ${scenarios.length ? `<span class="mono">${run.value} ${run.unit} run</span>` : ''}
             </p>
-            <ul class="programme-scenarios">
-              ${shown.map(s => `
-                <li class="programme-scenario-row">
-                  <span class="row-title"><span class="scenario-code">${esc(s.code)}</span> <span>${esc(s.title)}</span></span>
-                  <span class="text-xs muted nowrap" title="Scenario run time">${esc(s.duration)} min</span>
-                </li>
-              `).join('') || '<li class="empty-note programme-scenario-row">No scenarios assigned yet.</li>'}
-              ${more > 0 ? `<li class="programme-more">+ ${more} more</li>` : ''}
-            </ul>
           </div>
         </article>
       `;
@@ -669,8 +729,13 @@ const components = {
     const programmes = this.allProgrammes.filter(p => active === 'all' || categoryOf(p) === active)
       .sort((a, b) => String(a.name).localeCompare(String(b.name)));
     if (countEl) countEl.textContent = '';
-    const headCount = document.getElementById('programmes-count');
-    if (headCount) headCount.textContent = programmes.length ? String(programmes.length) : '';
+    const sub = document.getElementById('programmes-sub');
+    if (sub) {
+      const n = this.allProgrammes.length;
+      const cats = (this.allCategories || []).filter(c => this.allProgrammes.some(p => p.categoryId === c.id)).length;
+      sub.textContent = !n ? 'Teaching tracks that group scenarios.'
+        : `${n} programme${n === 1 ? '' : 's'}${cats > 1 ? `, grouped by category` : ''}. Choose one to see its scenarios.`;
+    }
 
     // "All" groups programmes under their categories (in category order)
     // when there's more than one group; a category tab shows just its programmes.
@@ -6111,6 +6176,7 @@ const components = {
       st.only = st.only === t.dataset.only ? null : t.dataset.only;
       this.clearPlannerSelection();
       this.renderPlanner();
+      app.syncUrl('planner', { replace: true });
       document.querySelector(`#planner-summary [data-only="${t.dataset.only}"]`)?.focus();
     });
 

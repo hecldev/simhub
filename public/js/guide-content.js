@@ -127,7 +127,7 @@ const GUIDE_TOPICS = [
         summary: 'The top bar, the home page, search, recently opened scenarios, links and the help button.',
         audience: 'all',
         view: ['dashboard'],
-        keywords: 'navigation menu top bar home dashboard tabs recent recently opened jump back in latest explore features bookmark link address back tour help',
+        keywords: 'navigation menu top bar home dashboard tabs recent recently opened jump back in latest needs attention all clear figures bookmark link address back tour help',
         related: ['search', 'programmes-browse', 'shortcuts'],
         body: `
 <h2 id="top-bar">The top bar</h2>
@@ -147,10 +147,11 @@ const GUIDE_TOPICS = [
 <p>The large search box on <strong>Home</strong> finds any scenario or programme. Press <kbd>/</kbd> to jump to it. See <a href="#/guide/search">Search the library</a>.</p>
 
 <h2 id="recent">Recently opened</h2>
+<h2 id="attention">Needs your attention</h2>
+<p>Beside the search, <strong>Needs your attention</strong> lists what to look at, most urgent first: reviews overdue, reviews due in the next 30 days, scenarios without a valid review date, drafts awaiting sign-off and scenarios not in a programme. Choose a row to open the list it counts. Rows with nothing in them are left out; when there’s nothing to look at it says <strong>All clear</strong>. Under it, four figures: scenarios in the library, how many are ready for use, how many reviews are in date, and the total scenario run time.</p>
+
 <p>Under the figures on the home page, <strong>Jump back in</strong> shows the last four scenarios you opened in this browser, one tap away, each with its code, programme and timings. They’re remembered on this device only. Until you’ve opened a scenario here, the row shows <strong>Latest in the library</strong> instead: the four scenarios written most recently.</p>
 
-<h2 id="explore">Explore SimHub</h2>
-<p>At the foot of the home page, <strong>Explore SimHub</strong> has a card for each page you can use (the Organiser, Reviews, Insights, Checklists, the Guide, and the scenario editor and Users for the roles that have them), each with an icon and a line on what it’s for. Select a card to open that page.</p>
 
 <h2 id="addresses">Every page has its own address</h2>
 <p>You can bookmark any page or send its address to a colleague: a programme, a scenario (including which tab is open), the editor, a filtered review list. Reloading keeps your place, and your browser’s Back and Forward buttons work as you’d expect.</p>
@@ -1034,7 +1035,7 @@ const GUIDE_TOPICS = [
 
 <h2 id="steps">Import</h2>
 <ol class="g-steps">
-  <li>On the home page, open the <strong>⋯</strong> library tools and choose <strong>Import from iRIS…</strong> (or use the button on a programme’s page).</li>
+  <li>On the home page, choose <strong>Import from iRIS</strong> under the search (or use the button on a programme’s page).</li>
   <li>Drop any number of PDFs on the drop zone, or select it to choose files.</li>
   <li>Check each row: what was read (title, patient, learners, phases and readings), and under <strong>Details</strong>, anything to check. Edit the code if needed.</li>
   <li>Choose a programme for each row, or one for all with <strong>Apply to all</strong>.</li>

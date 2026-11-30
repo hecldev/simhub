@@ -102,8 +102,8 @@ async function run() {
 
     // --- 2. Review status: missing dates are not "all current"
     console.log('\nReview status');
-    const stats = await page.$eval('#dashboard-stats', el => el.innerText);
-    check(!/All current/.test(stats), 'The dashboard does not claim all reviews are current when a date is missing');
+    const attention = await page.$eval('#dashboard-attention', el => el.innerText);
+    check(!/All clear/.test(attention) && /No valid review date/.test(attention), 'The home page does not claim all is clear when a review date is missing');
     await page.evaluate(() => components.openProgramme('prog_uxqa_a'));
     await wait(400);
     check(/Review overdue/.test(await page.$eval('#scenarios-list', el => el.innerText)), 'An overdue ISO review date shows as overdue');

@@ -35,6 +35,8 @@
   /* Glass — translucent fills that sit on night only */
   --glass-fill:          oklch(100% 0 0 / 0.07);
   --glass-fill-quiet:    oklch(100% 0 0 / 0.06);      /* glass buttons */
+  --glass-row:           oklch(100% 0 0 / 0.03);      /* rows inside a glass panel (they stack on its fill) */
+  --glass-row-hover:     oklch(100% 0 0 / 0.05);
   --glass-rule:          oklch(100% 0 0 / 0.12);
   --glass-rule-strong:   oklch(100% 0 0 / 0.16);      /* glass button border */
   --glass-blur:          blur(14px);

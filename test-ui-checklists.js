@@ -74,8 +74,7 @@ async function run() {
     await page.waitForSelector('#view-dashboard.active');
     const navTab = await page.$('#nav-btn-checklists');
     check(!!navTab, 'Checklists is in the top bar for Read-Only users');
-    const explore = await page.evaluate(() => [...document.querySelectorAll('#dashboard-explore')].some(b => /Checklists/.test(b.textContent)));
-    check(explore, 'Explore SimHub has a Checklists card');
+    check(await page.$eval('#nav-btn-checklists', b => b.offsetParent !== null && /Checklists/.test(b.textContent)), 'The Checklists tab is visible and named');
     await page.click('#nav-btn-checklists');
     await page.waitForSelector('.cl-sheet.is-shown .cl-question');
     check(await hash() === '#/checklists', 'The page has its own address');

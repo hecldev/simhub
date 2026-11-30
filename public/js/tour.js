@@ -133,7 +133,7 @@ const tour = {
         view: 'dashboard',
         target: () => document.getElementById('dashboard-sidebar'),
         title: 'Library tools',
-        body: `<p>Start a new scenario or programme here. The <strong>⋯</strong> button holds the <strong>Recycle bin</strong>, which restores deleted scenarios, and <strong>Export library</strong>, which saves a full backup you can import later.</p>`
+        body: `<p>Start a programme or import iRIS briefings here. The <strong>⋯</strong> button holds the <strong>Recycle bin</strong>, which restores deleted scenarios, and <strong>Export library</strong>, which saves a full backup you can import later.</p>`
       },
       sample && {
         id: 'scenario',
