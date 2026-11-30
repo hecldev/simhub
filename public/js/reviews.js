@@ -465,6 +465,8 @@ Object.assign(components, {
     }
     if (this.canCopyScenarios()) items.push({ label: 'Copy…', icon: 'fa-copy', onClick: () => this.openCopyModal([sid]) });
     items.push('sep', { label: 'All reviews', icon: 'fa-calendar-check', onClick: () => this.openReviews() });
+    // Last, apart: moving it to the recycle bin (it can be restored there).
+    if (canEdit) items.push('sep', { label: 'Move to recycle bin', icon: 'fa-trash-can', danger: true, onClick: () => this.deleteScenario(sid) });
     this.openMenu(anchor, items);
   },
 

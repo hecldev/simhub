@@ -116,7 +116,7 @@ const GUIDE_TOPICS = [
 
 <h2 id="editors">How Editors work</h2>
 <p>An Editor can change scenarios only in the programmes an Admin has assigned to them. Everywhere else they read, like a Read-Only user. That suits course leads who look after their own content.</p>
-<p>If you’re an Editor and can’t see <strong>Edit</strong> on a scenario, it isn’t in one of your programmes. Ask an Admin to add you to that programme.</p>
+<p>If you’re an Editor and can’t see <strong>Edit scenario</strong> on a scenario, it isn’t in one of your programmes. Ask an Admin to add you to that programme.</p>
 
 <h2 id="change-role">Changing someone’s role</h2>
 <p>Only Admins can change roles, on the <strong>Users</strong> page. See <a href="#/guide/users">Add and manage users</a>.</p>`
@@ -264,7 +264,7 @@ const GUIDE_TOPICS = [
 <h2 id="actions">What you can do from here</h2>
 <ul>
   <li><strong>Download PDF</strong> saves the tab you’re looking at.</li>
-  <li><strong>Edit</strong> and <strong>Delete</strong> appear if you can change this scenario.</li>
+  <li><strong>Edit scenario</strong> appears if you can change this scenario, and <strong>Move to recycle bin</strong> is at the foot of the <strong>⋯</strong> menu.</li>
   <li>The <strong>⋯</strong> menu holds <strong>Review history</strong>, and for editors <strong>Record review…</strong>, <strong>Change due date…</strong>, <strong>Rename…</strong> and <strong>Copy…</strong>.</li>
 </ul>`
       },

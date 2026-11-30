@@ -1526,14 +1526,14 @@ const components = {
       document.getElementById('btn-detail-back-label').innerText = this.detailReturnView === 'programme'
         ? (backProg ? backProg.name : 'All scenarios')
         : this.detailReturnView === 'planner' ? 'Organiser'
-        : this.detailReturnView === 'reviews' ? 'Reviews' : 'Programmes';
+        : this.detailReturnView === 'reviews' ? 'Reviews' : 'Home';
 
       const pdfBtn = document.getElementById('btn-export-pdf');
       if (pdfBtn) pdfBtn.onclick = () => this.exportScenarioToPDF(id);
 
-      // Edit/Delete are shown per-scenario: Admins for all, Editors only for
-      // scenarios in their allocated programmes. This overrides the blanket
-      // role gating applied at login for these two buttons.
+      // Edit (and Move to recycle bin, in the ⋯ menu) are per-scenario:
+      // Admins for all, Editors only for scenarios in their allocated
+      // programmes. This overrides the blanket role gating applied at login.
       const canEdit = this.canEditScenario(id);
       const editBtn = document.getElementById('btn-edit-scenario');
       if (editBtn) {
@@ -1545,12 +1545,6 @@ const components = {
       const moreBtn = document.getElementById('btn-detail-more');
       if (moreBtn) moreBtn.onclick = () => this.openDetailMenu(moreBtn, id);
 
-      const deleteBtn = document.getElementById('btn-delete-scenario');
-      if (deleteBtn) {
-        deleteBtn.onclick = () => this.deleteScenario(id);
-        deleteBtn.style.display = canEdit ? '' : 'none';
-        if (canEdit) deleteBtn.removeAttribute('disabled');
-      }
 
       const kit = this.scenarioDocKit(raw);
       const { techOutcomes, nonTechOutcomes, facilitators, SPs, equipment, medications, progression, rawPhases, trendNote,
@@ -2146,29 +2140,31 @@ const components = {
     // Status: draft / incomplete / ready, from the shared rules.
     const state = stateOverride || simRules.scenarioState(raw);
     const { missing } = simRules.readiness(raw);
+    // Status pills: a dot and a word.
     const statusBadge = {
-      draft: '<span class="badge badge-draft"><i class="fa-regular fa-file-lines" aria-hidden="true"></i> Draft</span>',
-      incomplete: '<span class="badge badge-warning"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Incomplete</span>',
-      ready: '<span class="badge badge-success"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Ready for use</span>'
+      draft: '<span class="badge badge-draft">Draft</span>',
+      incomplete: '<span class="badge badge-draft">Incomplete</span>',
+      ready: '<span class="badge badge-success">Ready for use</span>'
     }[state];
     const reviewDue = simRules.reviewStatus(raw.nextReviewDue);
-    const reviewNote = reviewDue.state === 'overdue' ? ' <span class="badge badge-danger"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> Overdue</span>'
-      : reviewDue.state === 'soon' ? ' <span class="badge badge-warning"><i class="fa-solid fa-clock" aria-hidden="true"></i> Due soon</span>'
-      : reviewDue.state === 'invalid' ? ' <span class="badge badge-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Not a valid date</span>' : '';
+    const reviewNote = reviewDue.state === 'overdue' ? ' <span class="badge badge-danger">Review overdue</span>'
+      : reviewDue.state === 'soon' ? ' <span class="badge badge-warning">Due soon</span>'
+      : reviewDue.state === 'invalid' ? ' <span class="badge badge-warning">Not a valid date</span>' : '';
 
+    // Code, title and kicker, then one line under the title: the status
+    // pill, the version and the review dates (and a pill when a review is due).
+    const reviewer = simRules.lastReviewer(raw);
     const docHeader = (kicker) => `
         <header class="doc-header">
-          <div>
-            <span class="scenario-code">${scenario.code}</span>
-            <h1 class="doc-title">${scenario.title}</h1>
-            <p class="doc-kicker">${kicker}</p>
-          </div>
-          <dl class="doc-governance">
-            <dt>Status</dt><dd>${statusBadge}</dd>
-            <dt>Version</dt><dd>${scenario.version || '—'}</dd>
-            <dt>Last reviewed</dt><dd>${esc(simRules.formatDate(raw.lastReviewed, 'Not entered'))}${simRules.lastReviewer(raw) ? `<span class="doc-gov-sub">by ${esc(simRules.lastReviewer(raw))}</span>` : ''}</dd>
-            <dt>Review due</dt><dd>${esc(simRules.formatDate(raw.nextReviewDue, 'Not entered'))}${reviewNote}</dd>
-          </dl>
+          <span class="scenario-code doc-code">${scenario.code}</span>
+          <h1 class="doc-title">${scenario.title}</h1>
+          <p class="doc-kicker">${kicker}</p>
+          <p class="doc-governance">
+            <span class="doc-gov-item doc-gov-status"><span class="sr-only">Status: </span>${statusBadge}</span>
+            <span class="doc-gov-item">Version <strong>${scenario.version || '—'}</strong></span>
+            <span class="doc-gov-item">Last reviewed <strong>${esc(simRules.formatDate(raw.lastReviewed, 'not entered'))}</strong>${reviewer ? ` by ${esc(reviewer)}` : ''}</span>
+            <span class="doc-gov-item">Review due <strong>${esc(simRules.formatDate(raw.nextReviewDue, 'not entered'))}</strong>${reviewNote}</span>
+          </p>
         </header>`;
 
     return {
@@ -2314,15 +2310,15 @@ const components = {
 
   async deleteScenario(id) {
     const ok = await app.confirm({
-      title: 'Delete this scenario?',
-      message: 'It will be moved to the recycle bin, where an Admin can restore it or erase it permanently.',
-      confirmText: 'Delete Scenario',
+      title: 'Move this scenario to the recycle bin?',
+      message: 'An Admin can restore it from the recycle bin, or erase it permanently.',
+      confirmText: 'Move to recycle bin',
       danger: true
     });
     if (!ok) return;
     try {
       await api.deleteScenario(id);
-      app.showToast('Scenario deleted successfully.', 'success');
+      app.showToast('Moved to the recycle bin.', 'success');
       await this.init(); // reload lists
       app.navigate('dashboard');
     } catch (err) {
@@ -7172,7 +7168,7 @@ const components = {
 
   // Blocks that must not be cut by a page break. Multi-column grids are kept
   // whole as units: a spacer placed inside one would become a grid cell.
-  PDF_KEEP_TOGETHER: ['.doc-header', '.draft-banner', '.detail-section-header', '.brief-title', '.doc-subhead', '.phase-head',
+  PDF_KEEP_TOGETHER: ['.doc-header', '.draft-banner', '.detail-section-header', '.brief-title', '.brief-subhead', '.brief-sub', '.doc-subhead', '.phase-head',
     '.phase-trigger', '.presenting', '.patient-card', '.sbar-row', '.doc-stats', '.fact-grid', '.vitals-row', '.trend',
     '.phase-track', '.outcomes-grid', '.split-2', '.debrief-phase', '.debrief-guidance', '.meta-table tr', '.check-list li',
     '.block-title', '.debrief-phase h4'],

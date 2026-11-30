@@ -642,7 +642,7 @@
       <section id="view-scenario-detail" class="view-section">
         <div class="page-header divided">
           <button class="btn btn-ghost" id="btn-detail-back" data-click="components.backFromDetail">
-            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> <span id="btn-detail-back-label">Programmes</span>
+            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> <span id="btn-detail-back-label">Home</span>
           </button>
           <div class="view-switch" id="detail-view-switch" role="tablist" aria-label="Scenario view">
             <button class="view-switch-btn" role="tab" id="detail-tab-brief" data-view="brief" aria-controls="detail-panel-brief">
@@ -662,19 +662,17 @@
             <!-- Visibility is owned per-scenario by viewScenarioDetail (Admins
                  always; Editors only for scenarios in their programmes), not the
                  blanket admin-only sweep, so they aren't class="admin-only". -->
-            <button class="btn btn-danger" id="btn-delete-scenario" style="display: none;">
-              <i class="fa-solid fa-trash" aria-hidden="true"></i> Delete
-            </button>
-            <button class="btn btn-secondary" id="btn-edit-scenario" style="display: none;">
-              <i class="fa-solid fa-pen" aria-hidden="true"></i> Edit
-            </button>
-            <button class="icon-btn" id="btn-detail-more" aria-label="More actions" aria-haspopup="menu" aria-expanded="false" title="Reviews, copy and rename">
+            <!-- Move to recycle bin lives at the foot of the ⋯ menu. -->
+            <button class="icon-btn" id="btn-detail-more" aria-label="More actions" aria-haspopup="menu" aria-expanded="false" title="Reviews, copy, rename and more">
               <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
             </button>
             <button class="btn btn-secondary" id="btn-export-pdf" aria-describedby="pdf-export-hint">
               <i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i> <span class="btn-pdf-label">Download PDF</span>
             </button>
             <span class="sr-only" id="pdf-export-hint">Downloads the open view, Brief or Full document, as a PDF file.</span>
+            <button class="btn btn-primary" id="btn-edit-scenario" style="display: none;">
+              <i class="fa-solid fa-pen" aria-hidden="true"></i> Edit scenario
+            </button>
           </div>
         </div>
 

@@ -1917,50 +1917,50 @@ mark { background: var(--color-warning-tint); color: inherit; border-radius: 3px
   border-radius: var(--radius-xl);
 }
 
+/* Document header: mono code, title, kicker, then one line of governance
+   (status pill · version · last reviewed · review due), above a hairline. */
 .doc-header {
   display: flex;
-  justify-content: space-between;
+  flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-lg);
-  flex-wrap: wrap;
   padding-bottom: var(--space-lg);
   margin-bottom: var(--space-sm);
   border-bottom: 1px solid var(--color-rule);
 }
-.doc-header > div { min-width: 0; }
+.doc-header .doc-code {
+  padding: 0;
+  background: none;
+  font-size: var(--text-sm);
+  color: var(--color-ink-2);
+}
 .doc-title {
   font-size: var(--text-3xl);
   font-weight: 700;
   letter-spacing: -0.032em;
   line-height: 1.08;
-  margin-top: var(--space-sm);
+  margin-top: var(--space-2xs);
   overflow-wrap: anywhere;
+  max-width: 100%;
 }
 .doc-kicker {
   margin-top: var(--space-2xs);
   font-size: var(--text-md);
   color: var(--color-ink-2);
 }
-
-/* Governance: a quiet metadata row, label over value, divided by hairlines */
 .doc-governance {
-  display: grid;
-  grid-template-rows: auto auto;
-  grid-auto-flow: column;
-  grid-auto-columns: auto;
-  column-gap: 0;
-  row-gap: 2px;
-  align-self: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs) 0;
+  margin-top: var(--space-md);
   font-size: var(--text-sm);
+  color: var(--color-ink-2);
+  max-width: none;
 }
-.doc-governance dt,
-.doc-governance dd { padding: 0 var(--space-md); }
-.doc-governance dt:not(:first-of-type),
-.doc-governance dd:not(:first-of-type) { border-left: 1px solid var(--color-rule); }
-.doc-governance dt:first-of-type,
-.doc-governance dd:first-of-type { padding-left: 0; }
-.doc-governance dt { font-size: var(--text-xs); color: var(--color-ink-3); }
-.doc-governance dd { font-weight: 600; font-variant-numeric: tabular-nums; }
+.doc-gov-item { display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--space-sm); font-variant-numeric: tabular-nums; }
+.doc-gov-item:first-child { padding-left: 0; }
+.doc-gov-item + .doc-gov-item { border-left: 1px solid var(--color-rule); }
+.doc-gov-item strong { font-weight: 600; color: var(--color-ink); }
 
 /* Section key: each group's colour (tokens.css "Section key") appears as a
    small square marker in a tinted header band, and as the TOC dot. */
@@ -5046,12 +5046,8 @@ body.pdf-printing .detail-doc { border: 0 !important; padding: 0 !important; box
 body.pdf-printing .view-section.active { animation: none !important; }
 body.pdf-printing .brief-wrap { max-width: none; }
 body.pdf-printing .trend-grid { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
-/* In a PDF the title gets the full width and the governance row (status,
-   version, review dates) sits under it, as on screen. */
-body.pdf-printing .doc-header > div { flex: 1 1 100%; }
-body.pdf-printing .doc-header > div { min-width: 0; }
+/* In a PDF the title is smaller; the governance line sits under it, as on screen. */
 body.pdf-printing .doc-title { font-size: var(--text-xl); }
-body.pdf-printing .doc-governance { flex: none; }
 body.pdf-printing .phase-card,
 body.pdf-printing .sbar-row,
 body.pdf-printing .sbar-card,
@@ -5169,7 +5165,6 @@ body.pdf-printing .card-inset { break-inside: avoid; }
 .stat-link:hover { color: var(--color-accent-hover); text-decoration: underline; }
 
 /* Scenario document: "by <reviewer>" under the last-reviewed date */
-.doc-gov-sub { display: block; font-size: var(--text-xs); font-weight: 400; color: var(--color-ink-2); }
 
 /* Dialogs */
 .modal-card.is-wide { width: min(780px, 100%); }
@@ -6421,6 +6416,27 @@ input.import-code[type="text"] { width: 100%; min-width: 11rem; min-height: 40px
 /* Print: every checklist, each on its own A4 page, without the app around it. */
 @media print {
   @page { size: A4; margin: 16mm 16mm 14mm; }
+  /* A scenario prints as its document only (Brief or Full), as the PDF
+     export does: no top bar, tabs, actions, contents or page canvas. */
+  body:has(#view-scenario-detail.active) { background: #fff; }
+  body:has(#view-scenario-detail.active) :is(.app-header, .skip-link, #view-scenario-detail > .page-header, .detail-toc, .doc-jumpbar, .back-to-top, #toast-container, .draft-banner .btn, .trend-tip) { display: none !important; }
+  body:has(#view-scenario-detail.active) .app-container { display: block; min-height: 0; }
+  body:has(#view-scenario-detail.active) main { padding: 0 !important; max-width: none !important; }
+  body:has(#view-scenario-detail.active) .view-section.active { animation: none !important; }
+  body:has(#view-scenario-detail.active) .detail-layout { display: block !important; }
+  body:has(#view-scenario-detail.active) .detail-doc { border: 0 !important; padding: 0 !important; box-shadow: none !important; border-radius: 0 !important; }
+  body:has(#view-scenario-detail.active) .brief-wrap { max-width: none; }
+  body:has(#view-scenario-detail.active) .doc-title { font-size: 22pt; }
+  /* Print evaluates the page's media queries at paper width (~670px), so
+     restore the desktop grids the document is designed around. */
+  body:has(#view-scenario-detail.active) .brief-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: var(--space-md); }
+  body:has(#view-scenario-detail.active) .brief-grid .brief-block + .brief-block { margin-top: 0; }
+  body:has(#view-scenario-detail.active) .vitals-row { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; }
+  body:has(#view-scenario-detail.active) .trend-grid { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)) !important; }
+  body:has(#view-scenario-detail.active) .fact-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  body:has(#view-scenario-detail.active) :is(.phase-card, .sbar-row, .patient-card, .fact, .doc-stats, .vitals-row, .phase-track, .trend, .card-inset, .doc-header) { break-inside: avoid; }
+  body:has(#view-scenario-detail.active) :is(.detail-section-header, .brief-title, .brief-subhead, .block-title) { break-after: avoid; break-inside: avoid; }
+  body:has(#view-scenario-detail.active) * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body.cl-printing { background: #fff; }
   body.cl-printing .app-header,
   body.cl-printing #view-checklists > .page-header,

@@ -106,8 +106,10 @@ async function run() {
       
       // Clean up the created test scenario
       console.log('Cleaning up: Deleting UI test scenario...');
-      const deleteBtn = await page.waitForSelector('#btn-delete-scenario');
-      await deleteBtn.click();
+      // Move to recycle bin is the last item of the ⋯ menu.
+      await page.click('#btn-detail-more');
+      const binItem = await page.waitForSelector('xpath/.//*[contains(@class,"popover-item")][contains(., "Move to recycle bin")]');
+      await binItem.click();
 
       // Accept the styled in-app confirmation dialog
       const confirmBtn = await page.waitForSelector('#confirm-accept-btn', { timeout: 5000 });
