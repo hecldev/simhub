@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>SimHub home – design reference</title>
+<!-- Design reference for the SimHub home page. Example data only. Not production code: inline styles are for the mockup; implement with tokens.css and style.css. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&amp;family=Geist+Mono:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:oklch(45% 0.095 196)}a:hover{color:oklch(38% 0.095 196)}
+</style>
+</head>
+<body>
+<div style="font-family: Geist, system-ui, sans-serif; color: oklch(20% 0.012 250); background: oklch(97.6% 0.004 230); min-height: 1600px; -webkit-font-smoothing: antialiased">
+
+<header style="position: sticky; top: 0; z-index: 5; padding: 16px 24px 0">
+<div style="max-width: 1296px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 8px 8px 8px 16px; border-radius: 999px; background: oklch(100% 0 0 / 0.78); backdrop-filter: blur(18px) saturate(1.4); border: 1px solid oklch(90% 0.006 240); box-shadow: 0 1px 0 oklch(100% 0 0) inset, 0 8px 24px -12px oklch(25% 0.03 240 / 0.18)">
+<div style="display: flex; align-items: center; gap: 10px">
+<div style="width: 32px; height: 32px; border-radius: 10px; background: oklch(45% 0.095 196); box-shadow: 0 0 0 1px oklch(38% 0.09 196) inset, 0 4px 10px -4px oklch(45% 0.12 196 / 0.6); display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-5 4 10 2-5h6"></path></svg>
+</div>
+<span style="font-weight: 700; font-size: 17px; letter-spacing: -0.025em">SimHub</span>
+</div>
+<nav aria-label="Main" style="flex: 1 1 auto; display: flex; justify-content: center">
+<div style="display: flex; flex-wrap: wrap; gap: 2px; padding: 4px; border-radius: 999px; background: oklch(95% 0.005 240)">
+<a href="#" aria-current="page" style="text-decoration: none; color: oklch(20% 0.012 250); background: white; box-shadow: 0 1px 2px oklch(25% 0.03 240 / 0.12), 0 0 0 1px oklch(91% 0.005 240); padding: 8px 18px; border-radius: 999px; font-weight: 600; font-size: 14px">Home</a>
+<a href="#" style="text-decoration: none; color: oklch(42% 0.012 250); padding: 8px 18px; border-radius: 999px; font-weight: 500; font-size: 14px">Library</a>
+<a href="#" style="text-decoration: none; color: oklch(42% 0.012 250); padding: 8px 18px; border-radius: 999px; font-weight: 500; font-size: 14px">Reviews</a>
+<a href="#" style="text-decoration: none; color: oklch(42% 0.012 250); padding: 8px 18px; border-radius: 999px; font-weight: 500; font-size: 14px">Insights</a>
+<a href="#" style="text-decoration: none; color: oklch(42% 0.012 250); padding: 8px 18px; border-radius: 999px; font-weight: 500; font-size: 14px">Checklists</a>
+</div>
+</nav>
+<div style="display: flex; align-items: center; gap: 8px">
+<button type="button" aria-label="Guide and help" style="width: 40px; height: 40px; border-radius: 999px; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="oklch(42% 0.012 250)" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.4"></path><path d="M12 17h.01"></path></svg>
+</button>
+<button type="button" style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px 0 14px; border: 0; border-radius: 999px; background: oklch(20% 0.012 250); color: white; font: 600 14px Geist, sans-serif; cursor: pointer; box-shadow: 0 6px 14px -6px oklch(20% 0.02 250 / 0.5)">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>New scenario</button>
+<button type="button" aria-label="Account menu: Tom Wright" style="width: 40px; height: 40px; border-radius: 999px; border: 0; padding: 0; background: oklch(93% 0.04 196); box-shadow: 0 0 0 2px white, 0 0 0 3.5px oklch(70% 0.09 196); font: 600 13px Geist, sans-serif; color: oklch(25% 0.04 196); cursor: pointer">TW</button>
+</div>
+</div>
+</header>
+
+<main style="max-width: 1296px; margin: 0 auto; padding: 28px 24px 80px; display: flex; flex-direction: column; gap: 56px">
+
+<section style="position: relative; overflow: hidden; border-radius: 32px; background-color: oklch(22% 0.03 220); background-image: linear-gradient(oklch(100% 0 0 / 0.045) 1px, transparent 1px), linear-gradient(90deg, oklch(100% 0 0 / 0.045) 1px, transparent 1px); background-size: 28px 28px; color: oklch(97% 0.006 210); box-shadow: 0 30px 60px -30px oklch(20% 0.04 220 / 0.55), 0 0 0 1px oklch(30% 0.03 220) inset">
+<div aria-hidden="true" style="position: absolute; right: -120px; top: -160px; width: 560px; height: 560px; border-radius: 999px; background: radial-gradient(closest-side, oklch(60% 0.12 190 / 0.28), transparent)"></div>
+
+<div style="position: relative; display: flex; flex-wrap: wrap; gap: 40px; padding: 52px 56px 28px">
+<div style="flex: 1 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-direction: column; gap: 14px">
+<span style="display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: oklch(100% 0 0 / 0.07); border: 1px solid oklch(100% 0 0 / 0.1); font: 500 12px 'Geist Mono', monospace; letter-spacing: 0.04em; text-transform: uppercase; color: oklch(85% 0.06 190)"><span style="width: 7px; height: 7px; border-radius: 999px; background: oklch(80% 0.14 175); box-shadow: 0 0 10px oklch(80% 0.14 175)"></span>Monday 30 November</span>
+<h1 style="margin: 0; font-size: 60px; font-weight: 700; letter-spacing: -0.045em; line-height: 1">Good evening, Tom.</h1>
+<p style="margin: 0; max-width: 520px; font-size: 18px; line-height: 1.5; color: oklch(82% 0.015 220); text-wrap: pretty">Your library holds <strong style="color: white; font-weight: 600">24 scenarios</strong> across <strong style="color: white; font-weight: 600">6 programmes</strong>. Four things need a look this week.</p>
+</div>
+<label style="display: flex; align-items: center; gap: 14px; height: 60px; padding: 0 10px 0 22px; border-radius: 999px; background: white; box-shadow: 0 12px 30px -10px oklch(10% 0.03 220 / 0.6); max-width: 580px">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="oklch(42% 0.012 250)" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search the library</span>
+<input type="search" placeholder="Search scenarios, codes or programmes" style="flex: 1; min-width: 0; border: 0; outline: 0; font: 400 17px Geist, sans-serif; background: transparent; color: oklch(20% 0.012 250)">
+<span style="display: flex; align-items: center; height: 40px; padding: 0 14px; border-radius: 999px; background: oklch(95% 0.005 240); font: 500 13px 'Geist Mono', monospace; color: oklch(42% 0.012 250)">/ to search</span>
+</label>
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<button type="button" style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px; border-radius: 999px; border: 1px solid oklch(100% 0 0 / 0.16); background: oklch(100% 0 0 / 0.06); font: 600 14px Geist, sans-serif; color: white; cursor: pointer">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><path d="M12 11v5M9.5 13.5h5"></path></svg>New programme</button>
+<button type="button" style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px; border-radius: 999px; border: 1px solid oklch(100% 0 0 / 0.16); background: oklch(100% 0 0 / 0.06); font: 600 14px Geist, sans-serif; color: white; cursor: pointer">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"></path></svg>Import from iRIS</button>
+<button type="button" aria-label="More library tools" style="width: 44px; height: 44px; border-radius: 999px; border: 1px solid oklch(100% 0 0 / 0.16); background: oklch(100% 0 0 / 0.06); color: white; cursor: pointer; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg></button>
+</div>
+</div>
+
+<div style="flex: 1 1 400px; min-width: 0; max-width: 500px; padding: 22px; border-radius: 24px; background: oklch(100% 0 0 / 0.06); border: 1px solid oklch(100% 0 0 / 0.12); backdrop-filter: blur(14px); display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; justify-content: space-between; padding: 0 4px 4px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em">Needs your attention</h2>
+<a href="#" style="font-size: 13px; font-weight: 600; color: oklch(85% 0.08 185); text-decoration: none">Open reviews →</a>
+</div>
+<a href="#" style="display: flex; align-items: center; gap: 16px; padding: 14px 16px; border-radius: 16px; background: white; color: oklch(20% 0.012 250); text-decoration: none">
+<span style="font: 600 30px 'Geist Mono', monospace; letter-spacing: -0.04em; width: 36px; color: oklch(50% 0.19 27)">1</span>
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600; font-size: 15px">Review overdue</span><span style="font-size: 13px; color: oklch(45% 0.012 250)">Sepsis on the ward · due 12 Nov</span></span>
+<span style="padding: 4px 10px; border-radius: 999px; background: oklch(95.5% 0.025 25); color: oklch(48% 0.18 27); font-size: 12px; font-weight: 600">Overdue</span>
+</a>
+<a href="#" style="display: flex; align-items: center; gap: 16px; padding: 14px 16px; border-radius: 16px; background: oklch(100% 0 0 / 0.07); color: white; text-decoration: none">
+<span style="font: 600 30px 'Geist Mono', monospace; letter-spacing: -0.04em; width: 36px; color: oklch(84% 0.13 78)">2</span>
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600; font-size: 15px">Reviews due in 30 days</span><span style="font-size: 13px; color: oklch(80% 0.015 220)">Anaphylaxis in recovery, paediatric DKA</span></span>
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="oklch(80% 0.015 220)" stroke-width="2.2" stroke-linecap="round"><path d="m9 6 6 6-6 6"></path></svg>
+</a>
+<a href="#" style="display: flex; align-items: center; gap: 16px; padding: 14px 16px; border-radius: 16px; background: oklch(100% 0 0 / 0.07); color: white; text-decoration: none">
+<span style="font: 600 30px 'Geist Mono', monospace; letter-spacing: -0.04em; width: 36px; color: oklch(88% 0.01 220)">3</span>
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600; font-size: 15px">Drafts awaiting sign-off</span><span style="font-size: 13px; color: oklch(80% 0.015 220)">Oldest started 6 weeks ago</span></span>
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="oklch(80% 0.015 220)" stroke-width="2.2" stroke-linecap="round"><path d="m9 6 6 6-6 6"></path></svg>
+</a>
+<a href="#" style="display: flex; align-items: center; gap: 16px; padding: 14px 16px; border-radius: 16px; background: oklch(100% 0 0 / 0.07); color: white; text-decoration: none">
+<span style="font: 600 30px 'Geist Mono', monospace; letter-spacing: -0.04em; width: 36px; color: oklch(88% 0.01 220)">2</span>
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600; font-size: 15px">Not in a programme</span><span style="font-size: 13px; color: oklch(80% 0.015 220)">Only reachable from the full library</span></span>
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="oklch(80% 0.015 220)" stroke-width="2.2" stroke-linecap="round"><path d="m9 6 6 6-6 6"></path></svg>
+</a>
+</div>
+</div>
+
+<svg aria-hidden="true" viewBox="0 0 1400 80" preserveAspectRatio="none" style="position: relative; display: block; width: 100%; height: 72px">
+<path d="M0 56 L40 56 Q52 46 64 56 L80 56 L86 62 L94 12 L102 70 L108 56 L130 56 Q148 40 166 56 L200 56 L240 56 Q252 46 264 56 L280 56 L286 62 L294 12 L302 70 L308 56 L330 56 Q348 40 366 56 L400 56 L440 56 Q452 46 464 56 L480 56 L486 62 L494 12 L502 70 L508 56 L530 56 Q548 40 566 56 L600 56 L640 56 Q652 46 664 56 L680 56 L686 62 L694 12 L702 70 L708 56 L730 56 Q748 40 766 56 L800 56 L840 56 Q852 46 864 56 L880 56 L886 62 L894 12 L902 70 L908 56 L930 56 Q948 40 966 56 L1000 56 L1040 56 Q1052 46 1064 56 L1080 56 L1086 62 L1094 12 L1102 70 L1108 56 L1130 56 Q1148 40 1166 56 L1200 56 L1240 56 Q1252 46 1264 56 L1280 56 L1286 62 L1294 12 L1302 70 L1308 56 L1330 56 Q1348 40 1366 56 L1400 56" fill="none" stroke="oklch(78% 0.13 182)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity="0.85"></path>
+</svg>
+
+<div style="position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); border-top: 1px solid oklch(100% 0 0 / 0.1)">
+<div style="padding: 22px 56px; display: flex; flex-direction: column; gap: 4px; border-right: 1px solid oklch(100% 0 0 / 0.08)">
+<span style="font: 600 32px 'Geist Mono', monospace; letter-spacing: -0.04em">24</span>
+<span style="font-size: 13px; color: oklch(80% 0.015 220)">Scenarios in the library</span>
+</div>
+<div style="padding: 22px 32px; display: flex; flex-direction: column; gap: 4px; border-right: 1px solid oklch(100% 0 0 / 0.08)">
+<span style="font: 600 32px 'Geist Mono', monospace; letter-spacing: -0.04em">79<span style="font-size: 18px; color: oklch(80% 0.015 220)">%</span></span>
+<span style="font-size: 13px; color: oklch(80% 0.015 220)">Ready for use (19 of 24)</span>
+</div>
+<div style="padding: 22px 32px; display: flex; flex-direction: column; gap: 4px; border-right: 1px solid oklch(100% 0 0 / 0.08)">
+<span style="font: 600 32px 'Geist Mono', monospace; letter-spacing: -0.04em">96<span style="font-size: 18px; color: oklch(80% 0.015 220)">%</span></span>
+<span style="font-size: 13px; color: oklch(80% 0.015 220)">Reviews in date</span>
+</div>
+<div style="padding: 22px 32px; display: flex; flex-direction: column; gap: 4px">
+<span style="font: 600 32px 'Geist Mono', monospace; letter-spacing: -0.04em">7.5<span style="font-size: 18px; color: oklch(80% 0.015 220)"> h</span></span>
+<span style="font-size: 13px; color: oklch(80% 0.015 220)">Scenario run time</span>
+</div>
+</div>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.03em">Jump back in</h2>
+<p style="margin: 0; font-size: 15px; color: oklch(45% 0.012 250)">Scenarios you opened recently on this device.</p>
+</div>
+<a href="#" style="display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 16px; border-radius: 999px; background: white; box-shadow: 0 0 0 1px oklch(91% 0.005 240); font-weight: 600; font-size: 14px; text-decoration: none; color: oklch(20% 0.012 250)">All scenarios <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 18px">
+
+<a href="#" style="text-decoration: none; color: inherit; background: white; border-radius: 22px; box-shadow: 0 0 0 1px oklch(92% 0.005 240), 0 10px 24px -14px oklch(25% 0.03 240 / 0.25); padding: 20px; display: flex; flex-direction: column; gap: 16px">
+<span style="display: flex; align-items: center; justify-content: space-between">
+<span style="width: 44px; height: 44px; border-radius: 14px; background: oklch(95% 0.03 250); display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="oklch(45% 0.12 255)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6h18v6M3 15h18M7 12V9a2 2 0 0 1 2-2h2"></path><circle cx="16.5" cy="9" r="2"></circle></svg></span>
+<span style="display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: oklch(95.5% 0.03 155); color: oklch(42% 0.11 155); font-size: 12px; font-weight: 600"><span style="width: 6px; height: 6px; border-radius: 999px; background: currentColor"></span>Ready</span>
+</span>
+<span style="display: flex; flex-direction: column; gap: 6px">
+<span style="font: 500 12px 'Geist Mono', monospace; color: oklch(45% 0.012 250)">UHB-UG-PE-01</span>
+<span style="font-weight: 650; font-size: 17px; letter-spacing: -0.015em; line-height: 1.3">Acute pulmonary embolism (Sam Phillips)</span>
+</span>
+<span style="margin-top: auto; display: flex; justify-content: space-between; padding-top: 14px; border-top: 1px solid oklch(93% 0.005 240); font-size: 13px; color: oklch(45% 0.012 250)"><span>High-fidelity manikin</span><span style="font-family: 'Geist Mono', monospace">15 min</span></span>
+</a>
+
+<a href="#" style="text-decoration: none; color: inherit; background: white; border-radius: 22px; box-shadow: 0 0 0 1px oklch(92% 0.005 240), 0 10px 24px -14px oklch(25% 0.03 240 / 0.25); padding: 20px; display: flex; flex-direction: column; gap: 16px">
+<span style="display: flex; align-items: center; justify-content: space-between">
+<span style="width: 44px; height: 44px; border-radius: 14px; background: oklch(95% 0.03 25); display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="oklch(50% 0.17 27)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6h18v6M3 15h18M7 12V9a2 2 0 0 1 2-2h2"></path><circle cx="16.5" cy="9" r="2"></circle></svg></span>
+<span style="display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: oklch(95.5% 0.025 25); color: oklch(48% 0.18 27); font-size: 12px; font-weight: 600"><span style="width: 6px; height: 6px; border-radius: 999px; background: currentColor"></span>Review overdue</span>
+</span>
+<span style="display: flex; flex-direction: column; gap: 6px">
+<span style="font: 500 12px 'Geist Mono', monospace; color: oklch(45% 0.012 250)">UHB-FY1-SEP-02</span>
+<span style="font-weight: 650; font-size: 17px; letter-spacing: -0.015em; line-height: 1.3">Sepsis on the ward</span>
+</span>
+<span style="margin-top: auto; display: flex; justify-content: space-between; padding-top: 14px; border-top: 1px solid oklch(93% 0.005 240); font-size: 13px; color: oklch(45% 0.012 250)"><span>High-fidelity manikin</span><span style="font-family: 'Geist Mono', monospace">20 min</span></span>
+</a>
+
+<a href="#" style="text-decoration: none; color: inherit; background: white; border-radius: 22px; box-shadow: 0 0 0 1px oklch(92% 0.005 240), 0 10px 24px -14px oklch(25% 0.03 240 / 0.25); padding: 20px; display: flex; flex-direction: column; gap: 16px">
+<span style="display: flex; align-items: center; justify-content: space-between">
+<span style="width: 44px; height: 44px; border-radius: 14px; background: oklch(96% 0.04 80); display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="oklch(50% 0.12 65)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7" r="3.5"></circle><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"></path></svg></span>
+<span style="display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: oklch(96.5% 0.035 80); color: oklch(48% 0.115 65); font-size: 12px; font-weight: 600"><span style="width: 6px; height: 6px; border-radius: 999px; background: currentColor"></span>Due soon</span>
+</span>
+<span style="display: flex; flex-direction: column; gap: 6px">
+<span style="font: 500 12px 'Geist Mono', monospace; color: oklch(45% 0.012 250)">UHB-PG-ANA-01</span>
+<span style="font-weight: 650; font-size: 17px; letter-spacing: -0.015em; line-height: 1.3">Anaphylaxis in recovery</span>
+</span>
+<span style="margin-top: auto; display: flex; justify-content: space-between; padding-top: 14px; border-top: 1px solid oklch(93% 0.005 240); font-size: 13px; color: oklch(45% 0.012 250)"><span>Simulated patient</span><span style="font-family: 'Geist Mono', monospace">15 min</span></span>
+</a>
+
+<a href="#" style="text-decoration: none; color: inherit; background: white; border-radius: 22px; box-shadow: 0 0 0 1px oklch(92% 0.005 240), 0 10px 24px -14px oklch(25% 0.03 240 / 0.25); padding: 20px; display: flex; flex-direction: column; gap: 16px">
+<span style="display: flex; align-items: center; justify-content: space-between">
+<span style="width: 44px; height: 44px; border-radius: 14px; background: oklch(95% 0.03 305); display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="oklch(48% 0.15 305)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3"></circle><path d="M7 20c0-2.8 2.2-5 5-5s5 2.2 5 5"></path></svg></span>
+<span style="display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: oklch(95% 0.005 240); color: oklch(40% 0.012 250); font-size: 12px; font-weight: 600"><span style="width: 6px; height: 6px; border-radius: 999px; background: currentColor"></span>Draft</span>
+</span>
+<span style="display: flex; flex-direction: column; gap: 6px">
+<span style="font: 500 12px 'Geist Mono', monospace; color: oklch(45% 0.012 250)">UHB-NEO-RES-03</span>
+<span style="font-weight: 650; font-size: 17px; letter-spacing: -0.015em; line-height: 1.3">Newborn resuscitation</span>
+</span>
+<span style="margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding-top: 14px; border-top: 1px solid oklch(93% 0.005 240); font-size: 13px; color: oklch(45% 0.012 250)">
+<span style="display: flex; justify-content: space-between"><span>4 of 7 sections</span><span style="font-family: 'Geist Mono', monospace">57%</span></span>
+<span style="display: flex; height: 5px; border-radius: 999px; background: oklch(94% 0.005 240); overflow: hidden"><span style="width: 57%; border-radius: 999px; background: oklch(45% 0.095 196)"></span></span>
+</span>
+</a>
+</div>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.03em">Programmes</h2>
+<p style="margin: 0; font-size: 15px; color: oklch(45% 0.012 250)">Six programmes, grouped by learner.</p>
+</div>
+<div role="tablist" aria-label="Programme categories" style="display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: oklch(94% 0.005 240)">
+<button type="button" role="tab" aria-selected="true" style="height: 36px; padding: 0 16px; border: 0; border-radius: 999px; background: white; box-shadow: 0 1px 2px oklch(25% 0.03 240 / 0.12), 0 0 0 1px oklch(91% 0.005 240); font: 600 14px Geist, sans-serif; color: oklch(20% 0.012 250)">All <span style="color: oklch(45% 0.012 250); font-weight: 500">6</span></button>
+<button type="button" role="tab" aria-selected="false" style="display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 16px; border: 0; border-radius: 999px; background: transparent; font: 500 14px Geist, sans-serif; color: oklch(40% 0.012 250)"><span style="width: 8px; height: 8px; border-radius: 999px; background: oklch(60% 0.15 155)"></span>Undergraduate 3</button>
+<button type="button" role="tab" aria-selected="false" style="display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 16px; border: 0; border-radius: 999px; background: transparent; font: 500 14px Geist, sans-serif; color: oklch(40% 0.012 250)"><span style="width: 8px; height: 8px; border-radius: 999px; background: oklch(60% 0.15 255)"></span>Postgraduate 3</button>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 18px">
+
+<a href="#" style="text-decoration: none; color: inherit; background: white; border-radius: 24px; overflow: hidden; box-shadow: 0 0 0 1px oklch(92% 0.005 240), 0 10px 24px -14px oklch(25% 0.03 240 / 0.25); display: flex; flex-direction: column">
+<span style="position: relative; height: 112px; background-color: oklch(94% 0.035 255); background-image: radial-gradient(oklch(60% 0.12 255 / 0.22) 1px, transparent 1.2px); background-size: 14px 14px; display: flex; align-items: flex-end; justify-content: space-between; padding: 18px 20px">
+<span style="width: 60px; height: 60px; border-radius: 18px; background: white; box-shadow: 0 8px 20px -8px oklch(40% 0.1 255 / 0.4); display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 700; letter-spacing: -0.03em; transform: translateY(34px)">F1</span>
+<span style="padding: 5px 12px; border-radius: 999px; background: oklch(100% 0 0 / 0.75); font-size: 12px; font-weight: 600; color: oklch(35% 0.08 255)">Postgraduate</span>
+</span>
+<span style="padding: 40px 22px 22px; display: flex; flex-direction: column; gap: 16px">
+<span style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-weight: 700; font-size: 19px; letter-spacing: -0.02em">Foundation Year 1 Induction</span>
+<span style="font-size: 14px; line-height: 1.5; color: oklch(45% 0.012 250)">SBAR handover, ward-based emergencies and team leadership for newly qualified FY1 doctors.</span>
+</span>
+<span style="display: flex; flex-direction: column; gap: 8px">
+<span style="display: flex; gap: 3px; height: 8px"><span style="flex: 6; border-radius: 999px; background: oklch(55% 0.12 155)"></span><span style="flex: 1; border-radius: 999px; background: oklch(75% 0.13 75)"></span><span style="flex: 1; border-radius: 999px; background: oklch(88% 0.005 240)"></span></span>
+<span style="display: flex; gap: 14px; font-size: 13px; color: oklch(45% 0.012 250)"><span>6 ready</span><span>1 due soon</span><span>1 draft</span></span>
+</span>
+<span style="display: flex; justify-content: space-between; padding-top: 14px; border-top: 1px solid oklch(93% 0.005 240); font-size: 13px; color: oklch(45% 0.012 250)"><span>8 scenarios</span><span style="font-family: 'Geist Mono', monospace">2.5 h run</span></span>
+</span>
+</a>
+
+<a href="#" style="text-decoration: none; color: inherit; background: white; border-radius: 24px; overflow: hidden; box-shadow: 0 0 0 1px oklch(92% 0.005 240), 0 10px 24px -14px oklch(25% 0.03 240 / 0.25); display: flex; flex-direction: column">
+<span style="position: relative; height: 112px; background-color: oklch(94.5% 0.035 155); background-image: radial-gradient(oklch(55% 0.12 155 / 0.22) 1px, transparent 1.2px); background-size: 14px 14px; display: flex; align-items: flex-end; justify-content: space-between; padding: 18px 20px">
+<span style="width: 60px; height: 60px; border-radius: 18px; background: white; box-shadow: 0 8px 20px -8px oklch(40% 0.1 155 / 0.4); display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 700; letter-spacing: -0.03em; transform: translateY(34px)">U5</span>
+<span style="padding: 5px 12px; border-radius: 999px; background: oklch(100% 0 0 / 0.75); font-size: 12px; font-weight: 600; color: oklch(35% 0.08 155)">Undergraduate</span>
+</span>
+<span style="padding: 40px 22px 22px; display: flex; flex-direction: column; gap: 16px">
+<span style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-weight: 700; font-size: 19px; letter-spacing: -0.02em">Undergraduate Medicine Year 5</span>
+<span style="font-size: 14px; line-height: 1.5; color: oklch(45% 0.012 250)">Final-year acute care: A to E assessment, early recognition of critical illness and escalation.</span>
+</span>
+<span style="display: flex; flex-direction: column; gap: 8px">
+<span style="display: flex; gap: 3px; height: 8px"><span style="flex: 1; border-radius: 999px; background: oklch(55% 0.12 155)"></span></span>
+<span style="display: flex; gap: 14px; font-size: 13px; color: oklch(45% 0.012 250)"><span>All 5 ready for use</span></span>
+</span>
+<span style="display: flex; justify-content: space-between; padding-top: 14px; border-top: 1px solid oklch(93% 0.005 240); font-size: 13px; color: oklch(45% 0.012 250)"><span>5 scenarios</span><span style="font-family: 'Geist Mono', monospace">1.5 h run</span></span>
+</span>
+</a>
+
+<a href="#" style="text-decoration: none; color: inherit; background: white; border-radius: 24px; overflow: hidden; box-shadow: 0 0 0 1px oklch(92% 0.005 240), 0 10px 24px -14px oklch(25% 0.03 240 / 0.25); display: flex; flex-direction: column">
+<span style="position: relative; height: 112px; background-color: oklch(94.5% 0.035 155); background-image: radial-gradient(oklch(55% 0.12 155 / 0.22) 1px, transparent 1.2px); background-size: 14px 14px; display: flex; align-items: flex-end; justify-content: space-between; padding: 18px 20px">
+<span style="width: 60px; height: 60px; border-radius: 18px; background: white; box-shadow: 0 8px 20px -8px oklch(40% 0.1 155 / 0.4); display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 700; letter-spacing: -0.03em; transform: translateY(34px)">MW</span>
+<span style="padding: 5px 12px; border-radius: 999px; background: oklch(100% 0 0 / 0.75); font-size: 12px; font-weight: 600; color: oklch(35% 0.08 155)">Undergraduate</span>
+</span>
+<span style="padding: 40px 22px 22px; display: flex; flex-direction: column; gap: 16px">
+<span style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-weight: 700; font-size: 19px; letter-spacing: -0.02em">Midwifery obstetric emergencies</span>
+<span style="font-size: 14px; line-height: 1.5; color: oklch(45% 0.012 250)">Shoulder dystocia, PPH and cord prolapse for student midwives and medical students together.</span>
+</span>
+<span style="display: flex; flex-direction: column; gap: 8px">
+<span style="display: flex; gap: 3px; height: 8px"><span style="flex: 2; border-radius: 999px; background: oklch(55% 0.12 155)"></span><span style="flex: 1; border-radius: 999px; background: oklch(58% 0.19 27)"></span><span style="flex: 1; border-radius: 999px; background: oklch(88% 0.005 240)"></span></span>
+<span style="display: flex; gap: 14px; font-size: 13px; color: oklch(45% 0.012 250)"><span>2 ready</span><span>1 overdue</span><span>1 draft</span></span>
+</span>
+<span style="display: flex; justify-content: space-between; padding-top: 14px; border-top: 1px solid oklch(93% 0.005 240); font-size: 13px; color: oklch(45% 0.012 250)"><span>4 scenarios</span><span style="font-family: 'Geist Mono', monospace">1 h run</span></span>
+</span>
+</a>
+</div>
+</section>
+</main>
+</div>
+</body>
+</html>

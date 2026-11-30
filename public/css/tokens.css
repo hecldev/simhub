@@ -1,11 +1,13 @@
 /* Hallmark · genre: modern-minimal · design-system: design.md · designed-as-app
  * SimHub tokens — the single source for colour, type, space, radius, depth and motion.
- * Theme: custom (vibe: "Apple-calm clinical precision, teal signal on cool grey").
+ * Theme: custom (vibe: "Apple-calm clinical precision, teal signal on cool grey",
+ * with one dark monitor panel on the home hero and sign-in only).
  * Contrast (WCAG 2.1, verified by script): see design.md § Colour.
  */
 :root {
   /* Neutrals — calm cool greys with a trace of chroma (anchor hue ~250) */
-  --color-paper:        oklch(97.4% 0.003 250);  /* page canvas */
+  --color-canvas:       oklch(97.6% 0.004 230);  /* page canvas, a touch cooler */
+  --color-paper:        var(--color-canvas);     /* older name for the canvas */
   --color-surface:      oklch(99.9% 0.001 250);  /* cards, sheets, inputs */
   --color-paper-2:      oklch(96.1% 0.004 250);  /* fills inside cards, hover */
   --color-paper-3:      oklch(93.4% 0.005 250);  /* pressed, segmented-control track */
@@ -14,6 +16,28 @@
   --color-ink:          oklch(21.5% 0.006 265);  /* primary text */
   --color-ink-2:        oklch(44% 0.009 265);    /* secondary text */
   --color-ink-3:        oklch(51% 0.009 265);    /* muted text, placeholders */
+  --color-ink-hover:    oklch(30% 0.01 260);     /* .btn-ink hover */
+
+  /* Night — the dark monitor panel. Home hero and sign-in statement only. */
+  --color-night:         oklch(22% 0.03 220);         /* panel fill */
+  --color-night-grid:    oklch(100% 0 0 / 0.045);     /* 28px monitor grid lines */
+  --color-night-rule:    oklch(100% 0 0 / 0.1);       /* dividers inside the panel */
+  --color-night-edge:    oklch(30% 0.03 220);         /* inset 1px edge of the panel */
+  --color-night-glow:    oklch(60% 0.12 190 / 0.28);  /* the one corner glow, at its core */
+  --color-on-night:      oklch(97% 0.006 210);        /* headline, figures, body */
+  --color-on-night-2:    oklch(80% 0.015 220);        /* lede, labels, units */
+  --color-on-night-accent: oklch(85% 0.08 185);       /* links and focus ring on night */
+  --color-trace:         oklch(78% 0.13 182);         /* ECG trace and its end dot */
+  --color-warning-on-night: oklch(84% 0.13 78);       /* "due soon" figures on night */
+  --color-danger-on-night:  oklch(80% 0.1 25);        /* "overdue" figures on night */
+  --color-success-on-night: oklch(82% 0.12 160);      /* "all clear" on night */
+
+  /* Glass — translucent fills that sit on night only */
+  --glass-fill:          oklch(100% 0 0 / 0.07);
+  --glass-fill-quiet:    oklch(100% 0 0 / 0.06);      /* glass buttons */
+  --glass-rule:          oklch(100% 0 0 / 0.12);
+  --glass-rule-strong:   oklch(100% 0 0 / 0.16);      /* glass button border */
+  --glass-blur:          blur(14px);
 
   /* Accent — refined SimHub teal. Primary action, focus, "you are here" only. */
   --color-accent:       oklch(49% 0.095 196);
@@ -32,6 +56,14 @@
   --color-danger:       oklch(52% 0.18 27);
   --color-danger-hover: oklch(46% 0.17 27);
   --color-danger-tint:  oklch(96% 0.022 25);
+
+  /* Readiness meter — segments of a programme's readiness bar. Graphics
+     beside words ("6 ready · 1 due soon"), never the only signal. */
+  --meter-ready:   var(--color-success);
+  --meter-due:     oklch(75% 0.13 75);
+  --meter-overdue: var(--color-danger);
+  --meter-draft:   oklch(88% 0.005 240);
+  --meter-track:   oklch(94% 0.005 240);
 
   /* Vital-sign colour key — used as markers (chip rules, dots), never as text */
   --vital-hr:   oklch(78% 0.17 150);
@@ -81,15 +113,24 @@
   --cat-red:         oklch(58% 0.19 27);
   --cat-red-tint:    oklch(95.8% 0.024 27);
 
-  /* Depth — one shadow per elevation, ink-tinted. Cards rest; menus float;
-     sheets lift. Never stacked, never coloured. */
+  /* Depth — one shadow token per elevation, ink-tinted. A card's token is a
+     1px hairline ring plus a soft drop (one token, applied once). Cards rest;
+     menus float; sheets lift. Never coloured. */
   --color-scrim:        oklch(21.5% 0.01 265 / 0.32);
-  --shadow-card:        0 2px 10px -2px oklch(21.5% 0.012 265 / 0.09);
-  --shadow-card-hover:  0 14px 34px -10px oklch(21.5% 0.012 265 / 0.20);
+  --shadow-card:        0 0 0 1px var(--color-rule), 0 10px 24px -14px oklch(25% 0.03 240 / 0.25);
+  --shadow-card-hover:  0 0 0 1px var(--color-rule), 0 18px 36px -16px oklch(25% 0.03 240 / 0.34);
   --shadow-hairline:    0 1px 2px oklch(21.5% 0.012 265 / 0.08);
+  --shadow-segment:     0 1px 2px oklch(25% 0.03 240 / 0.12), 0 0 0 1px var(--color-rule);  /* selected segment */
+  --shadow-tile:        0 8px 20px -8px oklch(25% 0.03 240 / 0.3);   /* monogram tile on a cover */
+  --shadow-ink:         0 6px 14px -6px oklch(20% 0.02 250 / 0.5);   /* .btn-ink */
   --shadow-pop:         0 18px 48px -12px oklch(21.5% 0.012 265 / 0.26);
   --shadow-modal:       0 40px 100px -24px oklch(21.5% 0.012 265 / 0.42);
-  --blur-chrome:        saturate(180%) blur(20px);
+  --shadow-chrome:      0 1px 0 oklch(100% 0 0) inset, 0 8px 24px -12px oklch(25% 0.03 240 / 0.18);
+  --shadow-night:       0 30px 60px -30px oklch(20% 0.04 220 / 0.55), 0 0 0 1px var(--color-night-edge) inset;
+  --shadow-lift:        0 12px 30px -10px oklch(10% 0.03 220 / 0.6);  /* white search pill on night */
+  --color-chrome:       oklch(100% 0 0 / 0.78);  /* frosted top bar fill */
+  --color-chrome-rule:  oklch(90% 0.006 240);    /* top bar edge */
+  --blur-chrome:        blur(18px) saturate(1.4);
 
   /* Type — Geist throughout, Geist Mono for codes, timers and vitals */
   --font-body: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -104,7 +145,14 @@
   --text-xl:  1.75rem;    /* 28 */
   --text-2xl: 2.25rem;    /* 36 */
   --text-3xl: clamp(2.25rem, 1.6vw + 1.6rem, 2.75rem);   /* 36–44: large titles */
-  --text-display: clamp(2.5rem, 2.6vw + 1.5rem, 3.75rem); /* 40–60: sign-in only */
+  --text-display: clamp(2.5rem, 2.6vw + 1.5rem, 3.75rem); /* 40–60: sign-in and home hero */
+  --text-title:  1.625rem;  /* 26: section titles */
+  --text-figure: 2rem;      /* 32: mono figures */
+  --text-figure-lg: 1.875rem; /* 30: attention-row figures */
+
+  --tracking-display: -0.045em;
+  --tracking-title:   -0.03em;
+  --tracking-figure:  -0.04em;
 
   /* Space — 4pt scale */
   --space-3xs: 0.25rem;  /* 4  */
@@ -120,8 +168,12 @@
   /* Radius — soft, continuous */
   --radius-sm: 6px;      /* badges, codes */
   --radius-md: 10px;     /* inputs, inset blocks, small controls */
-  --radius-lg: 18px;     /* cards, panels */
-  --radius-xl: 24px;     /* sheets, sign-in card */
+  --radius-icon: 14px;   /* 44px icon squares */
+  --radius-row: 16px;    /* rows inside glass, inset rows */
+  --radius-tile: 18px;   /* the 60px monogram tile on a programme cover */
+  --radius-lg: 22px;     /* cards, panels, tiles */
+  --radius-xl: 24px;     /* sheets, sign-in card, programme cards, glass panel */
+  --radius-hero: 32px;   /* the dark panel */
   --radius-pill: 999px;  /* buttons, segmented controls, search */
 
   /* Motion */
@@ -141,5 +193,6 @@
   --z-tour:     450;  /* welcome tour: over sheets, under toasts */
   --z-toast:    500;
 
+  --chrome-inset: 16px;  /* the floating top bar's gap from the edges */
   --header-h: 64px;
 }
