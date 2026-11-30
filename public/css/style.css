@@ -4690,7 +4690,8 @@ textarea.auto-grow[rows="4"] { min-height: 116px; }
 }
 
 /* ==========================================================================
-   Sign-in — split stage: statement + rhythm strip left, the form right
+   Sign-in — split stage: the statement on the dark monitor panel (grid, one
+   glow, the rhythm strip's trace) left; the white sign-in card right.
    ========================================================================== */
 .login-overlay {
   position: fixed;
@@ -4700,18 +4701,49 @@ textarea.auto-grow[rows="4"] { min-height: 116px; }
   align-items: center;
   justify-content: center;
   padding: var(--space-lg) var(--space-sm);
-  background: var(--color-paper);
+  background: var(--color-canvas);
   overflow-y: auto;
 }
 .login-stage {
-  width: min(1180px, 100%);
+  width: min(1240px, 100%);
   margin: auto;
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 420px);
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 420px);
   align-items: center;
-  gap: clamp(var(--space-xl), 6vw, var(--space-3xl));
+  gap: clamp(var(--space-lg), 5vw, var(--space-2xl));
 }
-.login-hero { min-width: 0; }
+.login-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 52px 56px;
+  border-radius: var(--radius-hero);
+  background-color: var(--color-night);
+  background-image:
+    linear-gradient(var(--color-night-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--color-night-grid) 1px, transparent 1px);
+  background-size: 28px 28px;
+  box-shadow: var(--shadow-night);
+  color: var(--color-on-night);
+}
+/* The one glow, off the panel's top-right corner */
+.login-hero::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: -160px;
+  right: -120px;
+  width: 560px;
+  height: 560px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--color-night-glow), transparent);
+  pointer-events: none;
+}
 .login-brand {
   display: flex;
   align-items: center;
@@ -4719,44 +4751,38 @@ textarea.auto-grow[rows="4"] { min-height: 116px; }
   margin-bottom: var(--space-xl);
 }
 .login-brand .brand-mark { width: 40px; height: 40px; border-radius: 11px; font-size: 1.05rem; }
-.login-brand .logo-text { font-size: var(--text-lg); }
+.login-brand .logo-text { font-size: var(--text-lg); color: var(--color-on-night); }
 .login-display {
   font-size: var(--text-display);
   font-weight: 700;
-  letter-spacing: -0.04em;
+  letter-spacing: var(--tracking-display);
   line-height: 1.02;
   max-width: 13ch;
   overflow-wrap: anywhere;
   min-width: 0;
+  color: var(--color-on-night);
 }
 .login-lede {
   margin-top: var(--space-md);
   font-size: var(--text-md);
   line-height: 1.55;
-  color: var(--color-ink-2);
+  color: var(--color-on-night-2);
   max-width: 44ch;
+  text-wrap: pretty;
 }
 
-/* Rhythm strip: an ECG trace on monitor paper, drawn once on arrival */
+/* Rhythm strip: an ECG trace on the panel's own monitor grid, drawn once on
+   arrival, ending in its dot */
 .rhythm-strip {
   position: relative;
   margin-top: var(--space-xl);
   max-width: 560px;
   aspect-ratio: 560 / 150;
-  border-radius: var(--radius-lg);
-  background-color: var(--color-surface);
-  background-image:
-    linear-gradient(var(--color-rule) 1px, transparent 1px),
-    linear-gradient(90deg, var(--color-rule) 1px, transparent 1px);
-  background-size: 28px 28px;
-  background-position: -1px -1px;
-  box-shadow: var(--shadow-card);
-  overflow: hidden;
 }
-.rhythm-strip svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rhythm-strip svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .rhythm-trace {
   fill: none;
-  stroke: var(--color-accent);
+  stroke: var(--color-trace);
   stroke-width: 2.5;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -4765,7 +4791,7 @@ textarea.auto-grow[rows="4"] { min-height: 116px; }
   animation: trace-draw 2.4s var(--ease-in-out) 0.3s forwards;
 }
 .rhythm-blip {
-  fill: var(--color-accent);
+  fill: var(--color-trace);
   opacity: 0;
   animation: fade-in var(--dur-slow) var(--ease-out) 2.6s forwards;
 }
@@ -4820,7 +4846,8 @@ textarea.auto-grow[rows="4"] { min-height: 116px; }
   .fact-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .files-layout { grid-template-columns: minmax(0, 1fr); }
   .file-list { max-height: 280px; }
-  .login-stage { grid-template-columns: minmax(0, 1fr); max-width: 560px; gap: var(--space-xl); }
+  .login-stage { grid-template-columns: minmax(0, 1fr); max-width: 560px; gap: var(--space-lg); }
+  .login-hero { padding: var(--space-xl) var(--space-lg); }
   .login-brand { margin-bottom: var(--space-lg); }
   .rhythm-strip { margin-top: var(--space-lg); }
 }
@@ -5259,7 +5286,7 @@ body.pdf-printing .card-inset { break-inside: avoid; }
 }
 /* Just above the phone layout the wordmark gives way to the nav. */
 @media (max-width: 820px) and (min-width: 721px), (max-width: 400px) {
-  .logo-text { display: none; }
+  .app-header .logo-text { display: none; }
 }
 
 @media (max-width: 1100px) {
@@ -6422,4 +6449,12 @@ body.pdf-printing .card-inset { break-inside: avoid; }
   body.cl-printing .cl-num { border: 1px solid #999; background: none; color: #000; }
   body.cl-printing .cl-question { font-size: 13pt; }
   body.cl-printing .cl-details { font-size: 11pt; }
+}
+
+/* Sign-in on phones: the dark panel tightens and rounds less */
+@media (max-width: 560px) {
+  .login-hero { padding: var(--space-lg) var(--space-md); border-radius: var(--radius-xl); }
+  .login-hero::before { width: 360px; height: 360px; top: -120px; right: -140px; }
+  .login-display { font-size: 2.25rem; }
+  .login-lede { font-size: var(--text-base); }
 }

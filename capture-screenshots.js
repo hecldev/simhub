@@ -40,6 +40,12 @@ async function run() {
     // 1. Capture Login Screen
     console.log('Navigating to SimHub login...');
     await page.goto(URL, { waitUntil: 'networkidle2' });
+    // The rhythm strip draws once over 2.4s and its end dot fades in after;
+    // wait for both so the capture shows the whole trace.
+    await page.waitForFunction(() => {
+      const blip = document.querySelector('.rhythm-blip');
+      return !blip || getComputedStyle(blip).opacity === '1';
+    }, { timeout: 8000 }).catch(() => {});
     const loginPath = path.join(SCREENSHOTS_DIR, '01_login_screen.png');
     await page.screenshot({ path: loginPath });
     console.log(`📸 Saved Login Screen to: ${loginPath}`);
