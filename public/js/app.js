@@ -593,8 +593,12 @@ const app = {
       : viewId === 'insights' ? 'nav-btn-insights'
       : viewId === 'checklists' ? 'nav-btn-checklists'
       : viewId === 'guide' ? 'nav-btn-guide' : null;
-    document.querySelectorAll('header nav button, #nav-btn-guide').forEach(btn => {
-      const on = btn.id === activeNavId;
+    // The phone tab bar mirrors the top nav; "More" holds Insights, the
+    // guide and the Admin pages.
+    const inMore = ['nav-btn-insights', 'nav-btn-guide'].includes(activeNavId) || ['admin-users', 'recycle-bin', 'iris-import'].includes(viewId);
+    document.querySelectorAll('header nav button, #nav-btn-guide, #tab-bar [data-nav]').forEach(btn => {
+      const key = btn.dataset.nav || btn.id;
+      const on = key === 'more' ? inMore : key === activeNavId;
       btn.classList.toggle('active', on);
       if (on) btn.setAttribute('aria-current', 'page');
       else btn.removeAttribute('aria-current');
@@ -678,6 +682,21 @@ const app = {
     if (parts[0] === 'recycle-bin') return { name: 'recycle-bin' };
     if (parts[0] === 'import') return { name: 'iris-import' };
     return { name: 'unknown' };
+  },
+
+  // Phones: the tab bar's More menu.
+  openMoreMenu() {
+    const anchor = document.getElementById('tab-more');
+    if (!anchor) return;
+    components.openMenu(anchor, [
+      { icon: 'fa-chart-simple', label: 'Insights', onClick: () => this.navigate('insights') },
+      { icon: 'fa-table-columns', label: 'Organiser', onClick: () => this.navigate('planner') },
+      { icon: 'fa-book-open', label: 'Guide', onClick: () => guide.openHome() },
+      ...(api.isAdmin() ? ['sep', { icon: 'fa-users', label: 'Users', onClick: () => this.navigate('admin-users') },
+        { icon: 'fa-trash-can', label: 'Recycle bin', onClick: () => this.navigate('recycle-bin') }] : []),
+      'sep',
+      { icon: 'fa-compass', label: 'Take the tour', onClick: () => this.replayTour() }
+    ]);
   },
 
   // From the home page's "Not in a programme": the Organiser showing only

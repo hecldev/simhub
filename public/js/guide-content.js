@@ -140,6 +140,7 @@ const GUIDE_TOPICS = [
   <li><strong>Checklists</strong> holds the questions for the technician and the educator to work through on the day of a session.</li>
   <li><strong>New scenario</strong>, the dark button at the right, appears for the roles that can write scenarios.</li>
   <li>The <strong>?</strong> button opens the guide at the article for the page you’re on.</li>
+  <li>On a phone, the pages are in a bar at the foot of the screen: <strong>Home</strong>, <strong>Library</strong>, <strong>Reviews</strong>, <strong>Checklists</strong> and <strong>More</strong> (Insights, the Organiser, the Guide and, for Admins, Users and the recycle bin).</li>
   <li>Your initials open the account menu: <strong>Users</strong> (Admins), <strong>Take the tour</strong>, <strong>Guide</strong>, the <kbd>/</kbd> shortcut setting, your password, two-step sign-in and <strong>Sign out</strong>.</li>
 </ul>
 

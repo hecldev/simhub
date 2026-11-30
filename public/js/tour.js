@@ -86,7 +86,8 @@ const tour = {
       {
         id: 'nav',
         view: 'dashboard',
-        target: () => [...document.querySelectorAll('.nav-links .nav-button')].filter(b => b.style.display !== 'none'),
+        // The top nav, or on phones the tab bar at the foot of the screen.
+        target: () => [...document.querySelectorAll('.nav-links .nav-button, #tab-bar .tab-btn')].filter(b => b.offsetParent !== null),
         title: 'Find your way around',
         body: `<p>The top bar is on every page. <strong>Home</strong> holds your programmes, <strong>Library</strong> lists every scenario (and opens the <strong>Organiser</strong>, the whole curriculum at once), and <strong>Reviews</strong> keeps track of when each scenario is due for review.</p>`
       },

@@ -176,6 +176,26 @@
       </div>
     </header>
 
+    <!-- Phones (below 760px): the main nav moves to a tab bar at the foot of
+         the screen. Only one of the two navs is ever shown. -->
+    <nav class="tab-bar" id="tab-bar" aria-label="Main">
+      <button type="button" class="tab-btn" data-nav="nav-btn-home" data-click="app.navigate" data-arg="dashboard">
+        <i class="fa-solid fa-house" aria-hidden="true"></i><span>Home</span>
+      </button>
+      <button type="button" class="tab-btn" data-nav="nav-btn-library" data-click="components.openProgramme">
+        <i class="fa-solid fa-layer-group" aria-hidden="true"></i><span>Library</span>
+      </button>
+      <button type="button" class="tab-btn" data-nav="nav-btn-reviews" data-click="app.navigate" data-arg="reviews">
+        <i class="fa-solid fa-calendar-check" aria-hidden="true"></i><span>Reviews</span>
+      </button>
+      <button type="button" class="tab-btn" data-nav="nav-btn-checklists" data-click="app.navigate" data-arg="checklists">
+        <i class="fa-solid fa-clipboard-list" aria-hidden="true"></i><span>Checklists</span>
+      </button>
+      <button type="button" class="tab-btn" id="tab-more" data-nav="more" data-click="app.openMoreMenu" aria-haspopup="menu" aria-expanded="false">
+        <i class="fa-solid fa-ellipsis" aria-hidden="true"></i><span>More</span>
+      </button>
+    </nav>
+
     <main id="main-content" tabindex="-1">
       <!-- VIEW: DASHBOARD (programmes) -->
       <section id="view-dashboard" class="view-section active">
@@ -688,8 +708,8 @@
           <h1 class="not-found-title">Page not found</h1>
           <p id="not-found-message">There’s no page at that address.</p>
           <div class="not-found-actions">
-            <button class="btn btn-primary" data-click="app.navigate" data-arg="dashboard"><i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> Go to programmes</button>
-            <button class="btn btn-secondary" data-click="components.openProgramme"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Browse all scenarios</button>
+            <button class="btn btn-primary" data-click="app.navigate" data-arg="dashboard"><i class="fa-solid fa-house" aria-hidden="true"></i> Go to Home</button>
+            <button class="btn btn-secondary" data-click="components.openProgramme"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Open the Library</button>
           </div>
         </div>
       </section>

@@ -206,11 +206,13 @@
   --header-h: calc(var(--chrome-inset) + var(--chrome-h));  /* room the bar takes from the top; sticky offsets use it */
 }
 
-/* Phones: the bar sits closer to the edges and holds two rows (brand and
-   actions, then the nav), 8 + 114px in all; phone rules add 44px for the nav row. */
-@media (max-width: 720px) {
+/* Phones (below 760px): the top bar is one row 8px from the top, and the
+   main nav is a tab bar at the foot. --tabbar-space is the room it takes,
+   which bottom-anchored parts (toasts, bulk bars, Back to top) sit above. */
+:root { --tabbar-h: 60px; --tabbar-space: 0px; }
+@media (max-width: 760px) {
   :root {
     --chrome-inset: 8px;
-    --header-h: 78px;
+    --tabbar-space: calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom, 0px));
   }
 }
