@@ -196,7 +196,7 @@ Object.assign(components, {
       ? `${esc(r.reviewer)}${outcome ? `<span class="rv-sub">${esc(outcome)}</span>` : ''}`
       : '<span class="muted">Not recorded</span>';
     const due = `${r.due.state === 'ok' ? `<span class="rv-due-date">${esc(simRules.formatDate(r.due.iso))}</span>` : ''}${this.reviewDueChip(s.nextReviewDue, today)}`;
-    const draft = s.status === 'draft' ? ' <span class="badge badge-warning">Draft</span>' : '';
+    const draft = s.status === 'draft' ? ' <span class="badge badge-draft">Draft</span>' : '';
     return `
       <tr class="${highlight} ${selected ? 'row-selected' : ''}" data-sid="${esc(s.id)}">
         ${canSelect ? `<td class="col-check">${r.canEdit ? `<input type="checkbox" data-review-select="${esc(s.id)}" ${selected ? 'checked' : ''} aria-label="Select ${esc(s.title)}">` : ''}</td>` : ''}

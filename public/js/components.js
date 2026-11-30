@@ -126,32 +126,6 @@ const components = {
     return simRules.reviewStatus(nextReviewDue);
   },
 
-  // Review chip for scenario cards: status colour with an icon and words.
-  // Missing and unreadable dates are said plainly, never shown as current.
-  reviewChip(nextReviewDue) {
-    const { state, days } = simRules.reviewStatus(nextReviewDue);
-    const title = state === 'missing' ? 'No review date set'
-      : `Next review due ${simRules.formatDate(nextReviewDue)}`;
-    const chip = {
-      overdue: ['badge-danger', 'fa-circle-exclamation', 'Review overdue'],
-      soon:    ['badge-warning', 'fa-clock', days === 0 ? 'Review due today' : `Review due in ${days} day${days === 1 ? '' : 's'}`],
-      current: ['badge-success', 'fa-circle-check', 'Review current'],
-      invalid: ['badge-warning', 'fa-triangle-exclamation', 'Review date not valid'],
-      missing: ['badge-neutral', 'fa-calendar-xmark', 'No review date']
-    }[state];
-    return `<span class="badge ${chip[0]}" title="${esc(title)}"><i class="fa-solid ${chip[1]}" aria-hidden="true"></i> ${chip[2]}</span>`;
-  },
-
-  // Draft / incomplete badge for lists (ready scenarios carry no badge).
-  stateBadge(s) {
-    if (s.state === 'draft' || s.status === 'draft') return '<span class="badge badge-warning"><i class="fa-regular fa-file-lines" aria-hidden="true"></i> Draft</span>';
-    if (s.state === 'incomplete') {
-      const n = Array.isArray(s.missing) ? s.missing.length : 0;
-      return `<span class="badge badge-warning" title="${esc(n ? `Missing: ${s.missing.join(', ')}` : 'Governance details missing')}"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Incomplete</span>`;
-    }
-    return '';
-  },
-
   // Minutes as words a reader takes in at a glance: "45 min", "7.5 h".
   hoursText(minutes) {
     const m = Math.max(0, Math.round(minutes || 0));
@@ -396,15 +370,31 @@ const components = {
 
   // A scenario's status as a pill with a word: Draft, Incomplete, or its
   // review state (Review overdue, Due soon, Ready).
-  statusPill(s) {
+  // With { detail: true } (programme cards and rows) a due review says when,
+  // and an incomplete scenario also shows its review state.
+  statusPill(s, { detail = false } = {}) {
     if (s.status === 'draft' || s.state === 'draft') return '<span class="badge badge-draft">Draft</span>';
-    if (s.state === 'incomplete') return '<span class="badge badge-draft">Incomplete</span>';
-    const { state } = simRules.reviewStatus(s.nextReviewDue);
-    if (state === 'overdue') return '<span class="badge badge-danger">Review overdue</span>';
-    if (state === 'soon') return '<span class="badge badge-warning">Due soon</span>';
-    if (state === 'invalid') return '<span class="badge badge-warning">Date not valid</span>';
-    if (state === 'missing') return '<span class="badge badge-neutral">No review date</span>';
-    return '<span class="badge badge-success">Ready</span>';
+    const { state, days } = simRules.reviewStatus(s.nextReviewDue);
+    const due = s.nextReviewDue ? ` title="Next review due ${esc(simRules.formatDate(s.nextReviewDue))}"` : '';
+    const review = state === 'overdue' ? `<span class="badge badge-danger"${due}>Review overdue</span>`
+      : state === 'soon' ? `<span class="badge badge-warning"${due}>${detail ? (days === 0 ? 'Due today' : `Due in ${days} day${days === 1 ? '' : 's'}`) : 'Due soon'}</span>`
+      : state === 'invalid' ? '<span class="badge badge-warning">Date not valid</span>'
+      : state === 'missing' ? '<span class="badge badge-neutral">No review date</span>'
+      : `<span class="badge badge-success"${due}>Ready</span>`;
+    if (s.state === 'incomplete') {
+      const n = Array.isArray(s.missing) ? s.missing.length : 0;
+      const pill = `<span class="badge badge-draft" title="${esc(n ? `Missing: ${s.missing.join(', ')}` : 'Governance details missing')}">Incomplete</span>`;
+      return detail && state !== 'current' ? pill + review : pill;
+    }
+    return review;
+  },
+
+  // The category a scenario shows in its icon square: the programme on
+  // screen, else the first programme it's in.
+  scenarioCategory(s) {
+    const prog = (this.activeProgrammeId && this.allProgrammes.find(p => p.id === this.activeProgrammeId && (p.scenarioIds || []).includes(s.id)))
+      || this.allProgrammes.find(p => Array.isArray(p.scenarioIds) && p.scenarioIds.includes(s.id));
+    return this.programmeCategory(prog);
   },
 
   // The scenarios row under the hero: "Jump back in" with up to four
@@ -678,7 +668,7 @@ const components = {
                 <span aria-hidden="true">·</span> ${esc(this.timingText(s))}
               </span>
             </span>
-            ${this.stateBadge(s)}
+            ${this.statusPill(s, { detail: true })}
             <span class="search-hit-go" aria-hidden="true"><i class="fa-solid fa-chevron-right"></i></span>
           </button>
         </li>`;
@@ -1073,8 +1063,9 @@ const components = {
 
     const facts = document.getElementById('catalog-facts');
     if (facts) {
-      facts.textContent = scenarios.length
-        ? `${scenarios.length} scenario${scenarios.length === 1 ? '' : 's'} · ${this.timingText(scenarios)}`
+      // Figures in mono: "4 scenarios · 70 min run · 240 min sessions".
+      facts.innerHTML = scenarios.length
+        ? `<span class="fig">${scenarios.length}</span> scenario${scenarios.length === 1 ? '' : 's'} · ${esc(this.timingText(scenarios)).replace(/\d+/g, n => `<span class="fig">${n}</span>`)}`
         : 'No scenarios yet';
     }
     this.bindScenarioLayoutSwitch();
@@ -1181,7 +1172,9 @@ const components = {
       return;
     }
 
-    const chips = (s) => `${s.status === 'draft' ? this.stateBadge(s) : this.reviewChip(s.nextReviewDue)}${s.state === 'incomplete' ? this.stateBadge(s) : ''}`;
+    const chips = (s) => this.statusPill(s, { detail: true });
+    const mark = (text) => searchQuery ? this.highlight(text, searchQuery) : esc(text);
+    const iconSquare = (s) => { const cat = this.scenarioCategory(s); return `<span class="icon-square ${cat ? `cat-${esc(cat.color)}` : ''}" aria-hidden="true"><i class="fa-solid ${this.modalityIcon(s.modality)}"></i></span>`; };
 
     if (layout === 'list') {
       container.innerHTML = `
@@ -1189,7 +1182,7 @@ const components = {
           ${filtered.map((s, i) => `
           <li style="--i: ${Math.min(i, 8)}">
             <button type="button" class="scenario-row" data-click="components.viewScenarioDetail" data-arg="${esc(s.id)}">
-              <span class="scenario-code">${searchQuery ? this.highlight(s.code, searchQuery) : esc(s.code)}</span>
+              <span class="scenario-row-code">${mark(s.code)}</span>
               <span class="scenario-row-main">
                 <span class="scenario-row-title">${searchQuery ? this.highlight(s.title, searchQuery) : esc(s.title)}</span>
                 <span class="scenario-row-sub">${esc(s.targetLearners) || 'Learners not specified'}${s.modality ? ` <span aria-hidden="true">·</span> ${esc(s.modality)}` : ''}</span>
@@ -1205,27 +1198,23 @@ const components = {
 
     container.innerHTML = filtered.map((s, i) => `
       <article class="panel scenario-card" style="--i: ${Math.min(i, 8)}">
-        <div>
-          <div class="scenario-card-header">
-            <span class="scenario-code">${searchQuery ? this.highlight(s.code, searchQuery) : esc(s.code)}</span>
-            ${s.status === 'draft'
-              ? '<span class="badge badge-warning"><i class="fa-solid fa-file-circle-exclamation" aria-hidden="true"></i> Draft</span>'
-              : `<span class="scenario-modality" title="${esc(s.modality)}">${esc(s.modality)}</span>`}
-          </div>
-          <h3><button class="card-link" data-click="components.viewScenarioDetail" data-arg="${esc(s.id)}">${searchQuery ? this.highlight(s.title, searchQuery) : esc(s.title)}</button></h3>
-          <p class="scenario-summary-text">${s.summary ? (searchQuery ? this.highlight(s.summary, searchQuery) : esc(s.summary)) : 'No summary provided.'}</p>
+        <div class="scenario-card-top">
+          ${iconSquare(s)}
+          <span class="scenario-chips">${chips(s)}</span>
         </div>
-
+        <div class="scenario-card-name">
+          <span class="scn-tile-code">${mark(s.code)}</span>
+          <h3><button class="card-link" data-click="components.viewScenarioDetail" data-arg="${esc(s.id)}">${mark(s.title)}</button></h3>
+        </div>
+        <p class="scenario-summary-text">${s.summary ? mark(s.summary) : 'No summary provided.'}</p>
         <div class="scenario-card-foot">
           <span class="scenario-learners" title="${esc(s.targetLearners) || ''}">
             <i class="fa-solid fa-users" aria-hidden="true"></i> <span>${esc(s.targetLearners) || 'Learners not specified'}</span>
           </span>
-          <div class="scenario-meta-row">
-            <span class="scenario-meta-item" title="Scenario run time, and the whole session including debrief and prebrief">
-              <i class="fa-regular fa-clock" aria-hidden="true"></i> ${esc(this.timingText(s))}
-            </span>
-            <span class="scenario-chips">${s.status === 'draft' ? '' : this.reviewChip(s.nextReviewDue)}${s.state === 'incomplete' ? this.stateBadge(s) : ''}</span>
-          </div>
+          <span class="scn-tile-row">
+            <span class="scn-tile-modality" title="${esc(s.modality)}">${esc(s.modality) || 'Modality not stated'}</span>
+            <span class="scenario-timing" title="Scenario run time, and the whole session including debrief and prebrief">${esc(this.timingText(s))}</span>
+          </span>
         </div>
       </article>
     `).join('');
@@ -2158,7 +2147,7 @@ const components = {
     const state = stateOverride || simRules.scenarioState(raw);
     const { missing } = simRules.readiness(raw);
     const statusBadge = {
-      draft: '<span class="badge badge-warning"><i class="fa-regular fa-file-lines" aria-hidden="true"></i> Draft</span>',
+      draft: '<span class="badge badge-draft"><i class="fa-regular fa-file-lines" aria-hidden="true"></i> Draft</span>',
       incomplete: '<span class="badge badge-warning"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Incomplete</span>',
       ready: '<span class="badge badge-success"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Ready for use</span>'
     }[state];
@@ -5708,27 +5697,23 @@ const components = {
         return;
       }
 
-      grid.innerHTML = scenarios.map(s => `
-        <article class="panel scenario-card">
-          <div>
-            <div class="scenario-card-header">
-              <span class="scenario-code">${esc(s.code)}</span>
-              <span class="badge badge-danger">Deleted</span>
-            </div>
-            <h3>${esc(s.title)}</h3>
-            <p class="scenario-summary-text">${esc(s.summary) || 'No summary provided.'}</p>
+      const when = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+      grid.innerHTML = scenarios.map((s, i) => `
+        <article class="panel scenario-card recycle-card" style="--i: ${Math.min(i, 8)}">
+          <div class="scenario-card-top">
+            <span class="icon-square" aria-hidden="true"><i class="fa-solid fa-trash-can"></i></span>
+            <span class="badge badge-danger">Deleted</span>
           </div>
-
-          <div>
-            <div class="scenario-meta-row">
-              <span class="scenario-meta-item">
-                <i class="fa-solid fa-user-pen" aria-hidden="true"></i> ${esc(s.authors) || 'Unknown author'}
-              </span>
-              <span class="scenario-meta-item">
-                <i class="fa-regular fa-clock" aria-hidden="true"></i> Deleted ${esc(new Date(s.deletedAt).toLocaleString())}
-              </span>
-            </div>
-
+          <div class="scenario-card-name">
+            <span class="scn-tile-code">${esc(s.code)}</span>
+            <h3>${esc(s.title)}</h3>
+          </div>
+          <p class="scenario-summary-text">${esc(s.summary) || 'No summary provided.'}</p>
+          <div class="scenario-card-foot">
+            <span class="scn-tile-row">
+              <span class="scn-tile-modality">${esc(s.authors) || 'Unknown author'}</span>
+              <span class="scenario-timing">Deleted ${esc(when(s.deletedAt))}</span>
+            </span>
             <div class="scenario-actions">
               <button class="btn btn-secondary btn-grow" data-click="components.restoreScenario" data-arg="${esc(s.id)}">
                 <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Restore
@@ -5921,7 +5906,7 @@ const components = {
       <span class="planner-fig"><strong>${total}</strong> scenario${total === 1 ? '' : 's'}</span>
       <span class="planner-fig"><strong>${progs}</strong> programme${progs === 1 ? '' : 's'}</span>
       ${shared ? `<span class="planner-fig" title="The same scenario, shared: editing it changes it everywhere"><i class="fa-solid fa-link" aria-hidden="true"></i><strong>${shared}</strong> in more than one</span>` : ''}
-      ${drafts ? `<span class="planner-fig"><span class="badge badge-warning">Draft</span><strong>${drafts}</strong> awaiting approval</span>` : ''}
+      ${drafts ? `<span class="planner-fig"><span class="badge badge-draft">Draft</span><strong>${drafts}</strong> awaiting approval</span>` : ''}
       ${loose
         ? `<button type="button" class="planner-fig planner-fig-alert" data-only="none" aria-pressed="${st.only === 'none'}">
              <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
@@ -5977,8 +5962,8 @@ const components = {
       const shown = col.scenarios.filter(s => match(s) && (!onlyNone || isNone));
       const hidden = n - shown.length;
       const meta = isNone
-        ? `${n} scenario${n === 1 ? '' : 's'}`
-        : `${n} scenario${n === 1 ? '' : 's'} · ${this.minutesOf(col.scenarios)} min run`;
+        ? `<span class="fig">${n}</span> scenario${n === 1 ? '' : 's'}`
+        : `<span class="fig">${n}</span> scenario${n === 1 ? '' : 's'} · <span class="fig">${this.minutesOf(col.scenarios)}</span> min run`;
       const empty = q && hidden ? `<p>No matches for “${esc(q)}”.</p>`
         : onlyNone && !isNone && n ? `<p>${n} scenario${n === 1 ? '' : 's'} hidden while showing only those not in a programme.</p>`
         : isNone ? `<p><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Every scenario is in a programme.</p>`
@@ -5993,7 +5978,7 @@ const components = {
               ${isNone
                 ? '<span class="planner-col-cat"><i class="fa-solid fa-inbox" aria-hidden="true"></i> Unassigned</span>'
                 : cat ? `<span class="planner-col-cat"><span class="cat-dot cat-${esc(cat.color)}" aria-hidden="true"></span>${esc(cat.name)}</span>`
-                : '<span class="planner-col-cat">No category</span>'}
+                : (this.allCategories || []).length ? '<span class="planner-col-cat">No category</span>' : ''}
               ${canEdit && !isNone ? `
               <span class="planner-col-tools">
                 <button type="button" class="icon-btn" data-col-add="${esc(col.id)}" aria-label="Add scenarios to ${esc(col.name)}" title="Add scenarios">
@@ -6033,7 +6018,7 @@ const components = {
             <span class="planner-card-mins">${esc(s.duration)} min</span>
           </span>
           <span class="planner-card-title">${esc(s.title)}</span>
-          ${draft ? '<span class="planner-card-note"><span class="badge badge-warning">Draft</span> Approve it before adding it to a programme</span>' : ''}
+          ${draft ? '<span class="planner-card-note"><span class="badge badge-draft">Draft</span> Approve it before adding it to a programme</span>' : ''}
           ${shared ? `<span class="planner-card-shared" title="${esc(`The same scenario is also in ${others.join(', ')}`)}"><i class="fa-solid fa-link" aria-hidden="true"></i> Also in ${others.length === 1 ? esc(others[0]) : `${others.length} other programmes`}<span class="sr-only">${others.length === 1 ? '' : `: ${esc(others.join(', '))}`}</span></span>` : ''}
         </button>
         ${canEdit ? `
@@ -6064,7 +6049,7 @@ const components = {
       const n = (p.scenarioIds || []).length;
       return `
       <th scope="col" class="pm-head" data-pm-col="${i}">
-        ${cat ? `<span class="pm-head-cat"><span class="cat-dot cat-${esc(cat.color)}" aria-hidden="true"></span>${esc(cat.name)}</span>` : '<span class="pm-head-cat">No category</span>'}
+        ${cat ? `<span class="pm-head-cat"><span class="cat-dot cat-${esc(cat.color)}" aria-hidden="true"></span>${esc(cat.name)}</span>` : ((this.allCategories || []).length ? '<span class="pm-head-cat">No category</span>' : '')}
         <button type="button" class="pm-head-btn" data-open-prog="${esc(p.id)}" title="Open ${esc(p.name)}">${esc(p.name)}</button>
         <span class="pm-head-count">${n} scenario${n === 1 ? '' : 's'}</span>
       </th>`;
@@ -6088,7 +6073,7 @@ const components = {
             </button>
           </th>
           ${cells}
-          <td class="pm-total">${s.status === 'draft' ? '<span class="badge badge-warning">Draft</span>' : count === 0 ? '<span class="badge badge-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Not in any</span>' : count}</td>
+          <td class="pm-total">${s.status === 'draft' ? '<span class="badge badge-draft">Draft</span>' : count === 0 ? '<span class="badge badge-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Not in any</span>' : count}</td>
         </tr>`;
     }).join('') || `<tr><td class="table-empty" colspan="${progs.length + 2}">${q ? `No scenarios match “${esc(q)}”.` : 'No scenarios to show.'}</td></tr>`;
 

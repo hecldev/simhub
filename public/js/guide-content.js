@@ -198,7 +198,7 @@ const GUIDE_TOPICS = [
 <h2 id="badges">What the badges mean</h2>
 <ul>
   <li><span class="badge badge-success">Review current</span>, <span class="badge badge-warning">Review due in 30 days</span> or <span class="badge badge-danger">Review overdue</span> show where a scenario is in its review cycle.</li>
-  <li><span class="badge badge-warning">Draft</span> means it isn’t ready for use yet. Read-Only users never see drafts.</li>
+  <li><span class="badge badge-draft">Draft</span> means it isn’t ready for use yet. Read-Only users never see drafts.</li>
   <li><span class="badge badge-neutral">Incomplete</span> means it’s in use but some governance details are missing.</li>
 </ul>
 
@@ -605,7 +605,7 @@ const GUIDE_TOPICS = [
 <div class="table-scroll"><table class="g-table">
   <thead><tr><th scope="col">Status</th><th scope="col">What it means</th><th scope="col">Who sees it</th></tr></thead>
   <tbody>
-    <tr><th scope="row"><span class="badge badge-warning">Draft</span></th><td>Being written, imported or drafted by an AI assistant. Not in any programme yet.</td><td>Editors of its programme and Admins</td></tr>
+    <tr><th scope="row"><span class="badge badge-draft">Draft</span></th><td>Being written, imported or drafted by an AI assistant. Not in any programme yet.</td><td>Editors of its programme and Admins</td></tr>
     <tr><th scope="row"><span class="badge badge-neutral">Incomplete</span></th><td>In use, but governance details are missing. Older scenarios show this until their details are added.</td><td>Everyone</td></tr>
     <tr><th scope="row"><span class="badge badge-success">Ready for use</span></th><td>Every required detail is there.</td><td>Everyone</td></tr>
   </tbody>
