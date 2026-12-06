@@ -352,6 +352,8 @@ sign-in** (a code from an authenticator app) from the account menu, and
 | `SIMHUB_DATA_DIR` | `./data` | Where all data is kept |
 | `SIMHUB_MAX_BULK_EXPORT_MB` | `500` | Largest LLEAP bulk export (ZIP of themes) |
 | `SIMHUB_BACKUP_KEY(_FILE)` | *(unset)* | Key for encrypted backups |
+| `SIMHUB_UMAMI_URL`, `SIMHUB_UMAMI_WEBSITE_ID` | *(unset)* | Count page views with [Umami](https://umami.is) (off unless both are set; see [data flows](docs/data-flows.md#usage-analytics-umami)) |
+| `SIMHUB_UMAMI_API_KEY(_FILE)` or `SIMHUB_UMAMI_USERNAME` + `SIMHUB_UMAMI_PASSWORD(_FILE)` | *(unset)* | Lets the server read the figures for the Admin-only **Analytics** page |
 
 Copy [`.env.example`](.env.example) to `.env` and adjust. Everything else —
 scenarios, programmes, users, roles — is managed inside the app.
@@ -449,6 +451,7 @@ npm run test:editor   # Puppeteer: editor navigation and focus, completion links
 npm run test:manikin  # Puppeteer: Manikin panel, Manikin tab, LLEAP export downloads, versions, bulk export, import, phone layout
 npm run test:reviews  # Puppeteer: Reviews page, filters, bulk review and reschedule, CSV, roles
 npm run test:checklists # Puppeteer: Checklists page, tabs, print, Read-Only view, Admin editing and restore, phone layout
+npm run test:analytics # Starts its own servers and a fake Umami: config checks, off by default, tracker tag and CSP, Admin-only figures, page views sent as templates
 npm run test:security # Starts its own servers: first-time setup, fail-closed accounts, cookie sessions and CSRF, cross-site blocking, session expiry, two-step sign-in, audit trail, CSP (with PDF export)
 npm run restore:drill -- --ephemeral-key   # backup, encrypted restore and boot on the restored copy
 npm run screenshots   # regenerate the README screenshots

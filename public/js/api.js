@@ -207,6 +207,11 @@ const api = {
   },
 
   // Compact per-scenario facts for the Insights page: { today, scenarios }.
+  // Admins: site usage from Umami, read by the server.
+  async getAnalytics({ range, tz } = {}) {
+    return this.request(`/api/analytics?${new URLSearchParams({ range, tz })}`);
+  },
+
   async getInsights() {
     return this.request('/api/insights');
   },

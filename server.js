@@ -10,6 +10,7 @@ const insightsModel = require('./public/js/insights-model.js');
 const { createAuditLog, verifyAuditDir } = require('./lib/audit');
 const totp = require('./lib/totp');
 const { buildInfo } = require('./lib/version');
+const umami = require('./lib/umami');
 // Worked out once: which version and build this process is running.
 const BUILD = buildInfo();
 
@@ -176,18 +177,32 @@ app.use((req, res, next) => {
   res.status(403).json({ error: 'SimHub only accepts HTTPS connections.' });
 });
 
+// Umami analytics (optional; lib/umami.js). A half-made or malformed
+// configuration stops the server rather than quietly tracking nothing.
+let UMAMI;
+try {
+  UMAMI = umami.loadConfig(process.env, secretFromEnv);
+} catch (err) {
+  console.error(`FATAL: ${err.message}`);
+  process.exit(1);
+}
+const UMAMI_CLIENT = UMAMI.api ? umami.createClient(UMAMI) : null;
+const UMAMI_CSP = umami.cspSources(UMAMI);
+
 // Content Security Policy. Scripts, styles, fonts and connections are
 // same-origin only: every library is served from public/vendor, and no
 // page uses inline script or inline event handlers. Inline style attributes
 // are still allowed (the UI sets them for layout). Violations are reported
-// to /api/csp-report and recorded in the audit trail.
+// to /api/csp-report and recorded in the audit trail. The one exception is
+// Umami, when configured: its tracker's origin may load the tracker script
+// and the page may send page views to it.
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  ["script-src 'self'", ...UMAMI_CSP.script].join(' '),
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  "connect-src 'self'",
+  ["connect-src 'self'", ...UMAMI_CSP.connect].join(' '),
   "worker-src 'self' blob:",
   "frame-src 'self' blob:",
   "object-src 'none'",
@@ -265,7 +280,8 @@ const ASSET_VERSION = (() => {
 const versionAssets = (text) => text
   .replace(/(["'(])((?:css|js)\/[\w.-]+\.(?:css|js))(["')])/g, `$1$2?v=${ASSET_VERSION}$3`)
   .replace(/url\("([\w.-]+\.css)"\)/g, `url("$1?v=${ASSET_VERSION}")`);
-const INDEX_HTML = versionAssets(fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8'));
+const INDEX_HTML = versionAssets(fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8'))
+  .replace('</head>', `${umami.trackerTag(UMAMI)}</head>`);
 const STYLE_CSS = versionAssets(fs.readFileSync(path.join(PUBLIC_DIR, 'css', 'style.css'), 'utf8'));
 
 function sendIndex(res) {
@@ -1494,6 +1510,23 @@ app.post('/api/csp-report', express.json({ type: ['application/csp-report', 'app
     }
   });
   res.status(204).end();
+});
+
+// --- ANALYTICS (Admins) ---
+// Figures from Umami, read server-side so its credentials never reach a
+// browser. ?range=24h|7d|30d|90d, ?tz= the browser's timezone for the series.
+
+app.get('/api/analytics', authenticate, requireAdmin, async (req, res) => {
+  const status = { configured: false, tracking: UMAMI.enabled, api: Boolean(UMAMI_CLIENT) };
+  if (!UMAMI_CLIENT) return res.json(status);
+  const range = umami.RANGES[req.query.range] ? String(req.query.range) : '7d';
+  const timeZone = umami.validTimeZone(req.query.tz) || 'UTC';
+  try {
+    res.json({ ...status, ...(await UMAMI_CLIENT.summary({ range, timeZone })) });
+  } catch (err) {
+    console.error('Analytics:', err.message);
+    res.status(502).json({ error: err instanceof umami.UmamiError ? err.message : 'Couldn\'t load analytics from Umami.' });
+  }
 });
 
 // --- AUDIT LOG (Admins) ---
@@ -3784,7 +3817,7 @@ function migrateLegacyDebriefs() {
 try { migrateLegacyDebriefs(); } catch (err) { console.error('Debrief migration failed:', err.message); }
 
 const server = app.listen(PORT, () => {
-  audit.record('system.start', null, { details: { version: BUILD.display, node: process.version, mfaPolicy: MFA_POLICY, requireHttps: REQUIRE_HTTPS, sessionIdleHours: SESSION_IDLE_MS / 3600000, sessionMaxHours: SESSION_MAX_MS / 3600000, setupRequired: setupRequired() } });
+  audit.record('system.start', null, { details: { version: BUILD.display, node: process.version, mfaPolicy: MFA_POLICY, requireHttps: REQUIRE_HTTPS, analytics: UMAMI.enabled ? (UMAMI_CLIENT ? 'tracking+dashboard' : 'tracking') : 'off', sessionIdleHours: SESSION_IDLE_MS / 3600000, sessionMaxHours: SESSION_MAX_MS / 3600000, setupRequired: setupRequired() } });
   console.log(`SimHub v${BUILD.display} running on http://localhost:${PORT}`);
 });
 

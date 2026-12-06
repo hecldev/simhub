@@ -11,7 +11,8 @@ please report it (see [SECURITY.md](../SECURITY.md)).
 | --- | --- | --- | --- |
 | Browser ↔ SimHub server | No (your server) | Yes | You (host it where you like) |
 | Browser → third-party CDNs / font services | **No: none** | – | – |
-| SimHub server → the internet | **No**: the server makes no outbound calls | – | – |
+| SimHub server → the internet | **No**: the server makes no outbound calls (except to Umami, below, if you set it up) | – | – |
+| Usage analytics (Umami) | Only if your Umami is outside your network | **No**: needs `SIMHUB_UMAMI_URL` and `SIMHUB_UMAMI_WEBSITE_ID` | You (whoever runs the server) |
 | AI assistant via the MCP server | **Yes**, to the AI provider you choose | **No**: needs an API key an Admin creates | Admin + the person running the assistant |
 | HTTPS certificate (Caddy deployment) | Domain name only, to Let's Encrypt | Only with `deploy/compose.https.yaml` and a public name | You |
 | Container image updates | Image pull from ghcr.io | Only when you pull | You |
@@ -37,7 +38,8 @@ service.
 
 The SimHub server stores everything as files in its data directory
 (`data/`, or the `simhub-data` Docker volume) and makes **no outbound network
-connections**: no telemetry, update checks, licence checks or analytics. The
+connections**: no telemetry, update checks or licence checks, and no
+analytics unless you set up Umami (below). The
 HTTPS deployment (`deploy/compose.https.yaml`) puts SimHub on a Docker
 network with no internet route at all.
 
@@ -79,6 +81,38 @@ Before enabling it:
    assistant needs, or to a Read-Only user for read-only use.
 5. Revoke keys that are no longer needed (Users → API keys). Revoking takes
    effect immediately.
+
+### Usage analytics (Umami)
+
+Optional and **off by default**. Setting `SIMHUB_UMAMI_URL` and
+`SIMHUB_UMAMI_WEBSITE_ID` makes SimHub count page views with
+[Umami](https://umami.is), either Umami Cloud or an Umami you run yourself.
+Then:
+
+- **The browser loads Umami's tracker and sends it page views.** The CSP
+  allows that one origin and no other. Each event carries the page *type*
+  (`/scenarios/:id`, `/reviews`, `/guide/<article>`) and a generic title
+  ("Scenario"), plus what Umami always records: the SimHub host name, screen
+  size, language, and the browser's IP address and user agent, which Umami
+  uses to tell visitors apart without cookies. **Never sent**: scenario or
+  programme ids, scenario titles, searches and filters, the referrer, or who
+  is signed in. Browsers that send Do Not Track are skipped.
+- **The server reads the figures back** for the **Analytics** page, which
+  only Administrators can open (others get *403* from `GET /api/analytics`,
+  and the page isn't in their menus). The server signs in to Umami with an
+  API key (Cloud) or a username and password (self-hosted) held in its
+  environment; neither reaches a browser. It asks only the configured Umami,
+  for the configured website.
+
+Where the data goes depends on your Umami. Your own Umami on your network
+keeps it there. Umami Cloud is a third party (Umami Software, Inc.): record
+it in your data protection impact assessment as you would any processor.
+In the HTTPS deployment SimHub has no route to the internet, so the
+Analytics page needs your Umami on the same Docker network (or a network
+route to it); the browsers' page views still go directly to Umami.
+
+To stop it, remove the two variables and restart: the tracker tag and the
+CSP exception go with them.
 
 ### Exports you trigger
 

@@ -50,6 +50,15 @@ services:
       SIMHUB_REQUIRE_MFA: ${SIMHUB_REQUIRE_MFA:-off}
       SIMHUB_ADMIN_EMAIL: ${SIMHUB_ADMIN_EMAIL:-}
       SIMHUB_ADMIN_PASSWORD_FILE: ${SIMHUB_ADMIN_PASSWORD_FILE:-}
+      # Optional Umami analytics: off unless URL and website id are set
+      # (see .env.example and docs/data-flows.md).
+      SIMHUB_UMAMI_URL: ${SIMHUB_UMAMI_URL:-}
+      SIMHUB_UMAMI_WEBSITE_ID: ${SIMHUB_UMAMI_WEBSITE_ID:-}
+      SIMHUB_UMAMI_SCRIPT_URL: ${SIMHUB_UMAMI_SCRIPT_URL:-}
+      SIMHUB_UMAMI_API_URL: ${SIMHUB_UMAMI_API_URL:-}
+      SIMHUB_UMAMI_API_KEY_FILE: ${SIMHUB_UMAMI_API_KEY_FILE:-}
+      SIMHUB_UMAMI_USERNAME: ${SIMHUB_UMAMI_USERNAME:-}
+      SIMHUB_UMAMI_PASSWORD_FILE: ${SIMHUB_UMAMI_PASSWORD_FILE:-}
 
     volumes:
       # All scenarios, programmes, users, sessions and the audit trail live

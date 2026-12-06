@@ -481,6 +481,7 @@ const app = {
     document.getElementById('login-screen').style.display = 'flex';
     document.getElementById('app-shell').style.display = 'none';
     this.updateDocumentTitle(null);
+    analytics.trackView('sign-in');
   },
 
   async logout() {
@@ -531,6 +532,8 @@ const app = {
     if (adminUsersNav) {
       adminUsersNav.style.display = isAdmin ? 'flex' : 'none';
     }
+    const analyticsNav = document.getElementById('nav-btn-analytics');
+    if (analyticsNav) analyticsNav.style.display = isAdmin ? 'flex' : 'none';
   },
 
   // --- SPA ROUTING ---
@@ -595,7 +598,7 @@ const app = {
       : viewId === 'guide' ? 'nav-btn-guide' : null;
     // The phone tab bar mirrors the top nav; "More" holds Insights, the
     // guide and the Admin pages.
-    const inMore = ['nav-btn-insights', 'nav-btn-guide'].includes(activeNavId) || ['admin-users', 'recycle-bin', 'iris-import'].includes(viewId);
+    const inMore = ['nav-btn-insights', 'nav-btn-guide'].includes(activeNavId) || ['admin-users', 'recycle-bin', 'iris-import', 'analytics'].includes(viewId);
     document.querySelectorAll('header nav button, #nav-btn-guide, #tab-bar [data-nav]').forEach(btn => {
       const key = btn.dataset.nav || btn.id;
       const on = key === 'more' ? inMore : key === activeNavId;
@@ -635,6 +638,8 @@ const app = {
       irisImport.render();
     } else if (viewId === 'insights') {
       insights.open();
+    } else if (viewId === 'analytics') {
+      analytics.open();
     } else if (viewId === 'checklists') {
       checklists.open(this.pendingChecklist || null);
       this.pendingChecklist = null;
@@ -644,6 +649,7 @@ const app = {
 
     this.updateDocumentTitle(viewId);
     this.syncUrl(viewId);
+    analytics.trackView(viewId);
     return true;
   },
 
@@ -662,6 +668,7 @@ const app = {
   //   #/guide/<article>          a guide article, ?section= scrolls to one part
   //   #/organiser (?show=unassigned: only scenarios in no programme)
   //   #/users  #/recycle-bin  #/import (Admins: import from iRIS)
+  //   #/analytics (Admins: site usage from Umami), ?range=24h|7d|30d|90d
 
   parseRoute(hash) {
     const [path, query = ''] = String(hash || '').replace(/^#/, '').split('?');
@@ -681,6 +688,7 @@ const app = {
     if (parts[0] === 'users') return { name: 'admin-users' };
     if (parts[0] === 'recycle-bin') return { name: 'recycle-bin' };
     if (parts[0] === 'import') return { name: 'iris-import' };
+    if (parts[0] === 'analytics') return { name: 'analytics', range: params.get('range') };
     return { name: 'unknown' };
   },
 
@@ -693,7 +701,8 @@ const app = {
       { icon: 'fa-table-columns', label: 'Organiser', onClick: () => this.navigate('planner') },
       { icon: 'fa-book-open', label: 'Guide', onClick: () => guide.openHome() },
       ...(api.isAdmin() ? ['sep', { icon: 'fa-users', label: 'Users', onClick: () => this.navigate('admin-users') },
-        { icon: 'fa-trash-can', label: 'Recycle bin', onClick: () => this.navigate('recycle-bin') }] : []),
+        { icon: 'fa-trash-can', label: 'Recycle bin', onClick: () => this.navigate('recycle-bin') },
+        { icon: 'fa-chart-line', label: 'Analytics', onClick: () => this.navigate('analytics') }] : []),
       'sep',
       { icon: 'fa-compass', label: 'Take the tour', onClick: () => this.replayTour() }
     ]);
@@ -737,6 +746,7 @@ const app = {
       case 'admin-users': return '#/users';
       case 'recycle-bin': return '#/recycle-bin';
       case 'iris-import': return '#/import';
+      case 'analytics': return analytics.range !== '7d' ? `#/analytics?range=${encodeURIComponent(analytics.range)}` : '#/analytics';
       default: return null;
     }
   },
@@ -798,6 +808,11 @@ const app = {
           break;
         case 'iris-import':
           this.navigate(api.isAdmin() ? 'iris-import' : 'dashboard');
+          break;
+        case 'analytics':
+          if (!api.isAdmin()) { this.navigate('dashboard'); break; }
+          if (analytics.RANGES[route.range]) analytics.range = route.range;
+          this.navigate('analytics');
           break;
         case 'planner':
           components.plannerState().only = route.show === 'unassigned' ? 'none' : null;
@@ -861,6 +876,7 @@ const app = {
       'admin-users': 'Users',
       'recycle-bin': 'Recycle bin',
       'iris-import': 'Import from iRIS',
+      analytics: 'Analytics',
       'scenario-form': text('#editor-title'),
       'scenario-detail': text('#scenario-detail-content .doc-title'),
       'not-found': 'Not found'
