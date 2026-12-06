@@ -40,6 +40,15 @@ services:
       # would own a new install. The setup code (above) is used instead.
       SIMHUB_SEED_DEFAULT_ADMIN: ${SIMHUB_SEED_DEFAULT_ADMIN:-0}
       SIMHUB_ADMIN_PASSWORD_FILE: ${SIMHUB_ADMIN_PASSWORD_FILE:-}
+      # Optional Umami analytics: off unless URL and website id are set
+      # (see .env.example and docs/data-flows.md).
+      SIMHUB_UMAMI_URL: ${SIMHUB_UMAMI_URL:-}
+      SIMHUB_UMAMI_WEBSITE_ID: ${SIMHUB_UMAMI_WEBSITE_ID:-}
+      SIMHUB_UMAMI_SCRIPT_URL: ${SIMHUB_UMAMI_SCRIPT_URL:-}
+      SIMHUB_UMAMI_API_URL: ${SIMHUB_UMAMI_API_URL:-}
+      SIMHUB_UMAMI_API_KEY_FILE: ${SIMHUB_UMAMI_API_KEY_FILE:-}
+      SIMHUB_UMAMI_USERNAME: ${SIMHUB_UMAMI_USERNAME:-}
+      SIMHUB_UMAMI_PASSWORD_FILE: ${SIMHUB_UMAMI_PASSWORD_FILE:-}
     volumes:
       - simhub-data:/app/data
     networks: [internal]

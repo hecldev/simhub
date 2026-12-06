@@ -52,6 +52,11 @@ jobs:
       - name: Security tests (setup, sessions, CSRF, MFA, CSP, audit, fail-closed)
         run: npm run test:security 2>&1 | tee evidence/security-tests.txt
 
+      - name: Analytics tests (Umami off by default, Admin-only figures, page views as templates)
+        run: |
+          set -o pipefail
+          npm run test:analytics 2>&1 | tee evidence/analytics-tests.txt
+
       - name: Start SimHub for the integration tests
         run: |
           npm run dev > evidence/server.log 2>&1 &
