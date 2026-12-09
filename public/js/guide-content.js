@@ -251,7 +251,7 @@ const GUIDE_TOPICS = [
 </ul>
 
 <h2 id="full">The full document</h2>
-<p><strong>Full document</strong> shows every section, numbered and grouped like the editor’s steps. Each group has a colour to help you find your place: indigo for overview, blue for outcomes, pink for patient, orange for faculty and setup, green for progression, purple for debrief and grey for governance.</p>
+<p><strong>Full document</strong> shows every section, numbered and grouped like the editor’s steps. A small coloured dot beside each section number shows its group: indigo for overview, blue for outcomes, pink for patient, orange for faculty and setup, green for progression, purple for debrief and grey for governance. Inside each section, labels sit on the left and the details on the right, so you can scan down the labels to find what you need.</p>
 <ul>
   <li>Use <strong>On this page</strong> at the side (or the <strong>Contents</strong> menu on smaller screens) to jump to a section or straight to a phase. It highlights where you are as you scroll.</li>
   <li>In <strong>Progression</strong>, select a phase in the scenario flow to jump to it. Each phase opens with its trigger, then the target observations, what the patient says and shows, the expected actions and the cues.</li>

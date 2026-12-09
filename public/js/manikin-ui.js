@@ -83,7 +83,8 @@ Object.assign(components, {
 
   // One line under a phase's observations in the scenario document. Takes an
   // already-escaped phase (the document's deepEscape'd copy).
-  mkDocLine(p, model) {
+  // `bare` returns just the settings and notes, for a labelled row.
+  mkDocLine(p, model, { bare = false } = {}) {
     const m = p.manikin || {};
     const settings = m.settings || {};
     const parts = simManikin.SETTINGS
@@ -97,6 +98,7 @@ Object.assign(components, {
       });
     if (m.trendSeconds) parts.push(`values change ${simManikin.trendLabel(m.trendSeconds).toLowerCase()}`);
     if (!parts.length && !m.notes) return '';
+    if (bare) return `${parts.length ? `<span class="mk-settings">${parts.join(' · ')}</span>` : ''}${m.notes ? `<span class="mk-notes">Operator notes: ${m.notes}</span>` : ''}`;
     return `<p class="phase-trigger mk-doc-line"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i> Manikin: ${parts.length ? `<strong>${parts.join(' · ')}</strong>` : ''}${m.notes ? `${parts.length ? '. ' : ''}Operator notes: ${m.notes}` : ''}</p>`;
   },
 

@@ -1551,170 +1551,130 @@ const components = {
         versionHistory, ov, bg, setup, none, vitalsRow, fact, patientCard, sbarAll, state, missing, docHeader, flow, allergies, allergyState, demo } = kit;
       const briefHtml = this.scenarioBriefHtml(raw, { kit });
 
-      // Section groups mirror the editor's seven editing steps (same names and
-      // colour keys). Each group has a colour key (the --sec-* tokens) shown on
-      // the section rule, the header band and the table of contents. The colour
-      // is never the only cue: the first section of each group also names the
-      // group, at the right of its header band.
-      const GROUPS = Object.fromEntries(simRules.SECTIONS.map(sec => [sec.key, sec.label]));
-      let lastGroup = null;
-      const section = (n, group, title, body) => {
-        const label = GROUPS[group];
-        const showGroup = group !== lastGroup && !title.toLowerCase().includes(label.toLowerCase());
-        lastGroup = group;
-        return `
+      // The full document reads as a clinical record: each section a quiet
+      // numbered heading over a hairline, then labelled rows (a narrow label
+      // column, the content beside it) instead of tinted boxes. Section groups
+      // mirror the editor's seven steps; a group's colour (--sec-*) is only a
+      // small marker beside the number and in the contents.
+      const section = (n, group, title, body) => `
           <section class="doc-section sec-${group}" data-group="${group}">
-            <div class="detail-section-header">
+            <header class="detail-section-header">
               <span class="section-num" aria-hidden="true">${String(n).padStart(2, '0')}</span>
               <h2>${title}</h2>
-              ${showGroup ? `<span class="section-group">${label}</span>` : ''}
-            </div>
+            </header>
             ${body}
           </section>`;
-      };
+      const GROUPS = Object.fromEntries(simRules.SECTIONS.map(sec => [sec.key, sec.label]));
+      const row = (label, content) => `
+              <div class="doc-row"><dt>${label}</dt><dd>${content}</dd></div>`;
+      const rows = (...items) => `<dl class="doc-rows">${items.join('')}</dl>`;
+      const muted = (text) => `<span class="muted">${text}</span>`;
+      const sub = (text) => `<h3 class="doc-subhead">${text}</h3>`;
       const phaseName = (p, i) => esc(vitals.phaseLabel(rawPhases[i] || p, i));
+      const outcomeList = (list, empty) => list.length ? `
+              <ol class="doc-numbered">
+                ${list.map(o => `<li><span>${o.outcome}</span>${o.mapping ? `<span class="doc-numbered-note">${o.mapping}</span>` : ''}</li>`).join('')}
+              </ol>` : none(empty);
+      const written = (() => {
+        const w = simRules.writtenDate(raw);
+        return w ? `${esc(simRules.formatDate(w.iso))}${w.source === 'history' ? ` ${muted('(from version history)')}` : w.source === 'draft' ? ` ${muted('(draft started)')}` : ''}` : muted('Not recorded');
+      })();
+      const stage = (n, name, minutes, purpose, body) => `
+              <li class="debrief-stage">
+                <div class="debrief-stage-label">
+                  <span class="debrief-step" aria-hidden="true">${n}</span>
+                  <h3 class="debrief-stage-name"><span class="sr-only">Stage ${n}: </span>${name}</h3>
+                  ${minutes != null ? `<span class="debrief-stage-time">≈ ${minutes} min</span>` : ''}
+                </div>
+                <div class="debrief-stage-body">
+                  <p class="debrief-purpose">${purpose}</p>
+                  ${body}
+                </div>
+              </li>`;
+      const question = (q) => q ? `<p class="prompt-line">“${q}”</p>` : `<p class="prompt-line muted">Not entered</p>`;
+
       // --- Full document ---
       let html = `
-        <article class="panel detail-doc">
+        <article class="panel detail-doc full-doc">
           ${docHeader('Scenario master document')}
 
           ${section(1, 'general', 'Scenario overview', `
-          <p class="doc-lead">${ov.summary || 'Not provided'}</p>
-          <dl class="fact-grid">
-            ${fact('Target learners', ov.targetLearners || 'Not specified', true)}
-            ${fact('Pre-requisites', ov.prerequisites || 'None', true)}
-            ${fact('Modality', ov.modality || 'Not specified')}
-            ${fact('Location', ov.location || 'Not specified')}
-          </dl>
-
-          <h3 class="doc-subhead">Authorship &amp; sign-off</h3>
-          <table class="meta-table">
-            <tbody>
-              <tr><th scope="row">Author(s)</th><td>${scenario.authors || 'Not specified'}</td></tr>
-              <tr><th scope="row">Written</th><td>${(() => { const w = simRules.writtenDate(raw); return w ? `${esc(simRules.formatDate(w.iso))}${w.source === 'history' ? ' <span class="muted">(from version history)</span>' : w.source === 'draft' ? ' <span class="muted">(draft started)</span>' : ''}` : 'Not recorded'; })()}</td></tr>
-              <tr><th scope="row">Clinical reviewer</th><td>${scenario.clinicalReviewer || 'Not signed off'}</td></tr>
-              <tr><th scope="row">Educational reviewer</th><td>${scenario.educationalReviewer || 'Not signed off'}</td></tr>
-              <tr>
-                <th scope="row">Based on a real case?</th>
-                <td>
-                  ${scenario.basedOnRealCase ? '<span class="badge badge-success"><i class="fa-solid fa-check" aria-hidden="true"></i> Yes</span>' : '<span class="badge badge-neutral">No</span>'}
-                  ${scenario.realCaseNotes ? `<p class="text-sm text-2" style="margin-top:4px;">${scenario.realCaseNotes}</p>` : ''}
-                </td>
-              </tr>
-            </tbody>
-          </table>`)}
+          <p class="doc-lead">${ov.summary || muted('No summary provided.')}</p>
+          ${rows(
+            row('Target learners', ov.targetLearners || muted('Not specified')),
+            row('Pre-requisites', ov.prerequisites || muted('None')),
+            row('Modality', ov.modality || muted('Not specified')),
+            row('Location', ov.location || muted('Not specified'))
+          )}
+          ${sub('Authorship and sign-off')}
+          ${rows(
+            row('Authors', scenario.authors || muted('Not specified')),
+            row('Written', written),
+            row('Clinical reviewer', scenario.clinicalReviewer || muted('Not signed off')),
+            row('Educational reviewer', scenario.educationalReviewer || muted('Not signed off')),
+            row('Based on a real case', `${scenario.basedOnRealCase ? 'Yes' : 'No'}${scenario.realCaseNotes ? `<span class="doc-row-note">${scenario.realCaseNotes}</span>` : ''}`)
+          )}`)}
 
           ${section(2, 'outcomes', 'Learning outcomes', `
-          <div class="outcomes-grid">
-            <div class="card-inset">
-              <h3>Technical / clinical</h3>
-              <ul class="outcome-list">
-                ${techOutcomes.map((o, index) => `
-                  <li class="outcome-item">
-                    <span class="outcome-num">${index + 1}.</span> ${o.outcome}
-                    ${o.mapping ? `<br><span class="outcome-mapping">${o.mapping}</span>` : ''}
-                  </li>
-                `).join('') || none('No technical outcomes entered.')}
-              </ul>
+          <div class="doc-cols">
+            <div>
+              ${sub('Technical and clinical')}
+              ${outcomeList(techOutcomes, 'No technical outcomes entered.')}
             </div>
-            <div class="card-inset">
-              <h3>Non-technical / behavioural</h3>
-              <ul class="outcome-list">
-                ${nonTechOutcomes.map((o, index) => `
-                  <li class="outcome-item">
-                    <span class="outcome-num">${index + 1}.</span> ${o.outcome}
-                    ${o.mapping ? `<br><span class="outcome-mapping">${o.mapping}</span>` : ''}
-                  </li>
-                `).join('') || none('No non-technical outcomes entered.')}
-              </ul>
+            <div>
+              ${sub('Non-technical and behavioural')}
+              ${outcomeList(nonTechOutcomes, 'No non-technical outcomes entered.')}
             </div>
           </div>`)}
 
           ${section(3, 'patient', 'Patient information', `
           ${patientCard()}
-          <h3 class="doc-subhead">Clinical background</h3>
-          <dl class="fact-grid">
-            ${fact('History of presenting complaint', bg.history, true)}
-            ${fact('Past medical history', bg.pastMedicalHistory)}
-            ${fact('Current medications', bg.currentMedications)}
-            ${fact('Social / family history', bg.socialHistory)}
-            ${fact('Ideas, concerns, expectations', bg.ice)}
-          </dl>`)}
+          ${rows(
+            row('History of presenting complaint', bg.history || muted('Not entered')),
+            row('Past medical history', bg.pastMedicalHistory || muted('Not entered')),
+            row('Current medications', bg.currentMedications || muted('Not entered')),
+            row('Social and family history', bg.socialHistory || muted('Not entered')),
+            row('Ideas, concerns, expectations', bg.ice || muted('Not entered'))
+          )}`)}
 
           ${section(4, 'patient', 'Learner handover (SBAR)', sbarAll)}
 
-          ${section(5, 'setup', 'Faculty & roles', `
-          <h3 class="doc-subhead">Facilitator team</h3>
-          <div class="table-scroll">
-            <table class="meta-table">
-              <thead>
-                <tr><th style="width:200px;">Role</th><th>Responsibilities</th><th style="width:120px;">Required?</th></tr>
-              </thead>
-              <tbody>
-                ${facilitators.map(f => `
-                  <tr>
-                    <td class="strong-cell">${f.role}</td>
-                    <td>${f.responsibilities}</td>
-                    <td><span class="badge ${f.required === 'Essential' ? 'badge-accent' : 'badge-neutral'}">${f.required}</span></td>
-                  </tr>
-                `).join('') || '<tr><td colspan="3" class="empty-note">No facilitators entered.</td></tr>'}
-              </tbody>
-            </table>
-          </div>
+          ${section(5, 'setup', 'Faculty and roles', `
+          ${sub('Facilitators')}
+          ${facilitators.length ? rows(...facilitators.map(f => row(
+            `${f.role}<span class="doc-row-note">${f.required || ''}</span>`,
+            f.responsibilities || muted('No responsibilities entered')
+          ))) : none('No facilitators entered.')}
+          ${sub('Simulated participants')}
+          ${SPs.length ? rows(...SPs.map(sp => row(
+            sp.role,
+            `${sp.purpose || ''}${sp.script ? `<p class="doc-script">${sp.script}</p>` : ''}`
+          ))) : none('No simulated participant roles entered.')}`)}
 
-          <h3 class="doc-subhead">In-scenario roles (confederates / simulated participants)</h3>
-          <div class="table-scroll">
-            <table class="meta-table">
-              <thead>
-                <tr><th style="width:200px;">Role</th><th>Purpose in scenario</th><th>Key script / behaviours</th></tr>
-              </thead>
-              <tbody>
-                ${SPs.map(sp => `
-                  <tr>
-                    <td class="strong-cell">${sp.role}</td>
-                    <td>${sp.purpose}</td>
-                    <td class="script-cell">${sp.script}</td>
-                  </tr>
-                `).join('') || '<tr><td colspan="3" class="empty-note">No simulated participant roles entered.</td></tr>'}
-              </tbody>
-            </table>
-          </div>`)}
-
-          ${section(6, 'setup', 'Environment & equipment', `
-          <h3 class="doc-subhead">Setup at scenario start</h3>
-          <dl class="fact-grid fact-grid-4">
-            ${fact('Location / setting', setup.location)}
-            ${fact('Simulator', setup.simulator)}
-            ${fact('Patient position', setup.position)}
-            ${fact('Monitor setup', setup.monitorSetup)}
-            ${fact('Vascular access', setup.vascularAccess)}
-            ${fact('Oxygen at start', setup.oxygenAtStart)}
-            ${fact('Fluids running', setup.fluidsRunning)}
-            ${fact('Moulage', setup.moulage)}
-          </dl>
-
-          <div class="outcomes-grid">
-            <div class="card-inset">
-              <h3>Equipment checklist</h3>
-              <ul class="outcome-list">
-                ${equipment.map(e => `
-                  <li class="outcome-item outcome-row">
-                    <span>${e.item} <span class="text-xs muted">· ${e.category}</span></span>
-                    <span class="nowrap text-2">Qty ${e.qty}</span>
-                  </li>
-                `).join('') || none('No equipment checklist entered.')}
-              </ul>
+          ${section(6, 'setup', 'Environment and equipment', `
+          ${sub('Set-up at the start')}
+          ${rows(
+            row('Location', setup.location || muted('—')),
+            row('Simulator', setup.simulator || muted('—')),
+            row('Patient position', setup.position || muted('—')),
+            row('Monitor', setup.monitorSetup || muted('—')),
+            row('Vascular access', setup.vascularAccess || muted('—')),
+            row('Oxygen', setup.oxygenAtStart || muted('—')),
+            row('Fluids running', setup.fluidsRunning || muted('—')),
+            row('Moulage', setup.moulage || muted('—'))
+          )}
+          <div class="doc-cols">
+            <div>
+              ${sub('Equipment')}
+              ${equipment.length ? `<ul class="kit-list">
+                ${equipment.map(e => `<li><span class="kit-item">${e.item}<span class="kit-cat">${e.category}</span></span><span class="kit-qty">${e.qty}</span></li>`).join('')}
+              </ul>` : none('No equipment checklist entered.')}
             </div>
-            <div class="card-inset">
-              <h3>Medications available</h3>
-              <ul class="outcome-list">
-                ${medications.map(m => `
-                  <li class="outcome-item">
-                    <strong>${m.drug}</strong> · ${m.route} (${m.strength})
-                    ${m.notes ? `<p class="text-xs text-2" style="margin-top:2px;">${m.notes}</p>` : ''}
-                  </li>
-                `).join('') || none('No medications specified.')}
-              </ul>
+            <div>
+              ${sub('Medications')}
+              ${medications.length ? `<ul class="kit-list">
+                ${medications.map(m => `<li><span class="kit-item"><strong>${m.drug}</strong> ${[m.route, m.strength].filter(Boolean).join(', ')}${m.notes ? `<span class="kit-cat">${m.notes}</span>` : ''}</span></li>`).join('')}
+              </ul>` : none('No medications specified.')}
             </div>
           </div>`)}
 
@@ -1724,128 +1684,79 @@ const components = {
           ${vitals.trendChart(rawPhases)}
           ${trendNote}` : ''}
           <div class="phase-stack">
-            ${progression.map((p, index) => `
+            ${progression.map((p, index) => {
+              const mk = this.mkDocLine(p, simManikin.settings(raw).model, { bare: true });
+              const look = [
+                p.patientPresentation?.appearance ? `<p>${p.patientPresentation.appearance}</p>` : '',
+                p.patientPresentation?.mood ? `<p class="doc-row-note">Mood: ${p.patientPresentation.mood}</p>` : '',
+                p.patientPresentation?.keyLines ? `<p class="quote">“${p.patientPresentation.keyLines}”</p>` : ''
+              ].join('');
+              return `
               <section class="phase-card" id="detail-phase-${index}" aria-labelledby="detail-phase-title-${index}">
-                <div class="phase-head">
+                <header class="phase-head">
                   <h3 id="detail-phase-title-${index}"><span class="phase-index" aria-hidden="true">P${index + 1}</span><span class="sr-only">Phase ${index + 1}: </span><span class="phase-title">${phaseName(p, index)}</span></h3>
-                  <span class="phase-head-meta">
-                    <span class="phase-of">Phase ${index + 1} of ${progression.length}</span>
-                    ${p.duration ? `<span class="badge badge-neutral"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${p.duration}</span>` : ''}
-                  </span>
-                </div>
-                <p class="phase-trigger"><span class="phase-trigger-label"><i class="fa-solid fa-play" aria-hidden="true"></i> Trigger</span><span class="phase-trigger-text${p.trigger ? '' : ' muted'}">${p.trigger || 'Not entered'}</span></p>
-
-                ${vitalsRow(p.vitals)}
-                ${this.mkDocLine(p, simManikin.settings(raw).model)}
-
-                <div class="split-2">
-                  <div class="card-inset">
-                    <h4 class="block-title"><i class="fa-solid fa-hospital-user" aria-hidden="true"></i> Presentation &amp; dialogue</h4>
-                    <p class="block-text"><strong>Look:</strong> ${p.patientPresentation?.appearance || '—'}</p>
-                    <p class="block-text"><strong>Mood:</strong> ${p.patientPresentation?.mood || '—'}</p>
-                    ${p.patientPresentation?.keyLines ? `<p class="quote">“${p.patientPresentation.keyLines}”</p>` : ''}
-                  </div>
-                  <div class="card-inset">
-                    <h4 class="block-title"><i class="fa-solid fa-vial" aria-hidden="true"></i> Investigations available</h4>
-                    ${p.investigations?.map(i => `
-                      <div class="kv-line"><strong>${i.name}:</strong> ${i.result}</div>
-                    `).join('') || none('None in this phase.')}
-                  </div>
-                </div>
-
-                <div class="split-2">
-                  <div class="card-inset">
-                    <h4 class="block-title is-success"><i class="fa-solid fa-check-double" aria-hidden="true"></i> Expected learner actions</h4>
-                    ${p.expectedActions?.length ? `<ul class="plain-list action-list">
-                      ${p.expectedActions.map(a => `<li>${a.role ? `<span class="action-role">${a.role}</span>` : ''}<span>${a.action}</span></li>`).join('')}
-                    </ul>` : none('None in this phase.')}
-                  </div>
-                  <div class="card-inset">
-                    <h4 class="block-title is-warning"><i class="fa-solid fa-life-ring" aria-hidden="true"></i> Cues &amp; rescue prompts</h4>
-                    ${p.cues?.length ? `<ul class="cue-list">
-                      ${p.cues.map(c => `<li>${c.condition ? `<span class="cue-if">${c.condition}</span>` : ''}<span class="cue-then"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i><span>${c.condition ? '<span class="sr-only">then: </span>' : ''}${c.cue}</span></span></li>`).join('')}
-                    </ul>` : none('None in this phase.')}
-                  </div>
-                </div>
-              </section>
-            `).join('') || none('No progression phases defined.')}
+                  <span class="phase-head-meta">Phase ${index + 1} of ${progression.length}${p.duration ? ` · ${p.duration}` : ''}</span>
+                </header>
+                ${rows(
+                  row('Starts when', p.trigger || muted('Not entered')),
+                  row('Target observations', vitalsRow(p.vitals)),
+                  row('Patient', look || muted('Not entered')),
+                  row('Investigations', p.investigations?.length
+                    ? p.investigations.map(i => `<p class="kv-line"><strong>${i.name}</strong> ${i.result}</p>`).join('')
+                    : muted('None in this phase')),
+                  row('Expected actions', p.expectedActions?.length
+                    ? `<ul class="action-list">${p.expectedActions.map(a => `<li>${a.role ? `<span class="action-role">${a.role}</span>` : ''}<span>${a.action}</span></li>`).join('')}</ul>`
+                    : muted('None in this phase')),
+                  row('Cues and rescue prompts', p.cues?.length
+                    ? `<ul class="cue-list">${p.cues.map(c => `<li>${c.condition ? `<span class="cue-if">${c.condition}</span>` : ''}<span class="cue-then"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i><span>${c.condition ? '<span class="sr-only">then: </span>' : ''}${c.cue}</span></span></li>`).join('')}</ul>`
+                    : muted('None in this phase')),
+                  mk ? row('Manikin', mk) : ''
+                )}
+              </section>`;
+            }).join('') || none('No progression phases defined.')}
           </div>`)}
 
-          ${section(8, 'debrief', 'Prebrief', `
-          <table class="meta-table">
-            <tbody>
-              <tr><th scope="row">Prebrief lead</th><td>${scenario.prebrief?.lead || 'Not specified'}</td></tr>
-              <tr><th scope="row">Estimated duration</th><td>${scenario.prebrief?.duration || '10'} min</td></tr>
-              <tr><th scope="row">Local variations / notes</th><td>${scenario.prebrief?.notes || 'None'}</td></tr>
-              <tr>
-                <th scope="row">ASPiH / safety checklist</th>
-                <td>
-                  <ul class="check-list">
-                    ${scenario.prebrief?.checklist?.map(c => `
-                      <li><i class="fa-solid fa-check" aria-hidden="true"></i> <span>${c}</span></li>
-                    `).join('') || '<li>No checklist items saved.</li>'}
-                  </ul>
-                </td>
-              </tr>
-            </tbody>
-          </table>`)}
+          ${section(8, 'debrief', 'Prebrief', rows(
+            row('Lead', scenario.prebrief?.lead || muted('Not specified')),
+            row('Duration', `${scenario.prebrief?.duration || '10'} min`),
+            row('Local variations', scenario.prebrief?.notes || muted('None')),
+            row('Safety checklist', scenario.prebrief?.checklist?.length
+              ? `<ul class="check-list">${scenario.prebrief.checklist.map(c => `<li><i class="fa-solid fa-check" aria-hidden="true"></i> <span>${c}</span></li>`).join('')}</ul>`
+              : muted('No checklist items saved'))
+          ))}
 
-          ${section(9, 'debrief', 'Debrief plan (Diamond)', `
-          <p class="debrief-guidance"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span><strong>The Diamond debrief</strong> (Jaye, Thomas &amp; Reedy, 2015) separates what happened from why it happened, then explores technical and non-technical skills before applying the learning to practice.</span></p>
-
+          ${section(9, 'debrief', 'Debrief plan', `
+          <p class="doc-lead doc-lead-sm">The Diamond debrief (Jaye, Thomas &amp; Reedy, 2015) separates what happened from why it happened, then explores technical and non-technical skills before applying the learning to practice.</p>
           <ol class="debrief-stages">
-          <li class="card-inset debrief-phase">
-            <h3 class="debrief-stage-head"><span class="debrief-step" aria-hidden="true">1</span><span class="debrief-stage-name">Description</span><span class="badge badge-neutral"><i class="fa-regular fa-clock" aria-hidden="true"></i> ≈ ${scenario.debrief?.description?.duration ?? '3'} min</span></h3>
-            <p class="phase-purpose">Learners describe what happened, facts only, to build a shared account before any analysis.</p>
-            ${scenario.debrief?.description?.question ? `<p class="prompt-line">“${scenario.debrief?.description?.question}”</p>` : '<p class="prompt-line muted">Not entered</p>'}
-          </li>
-          <li class="card-inset debrief-phase">
-            <h3 class="debrief-stage-head"><span class="debrief-step" aria-hidden="true">2</span><span class="debrief-stage-name">Transition</span><span class="badge badge-neutral"><i class="fa-regular fa-clock" aria-hidden="true"></i> ≈ ${scenario.debrief?.transition?.duration ?? '3'} min</span></h3>
-            <p class="phase-purpose">Acknowledge how it felt and move the group from what happened to why.</p>
-            ${scenario.debrief?.transition?.question ? `<p class="prompt-line">“${scenario.debrief?.transition?.question}”</p>` : '<p class="prompt-line muted">Not entered</p>'}
-          </li>
-          <li class="card-inset debrief-phase">
-            <h3 class="debrief-stage-head"><span class="debrief-step" aria-hidden="true">3</span><span class="debrief-stage-name">Analysis</span></h3>
-            <p class="phase-purpose">Explore the technical and non-technical skills behind what happened, linked to the learning outcomes.</p>
-            <div class="table-scroll" style="margin-bottom:0;">
-              <table class="meta-table" style="background: var(--color-surface);">
-                <thead>
-                  <tr><th>Learning point</th><th style="width:160px;">Focus</th><th>Suggested question / script</th></tr>
-                </thead>
-                <tbody>
-                  ${scenario.debrief?.analysis?.map(a => `
-                    <tr>
-                      <td class="strong-cell">${a.point}</td>
-                      <td>${a.focus ? `<span class="badge badge-neutral">${a.focus}</span>` : '<span class="muted">Not set</span>'}</td>
-                      <td class="script-cell">${a.question}</td>
-                    </tr>
-                  `).join('') || '<tr><td colspan="3" class="empty-note">No analysis points created.</td></tr>'}
-                </tbody>
-              </table>
-            </div>
-          </li>
-          <li class="card-inset debrief-phase">
-            <h3 class="debrief-stage-head"><span class="debrief-step" aria-hidden="true">4</span><span class="debrief-stage-name">Application</span><span class="badge badge-neutral"><i class="fa-regular fa-clock" aria-hidden="true"></i> ≈ ${scenario.debrief?.application?.duration ?? '4'} min</span></h3>
-            <p class="phase-purpose">Learners say how they will apply the learning in their own clinical practice.</p>
-            ${scenario.debrief?.application?.question ? `<p class="prompt-line">“${scenario.debrief?.application?.question}”</p>` : '<p class="prompt-line muted">Not entered</p>'}
-            <h4 class="debrief-points-title">Faculty take-home points</h4>
-            ${scenario.debrief?.application?.points?.length ? `<ul class="plain-list debrief-points">
-              ${scenario.debrief.application.points.map(p => `<li>${p}</li>`).join('')}
-            </ul>` : none('None entered.')}
-          </li>
+            ${stage(1, 'Description', scenario.debrief?.description?.duration ?? '3', 'Learners describe what happened, facts only, to build a shared account before any analysis.', question(scenario.debrief?.description?.question))}
+            ${stage(2, 'Transition', scenario.debrief?.transition?.duration ?? '3', 'Acknowledge how it felt and move the group from what happened to why.', question(scenario.debrief?.transition?.question))}
+            ${stage(3, 'Analysis', null, 'Explore the technical and non-technical skills behind what happened, linked to the learning outcomes.', scenario.debrief?.analysis?.length ? `
+                  <ul class="analysis-list">
+                    ${scenario.debrief.analysis.map(a => `
+                    <li>
+                      <p class="analysis-point">${a.point}${a.focus ? `<span class="doc-row-note">${a.focus}</span>` : ''}</p>
+                      ${a.question ? `<p class="analysis-q">${a.question}</p>` : ''}
+                    </li>`).join('')}
+                  </ul>` : none('No analysis points created.'))}
+            ${stage(4, 'Application', scenario.debrief?.application?.duration ?? '4', 'Learners say how they will apply the learning in their own clinical practice.', `
+                  ${question(scenario.debrief?.application?.question)}
+                  <h4 class="debrief-points-title">Faculty take-home points</h4>
+                  ${scenario.debrief?.application?.points?.length
+                    ? `<ul class="plain-list debrief-points">${scenario.debrief.application.points.map(p => `<li>${p}</li>`).join('')}</ul>`
+                    : none('None entered.')}`)}
           </ol>`)}
 
-          ${section(10, 'governance', 'ASPiH Standards 2023 mapping', `
+          ${section(10, 'governance', 'ASPiH Standards 2023', `
           <div class="table-scroll">
             <table class="meta-table">
               <thead>
-                <tr><th>Standard domain</th><th>How it is covered</th><th style="width:130px;">Status</th></tr>
+                <tr><th>Standard</th><th>How it is covered</th><th style="width:140px;">Status</th></tr>
               </thead>
               <tbody>
                 ${(Array.isArray(raw.aspihMapping) && raw.aspihMapping.length ? simRules.aspihEntries(raw.aspihMapping) : []).map(m => `
                   <tr>
                     <td class="strong-cell">${esc(m.domain)}</td>
-                    <td class="text-2">${esc(m.notes) || '<span class="muted">No evidence or notes entered.</span>'}</td>
+                    <td class="text-2">${esc(m.notes) || muted('No evidence or notes entered.')}</td>
                     <td>${this.aspihBadge(m.assessment)}</td>
                   </tr>
                 `).join('') || '<tr><td colspan="3" class="empty-note">The ASPiH standards haven’t been reviewed for this scenario.</td></tr>'}
@@ -1853,17 +1764,15 @@ const components = {
             </table>
           </div>`)}
 
-          ${section(11, 'governance', 'Supporting materials, versions & reviews', `
-          <table class="meta-table">
-            <tbody>
-              <tr><th scope="row">Clinical guidelines</th><td>${scenario.references?.guidelines || 'None'}</td></tr>
-              <tr><th scope="row">Evidence base / papers</th><td>${scenario.references?.evidenceBase || 'None'}</td></tr>
-              <tr><th scope="row">Pre-learning links</th><td>${scenario.references?.preLearning || 'None'}</td></tr>
-              <tr><th scope="row">Related scenarios</th><td>${scenario.references?.relatedScenarios || 'None'}</td></tr>
-            </tbody>
-          </table>
+          ${section(11, 'governance', 'References, versions and reviews', `
+          ${rows(
+            row('Clinical guidelines', scenario.references?.guidelines || muted('None')),
+            row('Evidence base', scenario.references?.evidenceBase || muted('None')),
+            row('Pre-learning', scenario.references?.preLearning || muted('None')),
+            row('Related scenarios', scenario.references?.relatedScenarios || muted('None'))
+          )}
 
-          <h3 class="doc-subhead">Version history</h3>
+          ${sub('Version history')}
           <div class="table-scroll">
             <table class="meta-table">
               <thead>
@@ -1872,7 +1781,7 @@ const components = {
               <tbody>
                 ${versionHistory.map((v, vi) => `
                   <tr>
-                    <td class="mono strong-cell">${v.version}</td>
+                    <td class="mono">${v.version}</td>
                     <td class="nowrap">${esc(simRules.formatDate(raw.versionHistory?.[vi]?.date, '—'))}</td>
                     <td>${v.author}</td>
                     <td class="text-2">${v.change}</td>
@@ -1882,7 +1791,7 @@ const components = {
             </table>
           </div>
 
-          <h3 class="doc-subhead">Review history</h3>
+          ${sub('Review history')}
           <div class="table-scroll">
             <table class="meta-table">
               <thead>
@@ -2156,12 +2065,9 @@ const components = {
     const patientCard = () => `
         <div class="patient-card">
           <div class="patient-id">
-            <span class="patient-avatar" aria-hidden="true"><i class="fa-solid fa-user"></i></span>
-            <div>
-              <p class="patient-name">${demo.name || 'Unnamed patient'}</p>
-              <p class="patient-meta">${[demo.age, demo.sex, demo.weight].filter(Boolean).join(' · ') || 'Demographics not entered'}</p>
-              ${demo.identifier ? `<p class="patient-meta mono">${demo.identifier}</p>` : ''}
-            </div>
+            <p class="patient-name">${demo.name || 'Unnamed patient'}</p>
+            <p class="patient-meta">${[demo.age, demo.sex, demo.weight].filter(Boolean).join(' · ') || 'Demographics not entered'}</p>
+            ${demo.identifier ? `<p class="patient-meta mono">${demo.identifier}</p>` : ''}
           </div>
           ${allergyState === 'present'
             ? `<p class="allergy-alert"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span><strong>Allergies:</strong> ${allergies}</span></p>`
@@ -2177,7 +2083,7 @@ const components = {
 
     const sbarBlock = (h) => `
           <div class="sbar-card">
-            <h3 class="block-title"><i class="fa-solid fa-user-doctor" aria-hidden="true"></i> Handover to ${h.role || 'learner'}</h3>
+            <h3 class="doc-subhead sbar-to">Handover to ${h.role || 'learner'}</h3>
             <dl class="sbar-list">
               <div class="sbar-row"><dt><span class="sbar-letter" aria-hidden="true">S</span>Situation</dt><dd>${h.situation || '—'}</dd></div>
               <div class="sbar-row"><dt><span class="sbar-letter" aria-hidden="true">B</span>Background</dt><dd>${h.background || '—'}</dd></div>
@@ -7353,9 +7259,8 @@ const components = {
   // Blocks that must not be cut by a page break. Multi-column grids are kept
   // whole as units: a spacer placed inside one would become a grid cell.
   PDF_KEEP_TOGETHER: ['.doc-header', '.draft-banner', '.detail-section-header', '.brief-title', '.brief-subhead', '.brief-sub', '.doc-subhead', '.phase-head',
-    '.phase-trigger', '.presenting', '.patient-card', '.sbar-row', '.fact-grid', '.vitals-row', '.trend',
-    '.phase-track', '.outcomes-grid', '.brief-outcomes', '.split-2', '.debrief-phase', '.debrief-guidance', '.meta-table tr', '.check-list li',
-    '.block-title', '.debrief-stage-head'],
+    '.presenting', '.patient-card', '.sbar-row', '.fact-grid', '.vitals-row', '.trend', '.flow',
+    '.brief-outcomes', '.doc-row', '.doc-numbered li', '.kit-list li', '.debrief-stage', '.meta-table tr', '.check-list li'],
 
   // Push any block that would straddle a page boundary onto the next page,
   // with a spacer before it. html2pdf cuts the capture every (width × page
@@ -7372,7 +7277,7 @@ const components = {
     // this layout; keep every protected block this far clear of each cut.
     const SAFETY = 16;
     const base = () => container.getBoundingClientRect().top;
-    const HEADINGS = '.detail-section-header, .doc-subhead, .brief-title, .phase-head, .block-title';
+    const HEADINGS = '.detail-section-header, .doc-subhead, .brief-title, .phase-head';
     container.querySelectorAll(this.PDF_KEEP_TOGETHER.join(', ')).forEach(el => {
       if (!el.getClientRects().length) return; // hidden view
       const top0 = base();
