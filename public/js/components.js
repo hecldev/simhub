@@ -1548,14 +1548,14 @@ const components = {
 
       const kit = this.scenarioDocKit(raw);
       const { techOutcomes, nonTechOutcomes, facilitators, SPs, equipment, medications, progression, rawPhases, trendNote,
-        versionHistory, ov, bg, setup, none, vitalsRow, fact, timings, patientCard, sbarAll, state, missing, docHeader } = kit;
+        versionHistory, ov, bg, setup, none, vitalsRow, fact, patientCard, sbarAll, state, missing, docHeader, flow, allergies, allergyState, demo } = kit;
       const briefHtml = this.scenarioBriefHtml(raw, { kit });
 
       // Section groups mirror the editor's seven editing steps (same names and
       // colour keys). Each group has a colour key (the --sec-* tokens) shown on
       // the section rule, the header band and the table of contents. The colour
       // is never the only cue: the first section of each group also names the
-      // group.
+      // group, at the right of its header band.
       const GROUPS = Object.fromEntries(simRules.SECTIONS.map(sec => [sec.key, sec.label]));
       let lastGroup = null;
       const section = (n, group, title, body) => {
@@ -1565,12 +1565,14 @@ const components = {
         return `
           <section class="doc-section sec-${group}" data-group="${group}">
             <div class="detail-section-header">
-              <span class="section-meta"><span class="section-num">${String(n).padStart(2, '0')}</span>${showGroup ? `<span class="section-group">${label}</span>` : ''}</span>
+              <span class="section-num" aria-hidden="true">${String(n).padStart(2, '0')}</span>
               <h2>${title}</h2>
+              ${showGroup ? `<span class="section-group">${label}</span>` : ''}
             </div>
             ${body}
           </section>`;
       };
+      const phaseName = (p, i) => esc(vitals.phaseLabel(rawPhases[i] || p, i));
       // --- Full document ---
       let html = `
         <article class="panel detail-doc">
@@ -1578,7 +1580,6 @@ const components = {
 
           ${section(1, 'general', 'Scenario overview', `
           <p class="doc-lead">${ov.summary || 'Not provided'}</p>
-          ${timings}
           <dl class="fact-grid">
             ${fact('Target learners', ov.targetLearners || 'Not specified', true)}
             ${fact('Pre-requisites', ov.prerequisites || 'None', true)}
@@ -1718,18 +1719,21 @@ const components = {
           </div>`)}
 
           ${section(7, 'progression', 'Scenario progression', `
+          ${flow({ jump: true })}
           ${progression.length > 1 ? `
-          ${vitals.phaseTrack(rawPhases, { jump: true })}
           ${vitals.trendChart(rawPhases)}
           ${trendNote}` : ''}
           <div class="phase-stack">
             ${progression.map((p, index) => `
-              <section class="phase-card" id="detail-phase-${index}">
+              <section class="phase-card" id="detail-phase-${index}" aria-labelledby="detail-phase-title-${index}">
                 <div class="phase-head">
-                  <h3><span class="phase-index">P${index + 1}</span>${p.phaseName}</h3>
-                  <span class="badge badge-neutral"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${p.duration}</span>
+                  <h3 id="detail-phase-title-${index}"><span class="phase-index" aria-hidden="true">P${index + 1}</span><span class="sr-only">Phase ${index + 1}: </span><span class="phase-title">${phaseName(p, index)}</span></h3>
+                  <span class="phase-head-meta">
+                    <span class="phase-of">Phase ${index + 1} of ${progression.length}</span>
+                    ${p.duration ? `<span class="badge badge-neutral"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${p.duration}</span>` : ''}
+                  </span>
                 </div>
-                <p class="phase-trigger">Trigger: <strong>${p.trigger || 'Not entered'}</strong></p>
+                <p class="phase-trigger"><span class="phase-trigger-label"><i class="fa-solid fa-play" aria-hidden="true"></i> Trigger</span><span class="phase-trigger-text${p.trigger ? '' : ' muted'}">${p.trigger || 'Not entered'}</span></p>
 
                 ${vitalsRow(p.vitals)}
                 ${this.mkDocLine(p, simManikin.settings(raw).model)}
@@ -1752,15 +1756,15 @@ const components = {
                 <div class="split-2">
                   <div class="card-inset">
                     <h4 class="block-title is-success"><i class="fa-solid fa-check-double" aria-hidden="true"></i> Expected learner actions</h4>
-                    <ul class="plain-list">
-                      ${p.expectedActions?.map(a => `<li><strong>${a.role}:</strong> ${a.action}</li>`).join('') || '<li>None</li>'}
-                    </ul>
+                    ${p.expectedActions?.length ? `<ul class="plain-list action-list">
+                      ${p.expectedActions.map(a => `<li>${a.role ? `<span class="action-role">${a.role}</span>` : ''}<span>${a.action}</span></li>`).join('')}
+                    </ul>` : none('None in this phase.')}
                   </div>
                   <div class="card-inset">
                     <h4 class="block-title is-warning"><i class="fa-solid fa-life-ring" aria-hidden="true"></i> Cues &amp; rescue prompts</h4>
-                    <ul class="plain-list">
-                      ${p.cues?.map(c => `<li>${c.condition} → <strong>${c.cue}</strong></li>`).join('') || '<li>None</li>'}
-                    </ul>
+                    ${p.cues?.length ? `<ul class="cue-list">
+                      ${p.cues.map(c => `<li>${c.condition ? `<span class="cue-if">${c.condition}</span>` : ''}<span class="cue-then"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i><span>${c.condition ? '<span class="sr-only">then: </span>' : ''}${c.cue}</span></span></li>`).join('')}
+                    </ul>` : none('None in this phase.')}
                   </div>
                 </div>
               </section>
@@ -1787,23 +1791,21 @@ const components = {
           </table>`)}
 
           ${section(9, 'debrief', 'Debrief plan (Diamond)', `
-          <div class="debrief-guidance">
-            <h4>The Diamond debrief</h4>
-            <p>Description, transition, analysis and application (Jaye, Thomas &amp; Reedy, 2015). Separates what happened from why it happened, then explores technical and non-technical skills before applying the learning to practice.</p>
-          </div>
+          <p class="debrief-guidance"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span><strong>The Diamond debrief</strong> (Jaye, Thomas &amp; Reedy, 2015) separates what happened from why it happened, then explores technical and non-technical skills before applying the learning to practice.</span></p>
 
-          <div class="card-inset debrief-phase">
-            <h4>1 · Description <span class="text-sm muted">≈ ${scenario.debrief?.description?.duration ?? '3'} min</span></h4>
+          <ol class="debrief-stages">
+          <li class="card-inset debrief-phase">
+            <h3 class="debrief-stage-head"><span class="debrief-step" aria-hidden="true">1</span><span class="debrief-stage-name">Description</span><span class="badge badge-neutral"><i class="fa-regular fa-clock" aria-hidden="true"></i> ≈ ${scenario.debrief?.description?.duration ?? '3'} min</span></h3>
             <p class="phase-purpose">Learners describe what happened, facts only, to build a shared account before any analysis.</p>
             ${scenario.debrief?.description?.question ? `<p class="prompt-line">“${scenario.debrief?.description?.question}”</p>` : '<p class="prompt-line muted">Not entered</p>'}
-          </div>
-          <div class="card-inset debrief-phase">
-            <h4>2 · Transition <span class="text-sm muted">≈ ${scenario.debrief?.transition?.duration ?? '3'} min</span></h4>
+          </li>
+          <li class="card-inset debrief-phase">
+            <h3 class="debrief-stage-head"><span class="debrief-step" aria-hidden="true">2</span><span class="debrief-stage-name">Transition</span><span class="badge badge-neutral"><i class="fa-regular fa-clock" aria-hidden="true"></i> ≈ ${scenario.debrief?.transition?.duration ?? '3'} min</span></h3>
             <p class="phase-purpose">Acknowledge how it felt and move the group from what happened to why.</p>
             ${scenario.debrief?.transition?.question ? `<p class="prompt-line">“${scenario.debrief?.transition?.question}”</p>` : '<p class="prompt-line muted">Not entered</p>'}
-          </div>
-          <div class="card-inset debrief-phase">
-            <h4>3 · Analysis</h4>
+          </li>
+          <li class="card-inset debrief-phase">
+            <h3 class="debrief-stage-head"><span class="debrief-step" aria-hidden="true">3</span><span class="debrief-stage-name">Analysis</span></h3>
             <p class="phase-purpose">Explore the technical and non-technical skills behind what happened, linked to the learning outcomes.</p>
             <div class="table-scroll" style="margin-bottom:0;">
               <table class="meta-table" style="background: var(--color-surface);">
@@ -1821,16 +1823,17 @@ const components = {
                 </tbody>
               </table>
             </div>
-          </div>
-          <div class="card-inset debrief-phase">
-            <h4>4 · Application <span class="text-sm muted">≈ ${scenario.debrief?.application?.duration ?? '4'} min</span></h4>
+          </li>
+          <li class="card-inset debrief-phase">
+            <h3 class="debrief-stage-head"><span class="debrief-step" aria-hidden="true">4</span><span class="debrief-stage-name">Application</span><span class="badge badge-neutral"><i class="fa-regular fa-clock" aria-hidden="true"></i> ≈ ${scenario.debrief?.application?.duration ?? '4'} min</span></h3>
             <p class="phase-purpose">Learners say how they will apply the learning in their own clinical practice.</p>
             ${scenario.debrief?.application?.question ? `<p class="prompt-line">“${scenario.debrief?.application?.question}”</p>` : '<p class="prompt-line muted">Not entered</p>'}
-            <span class="subhead" style="margin-top: var(--space-sm);">Faculty take-home points</span>
-            <ul class="plain-list">
-              ${scenario.debrief?.application?.points?.map(p => `<li>${p}</li>`).join('') || '<li>None</li>'}
-            </ul>
-          </div>`)}
+            <h4 class="debrief-points-title">Faculty take-home points</h4>
+            ${scenario.debrief?.application?.points?.length ? `<ul class="plain-list debrief-points">
+              ${scenario.debrief.application.points.map(p => `<li>${p}</li>`).join('')}
+            </ul>` : none('None entered.')}
+          </li>
+          </ol>`)}
 
           ${section(10, 'governance', 'ASPiH Standards 2023 mapping', `
           <div class="table-scroll">
@@ -1943,9 +1946,28 @@ const components = {
         </div>`;
       }
 
+      // Context bar: once the document header scrolls away, a slim frosted
+      // bar keeps the scenario, the patient and the allergy flag in view (and,
+      // in the full document, the section being read). It repeats what's on
+      // the page, so it's hidden from assistive technology.
+      const allergyChip = allergyState === 'present'
+        ? `<span class="ctx-allergy is-present" title="Allergies: ${allergies}"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Allergies: ${allergies}</span>`
+        : allergyState === 'none'
+          ? '<span class="ctx-allergy is-none"><i class="fa-solid fa-check" aria-hidden="true"></i> No known allergies</span>'
+          : '<span class="ctx-allergy is-missing"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> Allergies not entered</span>';
+      const contextBar = (panel) => `
+          <div class="doc-context" data-context="${panel}" aria-hidden="true">
+            <div class="doc-context-bar">
+              <span class="doc-context-id"><span class="doc-context-code">${scenario.code}</span><span class="doc-context-title">${scenario.title}</span></span>
+              <span class="doc-context-patient"><i class="fa-solid fa-user" aria-hidden="true"></i> ${demo.name || 'Unnamed patient'}${demo.age ? ` · ${demo.age}` : ''}</span>
+              ${allergyChip}
+              ${panel === 'full' ? '<span class="doc-context-section" id="doc-context-section"></span>' : ''}
+            </div>
+          </div>`;
+
       container.innerHTML = `${draftBanner}
         <div class="detail-panel" id="detail-panel-brief" role="tabpanel" aria-labelledby="detail-tab-brief">
-          <div class="brief-wrap">${briefHtml}</div>
+          <div class="brief-wrap">${contextBar('brief')}${briefHtml}</div>
         </div>
         <div class="detail-panel" id="detail-panel-full" role="tabpanel" aria-labelledby="detail-tab-full" hidden>
           <div class="doc-jumpbar">
@@ -1954,7 +1976,7 @@ const components = {
           </div>
           <div class="detail-layout">
             <nav class="detail-toc" id="detail-toc"></nav>
-            <div class="detail-main">${html}</div>
+            <div class="detail-main">${contextBar('full')}${html}</div>
           </div>
         </div>
         <div class="detail-panel" id="detail-panel-files" role="tabpanel" aria-labelledby="detail-tab-files" hidden>
@@ -1966,18 +1988,31 @@ const components = {
       `;
       this.renderManikinPanel(raw);
 
-      // TOC entries carry their group's colour key on the left rule.
+      // Contents: every section, numbered, with its group's colour dot; the
+      // phases are listed under Scenario progression so each can be reached
+      // in one step.
       const sections = container.querySelectorAll('#detail-panel-full .doc-section');
-      const headers = [];
-      const toc = document.getElementById('detail-toc');
-      toc.setAttribute('aria-label', 'On this page');
-      toc.innerHTML = '<span class="overline" style="padding-left: var(--space-xs);">On this page</span>' + Array.from(sections).map((s, i) => {
+      const spied = [];        // [element, section id, phase id or null]
+      const entries = [];      // { id, label, num, group, phases: [{ id, label }] }
+      Array.from(sections).forEach((s, i) => {
         const h = s.querySelector('.detail-section-header');
         h.id = `detail-sec-${i}`;
-        headers.push(h);
-        const label = h.querySelector('h2')?.textContent || `Section ${i + 1}`;
-        return `<a href="#detail-sec-${i}" data-target="detail-sec-${i}" class="sec-${s.dataset.group}" title="${esc(GROUPS[s.dataset.group])}"><span>${esc(label)}</span></a>`;
-      }).join('');
+        spied.push([h, h.id, null]);
+        const phases = Array.from(s.querySelectorAll('.phase-card')).map((card, pi) => {
+          spied.push([card, h.id, card.id]);
+          return { id: card.id, label: `P${pi + 1} · ${card.querySelector('.phase-title')?.textContent || `Phase ${pi + 1}`}` };
+        });
+        entries.push({ id: h.id, label: h.querySelector('h2')?.textContent || `Section ${i + 1}`, num: String(i + 1).padStart(2, '0'), group: s.dataset.group, phases });
+      });
+      const toc = document.getElementById('detail-toc');
+      toc.setAttribute('aria-label', 'On this page');
+      toc.innerHTML = '<span class="overline toc-title">On this page</span><ol class="toc-list">' + entries.map(en => `
+        <li>
+          <a href="#${en.id}" data-target="${en.id}" class="sec-${en.group}" title="${esc(GROUPS[en.group])}"><span class="toc-num" aria-hidden="true">${en.num}</span><span class="toc-label">${esc(en.label)}</span></a>
+          ${en.phases.length ? `<ol class="toc-sub">${en.phases.map(ph => `
+            <li><a href="#${ph.id}" data-target="${ph.id}" class="toc-phase"><span class="toc-label">${esc(ph.label)}</span></a></li>`).join('')}
+          </ol>` : ''}
+        </li>`).join('') + '</ol>';
 
       const jumpTo = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
@@ -1985,10 +2020,10 @@ const components = {
       // menu above the document does the same job.
       const jumpSelect = document.getElementById('doc-jump-select');
       if (jumpSelect) {
-        jumpSelect.innerHTML = '<option value="">Jump to a section…</option>' + Array.from(sections).map((sec, i) => {
-          const label = sec.querySelector('.detail-section-header h2')?.textContent || `Section ${i + 1}`;
-          return `<option value="detail-sec-${i}">${String(i + 1).padStart(2, '0')} · ${esc(label)}</option>`;
-        }).join('');
+        jumpSelect.innerHTML = '<option value="">Jump to a section…</option>' + entries.map(en =>
+          `<option value="${en.id}">${en.num} · ${esc(en.label)}</option>` +
+          en.phases.map(ph => `<option value="${ph.id}"> ${esc(ph.label)}</option>`).join('')
+        ).join('');
         jumpSelect.addEventListener('change', () => {
           if (jumpSelect.value) jumpTo(jumpSelect.value);
         });
@@ -2000,17 +2035,40 @@ const components = {
       container.querySelectorAll('.phase-jump').forEach(b => b.addEventListener('click', () => jumpTo(b.dataset.target)));
       vitals.bindTrends(container);
 
-      // Scroll-spy: highlight the TOC entry of the section in view
+      // Scroll-spy: highlight the section in view and, inside Scenario
+      // progression, the phase being read.
       if (this._detailObserver) this._detailObserver.disconnect();
-      this._detailObserver = new IntersectionObserver((entries) => {
-        entries.forEach(entry => {
+      const spyFor = new Map(spied.map(([el, sec, phase]) => [el, { sec, phase }]));
+      this._detailObserver = new IntersectionObserver((seen) => {
+        seen.forEach(entry => {
           if (!entry.isIntersecting) return;
-          toc.querySelectorAll('a').forEach(a =>
-            a.classList.toggle('active', a.dataset.target === entry.target.id));
-          if (jumpSelect) jumpSelect.value = entry.target.id;
+          const { sec, phase } = spyFor.get(entry.target);
+          toc.querySelectorAll('a').forEach(a => {
+            const on = a.dataset.target === sec || a.dataset.target === phase;
+            a.classList.toggle('active', on);
+            if (a.dataset.target === (phase || sec)) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current');
+          });
+          if (jumpSelect) jumpSelect.value = phase || sec;
+          const ctxSection = document.getElementById('doc-context-section');
+          if (ctxSection) {
+            const en = entries.find(x => x.id === sec);
+            const ph = en?.phases.find(x => x.id === phase);
+            ctxSection.textContent = en ? `${en.num} · ${en.label}${ph ? ` › ${ph.label}` : ''}` : '';
+          }
         });
       }, { rootMargin: '-90px 0px -65% 0px' });
-      headers.forEach(h => this._detailObserver.observe(h));
+      spied.forEach(([el]) => this._detailObserver.observe(el));
+
+      // Show the context bar once its document's header has scrolled under
+      // the top bar.
+      if (this._contextObserver) this._contextObserver.disconnect();
+      this._contextObserver = new IntersectionObserver((seen) => {
+        seen.forEach(entry => {
+          const bar = entry.target.closest('.detail-panel')?.querySelector('.doc-context');
+          if (bar) bar.classList.toggle('is-shown', !entry.isIntersecting && entry.boundingClientRect.top < 0);
+        });
+      }, { rootMargin: '-80px 0px 0px 0px' });
+      container.querySelectorAll('.detail-panel .doc-header').forEach(h => this._contextObserver.observe(h));
 
       document.getElementById('btn-approve-draft')?.addEventListener('click', () => this.approveDraft(id, review.intendedProgrammeId));
       document.getElementById('btn-complete-draft')?.addEventListener('click', () => this.editScenarioForm(id));
@@ -2089,14 +2147,6 @@ const components = {
     // Labelled facts in a responsive grid; `wide` spans the full row.
     const fact = (label, value, wide = false) => `
           <div class="fact${wide ? ' fact-wide' : ''}"><dt>${label}</dt><dd>${value || '—'}</dd></div>`;
-    const stat = (label, value, unit) => `
-          <div class="doc-stat"><span class="doc-stat-label">${label}</span><span class="doc-stat-value">${value ?? '—'}</span><span class="doc-stat-unit">${value == null ? '' : unit}</span></div>`;
-    const timings = `
-        <div class="doc-stats">
-          ${stat('Scenario run time', ov.duration, 'min')}
-          ${stat('Debrief', ov.debriefDuration, 'min')}
-          ${stat('Whole session, incl. prebrief', ov.totalSessionTime, 'min')}
-        </div>`;
 
     // Allergies are a safety flag: shown in red with an icon and the word
     // "Allergies". "No known allergies" only when that was entered; a blank
@@ -2137,6 +2187,19 @@ const components = {
           </div>`;
     const sbarAll = handovers.map(sbarBlock).join('') || none('No handovers entered.');
 
+    // Learning outcomes for the brief: numbered, without the curriculum
+    // mappings (those are in the full document). Empty when none are entered.
+    const outcomeCol = (title, list, tag) => list.length ? `
+          <div class="brief-outcomes-col">
+            <${tag} class="brief-outcomes-title">${title}</${tag}>
+            <ol class="brief-outcomes-list">${list.map(o => `<li>${o.outcome}</li>`).join('')}</ol>
+          </div>` : '';
+    const outcomesBrief = (tag = 'h3') => (techOutcomes.length || nonTechOutcomes.length) ? `
+        <div class="brief-outcomes">
+          ${outcomeCol('Technical / clinical', techOutcomes, tag)}
+          ${outcomeCol('Non-technical / behavioural', nonTechOutcomes, tag)}
+        </div>` : '';
+
     // Status: draft / incomplete / ready, from the shared rules.
     const state = stateOverride || simRules.scenarioState(raw);
     const { missing } = simRules.readiness(raw);
@@ -2151,26 +2214,121 @@ const components = {
       : reviewDue.state === 'soon' ? ' <span class="badge badge-warning">Due soon</span>'
       : reviewDue.state === 'invalid' ? ' <span class="badge badge-warning">Not a valid date</span>' : '';
 
+    // At a glance: the session's shape in figures, under the governance line,
+    // so the times and the number of phases are the first thing read.
+    const glanceItem = (label, value, unit) => `
+            <div class="glance-item"><dt>${label}</dt><dd><span class="glance-value">${value ?? '—'}</span>${value == null || !unit ? '' : `<span class="glance-unit">${unit}</span>`}</dd></div>`;
+    const glance = `
+          <dl class="doc-glance" aria-label="At a glance">
+            ${glanceItem('Scenario run', ov.duration, 'min')}
+            ${glanceItem('Debrief', ov.debriefDuration, 'min')}
+            ${glanceItem('Whole session', ov.totalSessionTime, 'min')}
+            ${glanceItem('Phases', progression.length || null)}
+          </dl>`;
+
+    // The patient monitor: the first phase's target observations as a
+    // bedside monitor on the dark panel — an ECG trace paced by the heart
+    // rate, then the numerics, each in its vital colour beside its label.
+    // Print and PDF render it on paper in ink (style.css).
+    const bare = (v, strip) => {
+      const s = String(v ?? '').trim();
+      return s ? s.replace(strip, '').trim() || s : '';
+    };
+    const ecgPath = (hr) => {
+      const rate = Math.min(Math.max(vitals.num(hr) || 75, 30), 200);
+      const gap = Math.round(Math.min(Math.max(9000 / rate, 44), 220));
+      const y = 34;
+      let d = `M0 ${y}`;
+      for (let x = 0; x < 600; x += gap) {
+        const k = Math.min(gap / 110, 1);
+        d += ` L${x + 10 * k} ${y} Q${x + 16 * k} ${y - 6} ${x + 22 * k} ${y} L${x + 28 * k} ${y} L${x + 31 * k} ${y + 4} L${x + 35 * k} ${y - 28} L${x + 39 * k} ${y + 9} L${x + 42 * k} ${y} L${x + 52 * k} ${y} Q${x + 62 * k} ${y - 9} ${x + 72 * k} ${y} L${x + gap} ${y}`;
+      }
+      return d;
+    };
+    const first = progression[0];
+    const fv = first?.vitals || {};
+    const monCell = (cls, label, value, unit, big = false) => `
+              <div class="vmon-cell ${cls}${big ? ' is-big' : ''}">
+                <dt class="vmon-label">${label}</dt>
+                <dd class="vmon-value">${value || '—'}${value && unit ? `<span class="vmon-unit">${unit}</span>` : ''}</dd>
+              </div>`;
+    const monitor = first ? `
+          <aside class="vmon" aria-label="Starting observations">
+            <div class="vmon-head">
+              <span class="vmon-title"><span class="vmon-dot" aria-hidden="true"></span>Starting observations</span>
+              <span class="vmon-phase">P1 · ${esc(vitals.phaseLabel(rawPhases[0], 0))}</span>
+            </div>
+            <svg class="vmon-trace" viewBox="0 0 600 48" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="${ecgPath(rawPhases[0]?.vitals?.hr)}" pathLength="1"/></svg>
+            <dl class="vmon-grid">
+              ${monCell('vital-hr', 'HR', fv.hr, 'bpm', true)}
+              ${monCell('vital-spo2', 'SpO₂', bare(fv.spo2, /%/g), '%', true)}
+              ${monCell('vital-bp', 'BP', fv.bp, 'mmHg', true)}
+              ${monCell('vital-rr', 'RR', fv.rr, '/min')}
+              ${monCell('vital-temp', 'Temp', bare(fv.temp, /°\s*C?/gi), '°C')}
+              ${monCell('vital-gcs', 'GCS', fv.gcs, '')}
+            </dl>
+          </aside>` : '';
+
     // Code, title and kicker, then one line under the title: the status
-    // pill, the version and the review dates (and a pill when a review is due).
+    // pill, the version and the review dates (and a pill when a review is
+    // due), then the figures. The monitor sits beside them.
     const reviewer = simRules.lastReviewer(raw);
     const docHeader = (kicker) => `
-        <header class="doc-header">
-          <span class="scenario-code doc-code">${scenario.code}</span>
-          <h1 class="doc-title">${scenario.title}</h1>
-          <p class="doc-kicker">${kicker}</p>
-          <p class="doc-governance">
-            <span class="doc-gov-item doc-gov-status"><span class="sr-only">Status: </span>${statusBadge}</span>
-            <span class="doc-gov-item">Version <strong>${scenario.version || '—'}</strong></span>
-            <span class="doc-gov-item">Last reviewed <strong>${esc(simRules.formatDate(raw.lastReviewed, 'not entered'))}</strong>${reviewer ? ` by ${esc(reviewer)}` : ''}</span>
-            <span class="doc-gov-item">Review due <strong>${esc(simRules.formatDate(raw.nextReviewDue, 'not entered'))}</strong>${reviewNote}</span>
-          </p>
+        <header class="doc-header${monitor ? ' has-monitor' : ''}">
+          <div class="doc-hero-main">
+            <span class="scenario-code doc-code">${scenario.code}</span>
+            <h1 class="doc-title">${scenario.title}</h1>
+            <p class="doc-kicker">${kicker}</p>
+            <p class="doc-governance">
+              <span class="doc-gov-item doc-gov-status"><span class="sr-only">Status: </span>${statusBadge}</span>
+              <span class="doc-gov-item">Version <strong>${scenario.version || '—'}</strong></span>
+              <span class="doc-gov-item">Last reviewed <strong>${esc(simRules.formatDate(raw.lastReviewed, 'not entered'))}</strong>${reviewer ? ` by ${esc(reviewer)}` : ''}</span>
+              <span class="doc-gov-item">Review due <strong>${esc(simRules.formatDate(raw.nextReviewDue, 'not entered'))}</strong>${reviewNote}</span>
+            </p>
+            ${glance}
+          </div>
+          ${monitor}
         </header>`;
+
+    // Scenario flow: the phases as a storyboard of connected nodes. Each
+    // node: P-number and duration, the name, what starts it, and the key
+    // observations with an arrow (and words for screen readers) where they
+    // moved from the phase before. In the full document each node jumps to
+    // its phase.
+    const FLOW_VITALS = [['hr', 'HR', ''], ['spo2', 'SpO₂', '%'], ['bp', 'BP', ''], ['rr', 'RR', '']];
+    const flow = ({ jump = false } = {}) => {
+      if (!rawPhases.length) return '';
+      const nodes = rawPhases.map((rp, i) => {
+        const prev = rawPhases[i - 1]?.vitals || {};
+        const cur = rp?.vitals || {};
+        const chips = FLOW_VITALS.map(([k, label, unit]) => {
+          const raw = String(cur[k] ?? '').trim();
+          if (!raw) return '';
+          const n = vitals.num(raw), p = i ? vitals.num(prev[k]) : null;
+          const dir = n != null && p != null && n !== p ? (n > p ? 'up' : 'down') : '';
+          const shown = unit && !raw.includes(unit) ? `${raw}${unit}` : raw;
+          return `<span class="flow-vital${dir ? ` is-${dir}` : ''}"><span class="flow-vital-label">${label}</span> <span class="flow-vital-value">${esc(shown)}</span>${dir ? `<i class="fa-solid fa-arrow-${dir}" aria-hidden="true"></i><span class="sr-only"> (${dir} from ${esc(String(prev[k]))})</span>` : ''}</span>`;
+        }).join('');
+        const tag = jump ? 'button' : 'div';
+        const attrs = jump ? `type="button" class="flow-node phase-jump" data-target="detail-phase-${i}"` : 'class="flow-node"';
+        return `
+            <li class="flow-step">
+              <${tag} ${attrs}>
+                <span class="flow-top"><span class="flow-index">P${i + 1}</span></span>
+                <span class="flow-name">${esc(vitals.phaseLabel(rp, i))}</span>
+                ${rp?.duration ? `<span class="flow-meta"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${esc(rp.duration)}</span>` : ''}
+                ${rp?.trigger ? `<span class="flow-trigger"><span class="flow-trigger-label">Starts when</span> ${esc(rp.trigger)}</span>` : ''}
+                ${chips ? `<span class="flow-vitals">${chips}</span>` : ''}
+              </${tag}>
+            </li>`;
+      }).join('');
+      return `<ol class="flow" aria-label="Scenario flow, ${rawPhases.length} phase${rawPhases.length === 1 ? '' : 's'}">${nodes}</ol>`;
+    };
 
     return {
       scenario, techOutcomes, nonTechOutcomes, handovers, facilitators, SPs, equipment, medications, progression, rawPhases,
-      trendNote, versionHistory, ov, demo, bg, setup, none, vitalChip, vitalsRow, fact, stat, timings, allergies, allergyState,
-      patientCard, sbarBlock, sbarAll, state, missing, statusBadge, reviewDue, reviewNote, docHeader
+      trendNote, versionHistory, ov, demo, bg, setup, none, vitalChip, vitalsRow, fact, allergies, allergyState,
+      patientCard, sbarBlock, sbarAll, state, missing, statusBadge, reviewDue, reviewNote, docHeader, outcomesBrief, flow
     };
   },
 
@@ -2178,8 +2336,9 @@ const components = {
   // shows a preview while the scenario page is also in the DOM; `preview`
   // drops its headings two levels so they sit under the editor's own.
   scenarioBriefHtml(raw, { kit = this.scenarioDocKit(raw), kicker = 'Faculty brief', idPrefix = 'brief', preview = false } = {}) {
-    const { progression, rawPhases, trendNote, ov, bg, vitalsRow, fact, timings, patientCard, sbarAll, docHeader } = kit;
+    const { progression, rawPhases, trendNote, ov, bg, fact, patientCard, sbarAll, docHeader, outcomesBrief, flow } = kit;
     const firstPhase = progression[0];
+    const outcomes = outcomesBrief();
     const html = `
       <article class="panel detail-doc brief-doc">
         ${docHeader(kicker)}
@@ -2196,7 +2355,6 @@ const components = {
           <section class="brief-block sec-general" aria-labelledby="${idPrefix}-scenario">
             <h2 class="brief-title" id="${idPrefix}-scenario">Scenario</h2>
             <p class="doc-lead">${ov.summary || 'No summary provided.'}</p>
-            ${timings}
             <dl class="fact-grid">
               ${fact('Target learners', ov.targetLearners, true)}
               ${fact('Modality', ov.modality)}
@@ -2205,14 +2363,19 @@ const components = {
           </section>
         </div>
 
+        ${outcomes ? `
+        <section class="brief-block sec-outcomes" aria-labelledby="${idPrefix}-outcomes">
+          <h2 class="brief-title" id="${idPrefix}-outcomes">Learning outcomes</h2>
+          ${outcomes}
+        </section>` : ''}
+
         ${firstPhase ? `
         <section class="brief-block sec-progression" aria-labelledby="${idPrefix}-obs">
-          <h2 class="brief-title" id="${idPrefix}-obs">Observations</h2>
-          <p class="brief-sub">Starting values · ${firstPhase.phaseName || 'Phase 1'}</p>
-          ${vitalsRow(firstPhase.vitals)}
+          <h2 class="brief-title" id="${idPrefix}-obs">Scenario flow</h2>
+          <p class="brief-sub">What starts each phase, and where the observations go. Starting values are on the monitor above.</p>
+          ${flow()}
           ${progression.length > 1 ? `
-          <h3 class="brief-subhead">Across ${progression.length} phases</h3>
-          ${vitals.phaseTrack(rawPhases)}
+          <h3 class="brief-subhead">Observations across ${progression.length} phases</h3>
           ${vitals.trendChart(rawPhases)}
           ${trendNote}` : ''}
         </section>` : ''}
@@ -7190,9 +7353,9 @@ const components = {
   // Blocks that must not be cut by a page break. Multi-column grids are kept
   // whole as units: a spacer placed inside one would become a grid cell.
   PDF_KEEP_TOGETHER: ['.doc-header', '.draft-banner', '.detail-section-header', '.brief-title', '.brief-subhead', '.brief-sub', '.doc-subhead', '.phase-head',
-    '.phase-trigger', '.presenting', '.patient-card', '.sbar-row', '.doc-stats', '.fact-grid', '.vitals-row', '.trend',
-    '.phase-track', '.outcomes-grid', '.split-2', '.debrief-phase', '.debrief-guidance', '.meta-table tr', '.check-list li',
-    '.block-title', '.debrief-phase h4'],
+    '.phase-trigger', '.presenting', '.patient-card', '.sbar-row', '.fact-grid', '.vitals-row', '.trend',
+    '.phase-track', '.outcomes-grid', '.brief-outcomes', '.split-2', '.debrief-phase', '.debrief-guidance', '.meta-table tr', '.check-list li',
+    '.block-title', '.debrief-stage-head'],
 
   // Push any block that would straddle a page boundary onto the next page,
   // with a spacer before it. html2pdf cuts the capture every (width × page
