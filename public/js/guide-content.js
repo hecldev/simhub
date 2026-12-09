@@ -241,19 +241,20 @@ const GUIDE_TOPICS = [
 <p>A scenario page has four tabs at the top: <strong>Brief</strong>, <strong>Full document</strong>, <strong>Files</strong> and <strong>Manikin</strong>.</p>
 
 <h2 id="brief">The brief</h2>
-<p>The brief is a one-page sheet for faculty, and the tab a scenario opens on. It shows:</p>
+<p>The brief is a one-page sheet for faculty, and the tab a scenario opens on. Under the title, the <strong>at a glance</strong> strip gives the scenario run time, debrief, whole session and number of phases. Beside it, the <strong>patient monitor</strong> shows the starting observations, as they’d appear at the bedside. Once you scroll past the title, a bar at the top keeps the patient and their allergies in view. Then it shows:</p>
 <ul>
   <li>The <strong>patient</strong>: name, age, sex, weight and the allergy line. A red line lists allergies; a green tick means “no known allergies” was confirmed; grey means nobody has entered them yet.</li>
-  <li>A <strong>snapshot</strong> of the scenario: summary, learners, modality and timings.</li>
-  <li>The <strong>starting observations</strong>, and when there are two or more phases, the phase track and a trend chart of the vital signs.</li>
+  <li>A <strong>snapshot</strong> of the scenario: summary, learners, modality and location.</li>
+  <li>The <strong>learning outcomes</strong>, technical and non-technical, numbered.</li>
+  <li>The <strong>scenario flow</strong>: each phase in order, what starts it, and its key observations, with arrows where they rise or fall from the phase before. With two or more phases, a trend chart of the vital signs follows.</li>
   <li>The <strong>SBAR</strong> handover learners receive.</li>
 </ul>
 
 <h2 id="full">The full document</h2>
-<p><strong>Full document</strong> shows every section, numbered and grouped like the editor’s steps. Each group has a colour to help you find your place: indigo for overview, blue for outcomes, pink for patient, orange for faculty and setup, green for progression, purple for debrief and grey for governance.</p>
+<p><strong>Full document</strong> shows every section, numbered and grouped like the editor’s steps. A small coloured dot beside each section number shows its group: indigo for overview, blue for outcomes, pink for patient, orange for faculty and setup, green for progression, purple for debrief and grey for governance. Inside each section, labels sit on the left and the details on the right, so you can scan down the labels to find what you need.</p>
 <ul>
-  <li>Use <strong>On this page</strong> at the side (or the <strong>Contents</strong> menu on smaller screens) to jump to a section.</li>
-  <li>In <strong>Progression</strong>, select a phase tile to jump to that phase.</li>
+  <li>Use <strong>On this page</strong> at the side (or the <strong>Contents</strong> menu on smaller screens) to jump to a section or straight to a phase. It highlights where you are as you scroll.</li>
+  <li>In <strong>Progression</strong>, select a phase in the scenario flow to jump to it. Each phase opens with its trigger, then the target observations, what the patient says and shows, the expected actions and the cues.</li>
   <li>Hover over the trend chart, or tap it, to see every observation for a phase.</li>
   <li><strong>Back to top</strong> appears once you’ve scrolled.</li>
 </ul>
@@ -1131,7 +1132,7 @@ const GUIDE_TOPICS = [
 <h2 id="terms">Terms</h2>
 <dl class="g-glossary">
   <dt>ASPiH</dt><dd>The Association for Simulated Practice in Healthcare, whose standards SimHub’s template follows. Each scenario reviews itself against each standard.</dd>
-  <dt>Brief</dt><dd>The one-page faculty sheet a scenario opens on: patient, snapshot, observations and SBAR.</dd>
+  <dt>Brief</dt><dd>The one-page faculty sheet a scenario opens on: timings at a glance, patient, snapshot, learning outcomes, observations and SBAR.</dd>
   <dt>Category</dt><dd>A colour-coded group of programmes, such as Undergraduate. Set up by Admins.</dd>
   <dt>Diamond debrief</dt><dd>A debrief structure with four stages: description, transition, analysis and application (Jaye, Thomas &amp; Reedy, 2015).</dd>
   <dt>Draft</dt><dd>A scenario that isn’t ready for use. Kept out of programmes and hidden from Read-Only users.</dd>
