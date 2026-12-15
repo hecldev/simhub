@@ -83,7 +83,8 @@ Object.assign(components, {
 
   // One line under a phase's observations in the scenario document. Takes an
   // already-escaped phase (the document's deepEscape'd copy).
-  mkDocLine(p, model) {
+  // `bare` returns just the settings and notes, for a labelled row.
+  mkDocLine(p, model, { bare = false } = {}) {
     const m = p.manikin || {};
     const settings = m.settings || {};
     const parts = simManikin.SETTINGS
@@ -97,6 +98,7 @@ Object.assign(components, {
       });
     if (m.trendSeconds) parts.push(`values change ${simManikin.trendLabel(m.trendSeconds).toLowerCase()}`);
     if (!parts.length && !m.notes) return '';
+    if (bare) return `${parts.length ? `<span class="mk-settings">${parts.join(' · ')}</span>` : ''}${m.notes ? `<span class="mk-notes">Operator notes: ${m.notes}</span>` : ''}`;
     return `<p class="phase-trigger mk-doc-line"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i> Manikin: ${parts.length ? `<strong>${parts.join(' · ')}</strong>` : ''}${m.notes ? `${parts.length ? '. ' : ''}Operator notes: ${m.notes}` : ''}</p>`;
   },
 
@@ -278,7 +280,7 @@ Object.assign(components, {
       const warnings = c.problems.filter(p => p.level !== 'error');
       return `
         <li class="mk-bulk-row">
-          <span class="mk-bulk-name"><span class="scenario-code">${esc(c.s.code)}</span> ${esc(c.s.title)}${c.s.status === 'draft' ? ' <span class="badge badge-warning">Draft</span>' : ''}</span>
+          <span class="mk-bulk-name"><span class="scenario-code">${esc(c.s.code)}</span> ${esc(c.s.title)}${c.s.status === 'draft' ? ' <span class="badge badge-draft">Draft</span>' : ''}</span>
           ${errors.length ? `<span class="mk-bulk-status is-error"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> Skipped: ${esc(errors[0].message)}${errors.length > 1 ? ` (+${errors.length - 1} more)` : ''}</span>`
             : warnings.length ? `<span class="mk-bulk-status is-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${esc(warnings[0].message)}</span>`
             : `<span class="mk-bulk-status is-ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${c.phases} phase${c.phases === 1 ? '' : 's'}</span>`}

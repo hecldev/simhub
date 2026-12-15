@@ -22,6 +22,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Patch and minor base-image updates arrive automatically. A new Node
+    # major is a deliberate change made together with CI's node-version, and
+    # only to an even (LTS) release: Dependabot can't tell 25 from 26.
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /

@@ -16,6 +16,7 @@ LICENSE
 test-*.js
 scripts/dev-server.js
 capture-screenshots.js
+scripts/release.js
 dev-helpers.js
 scenario_template.md
 Clinical-Simulation-Scenario-Master-Template.docx

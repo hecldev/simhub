@@ -41,6 +41,7 @@ const api = {
       if (Array.isArray(errData.missing)) error.missing = errData.missing;
       if (errData.field) error.field = errData.field;
       if (errData.restart) error.restart = true;
+      if (errData.conflict) error.conflict = true;
       throw error;
     }
     
@@ -107,6 +108,11 @@ const api = {
       this.clearSignIn();
       return null;
     }
+  },
+
+  // { version, display, release, commit, builtAt, releaseUrl, commitUrl, changelogUrl }
+  async getAppVersion() {
+    return this.request('/api/version');
   },
 
   // --- First-time setup ---
@@ -201,6 +207,11 @@ const api = {
   },
 
   // Compact per-scenario facts for the Insights page: { today, scenarios }.
+  // Admins: site usage from Umami, read by the server.
+  async getAnalytics({ range, tz } = {}) {
+    return this.request(`/api/analytics?${new URLSearchParams({ range, tz })}`);
+  },
+
   async getInsights() {
     return this.request('/api/insights');
   },
@@ -359,6 +370,19 @@ const api = {
 
   async reorderCategories(ids) {
     return this.request('/api/categories/reorder', { method: 'POST', body: JSON.stringify({ ids }) });
+  },
+
+  // --- Session checklists ---
+  async getChecklists() {
+    return this.request('/api/checklists');
+  },
+
+  async saveChecklists(lists, baseUpdatedAt) {
+    return this.request('/api/checklists', { method: 'PUT', body: JSON.stringify({ lists, baseUpdatedAt }) });
+  },
+
+  async resetChecklists() {
+    return this.request('/api/checklists', { method: 'DELETE' });
   },
 
   // --- API keys (Admins) ---

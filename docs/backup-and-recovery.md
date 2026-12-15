@@ -18,7 +18,7 @@ protect at rest.
 | `api_keys.json` | API key records (SHA-256 hashes, never the keys) | High |
 | `sessions.json` | Live sign-ins (SHA-256 of each token) | Medium; **left out of backups** |
 | `scenarios/`, `versions/`, `files/` | Scenario documents, earlier versions, attachments | Your content |
-| `programmes/`, `categories.json`, `recycle_bin/` | Library structure, deleted scenarios | Your content |
+| `programmes/`, `categories.json`, `checklists.json`, `recycle_bin/` | Library structure, deleted scenarios | Your content |
 | `audit/` | Hash-chained audit trail | Evidence; keep a copy off-host |
 
 SimHub writes these files owner-only (`0600`). Keep the directory on storage
@@ -86,6 +86,12 @@ Check a backup without writing anything:
 node scripts/restore.js simhub-2026-10-17T02-15-00-000Z.simhub-backup --verify
 ```
 
+Each backup records the version of SimHub that made it, and `--verify` prints
+it. A backup from a newer version than the copy restoring it is refused
+(data written by a newer SimHub may use things the older one doesn't know
+about): restore it with that version or later, or pass `--allow-newer` to
+restore it anyway.
+
 Restore into a **new** volume, then point SimHub at it. This leaves the
 damaged data in place for investigation. Mounting the new volume at
 `/app/data` gives it the right owner automatically:
@@ -94,7 +100,7 @@ damaged data in place for investigation. Mounting the new volume at
 docker compose stop simhub
 docker run --rm -v simhub-restored:/app/data -v /srv/simhub-backups:/backups:ro \
   -v /srv/simhub/simhub_backup_key:/key:ro -e SIMHUB_BACKUP_KEY_FILE=/key \
-  ghcr.io/hecldev/simhub:latest \
+  ghcr.io/hecldev/simhub:0.10 \
   node scripts/restore.js /backups/<file>.simhub-backup --to /app/data
 # then change the volume in compose.yaml from simhub-data to simhub-restored
 docker compose up -d

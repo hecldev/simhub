@@ -126,87 +126,140 @@ const components = {
     return simRules.reviewStatus(nextReviewDue);
   },
 
-  // Review chip for scenario cards: status colour with an icon and words.
-  // Missing and unreadable dates are said plainly, never shown as current.
-  reviewChip(nextReviewDue) {
-    const { state, days } = simRules.reviewStatus(nextReviewDue);
-    const title = state === 'missing' ? 'No review date set'
-      : `Next review due ${simRules.formatDate(nextReviewDue)}`;
-    const chip = {
-      overdue: ['badge-danger', 'fa-circle-exclamation', 'Review overdue'],
-      soon:    ['badge-warning', 'fa-clock', days === 0 ? 'Review due today' : `Review due in ${days} day${days === 1 ? '' : 's'}`],
-      current: ['badge-success', 'fa-circle-check', 'Review current'],
-      invalid: ['badge-warning', 'fa-triangle-exclamation', 'Review date not valid'],
-      missing: ['badge-neutral', 'fa-calendar-xmark', 'No review date']
-    }[state];
-    return `<span class="badge ${chip[0]}" title="${esc(title)}"><i class="fa-solid ${chip[1]}" aria-hidden="true"></i> ${chip[2]}</span>`;
+  // Minutes as words a reader takes in at a glance: "45 min", "7.5 h".
+  hoursText(minutes) {
+    const m = Math.max(0, Math.round(minutes || 0));
+    if (m < 60) return { value: String(m), unit: 'min' };
+    const h = Math.round((m / 60) * 10) / 10;
+    return { value: String(h).replace(/\.0$/, ''), unit: 'h' };
   },
 
-  // Draft / incomplete badge for lists (ready scenarios carry no badge).
-  stateBadge(s) {
-    if (s.state === 'draft' || s.status === 'draft') return '<span class="badge badge-warning"><i class="fa-regular fa-file-lines" aria-hidden="true"></i> Draft</span>';
-    if (s.state === 'incomplete') {
-      const n = Array.isArray(s.missing) ? s.missing.length : 0;
-      return `<span class="badge badge-warning" title="${esc(n ? `Missing: ${s.missing.join(', ')}` : 'Governance details missing')}"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Incomplete</span>`;
-    }
-    return '';
+  // Readiness and review sums for the hero, defined as Insights defines
+  // them: ready for use over all scenarios; "in date" is a valid review date
+  // that hasn't passed, over all scenarios.
+  librarySums() {
+    const today = simRules.todayIso();
+    const total = this.allScenarios.length;
+    const ready = this.allScenarios.filter(s => s.state === 'ready').length;
+    const buckets = this.allScenarios.map(s => simRules.reviewBucket(s.nextReviewDue, today));
+    const inDate = buckets.filter(b => b !== 'overdue' && b !== 'undated').length;
+    const pct = (n) => (total ? Math.round((n / total) * 100) : 0);
+    return { today, total, ready, readyPct: pct(ready), inDate, inDatePct: pct(inDate) };
   },
 
-  // Dashboard stat tiles. Counts are of unique scenarios: a scenario shared
-  // by two programmes counts (and its run time adds) once.
+  // The four figures along the home hero's foot. Counts are of unique
+  // scenarios: a scenario shared by two programmes counts (and its run time
+  // adds) once. The same readiness and review sums as Insights.
   renderDashboardStats() {
     const strip = document.getElementById('dashboard-stats');
     if (!strip) return;
+    const sum = this.librarySums();
+    const total = sum.total;
+    const run = this.hoursText(this.minutesOf(this.allScenarios));
+    const figure = (value, unit, label, title = '') => `
+      <div class="hero-figure"${title ? ` title="${esc(title)}"` : ''}>
+        <span class="hero-figure-value">${value}${unit ? `<span class="hero-figure-unit">${unit}</span>` : ''}</span>
+        <span class="hero-figure-label">${label}</span>
+      </div>`;
+    strip.innerHTML = [
+      figure(String(total), '', 'Scenarios in the library'),
+      total ? figure(String(sum.readyPct), '%', `Ready for use (${sum.ready} of ${total})`)
+        : figure('—', '', 'Ready for use'),
+      total ? figure(String(sum.inDatePct), '%', 'Reviews in date', `${sum.inDate} of ${total} have a valid review date that hasn’t passed`)
+        : figure('—', '', 'Reviews in date'),
+      figure(run.value, run.unit === 'h' ? ' h' : ' min', 'Scenario run time', 'The scenario run times added up, each scenario counted once. Debrief and prebrief are not included.')
+    ].join('');
+  },
 
-    const states = this.allScenarios.map(s => simRules.reviewStatus(s.nextReviewDue).state);
-    const count = (st) => states.filter(x => x === st).length;
-    const overdue = count('overdue');
-    const due = overdue + count('soon');
-    const undated = count('missing') + count('invalid');
-    const runMinutes = this.allScenarios.reduce((sum, s) => sum + (parseInt(s.duration) || 0), 0);
-    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  // "Needs your attention": a row per kind of thing to look at, most urgent
+  // first, each a link to the view that shows it. Rows with nothing in them
+  // are left out; with none left, a calm "All clear".
+  attentionItems() {
+    const today = simRules.todayIso();
+    const bucketOf = (s) => simRules.reviewBucket(s.nextReviewDue, today);
+    const live = this.allScenarios.filter(s => s.status !== 'draft');
+    const byDue = (a, b) => String(simRules.readDate(a.nextReviewDue).iso || '').localeCompare(String(simRules.readDate(b.nextReviewDue).iso || ''));
+    const names = (list) => !list.length ? ''
+      : list.length === 1 ? list[0].title
+      : list.length === 2 ? `${list[0].title}, ${list[1].title}`
+      : `${list[0].title}, ${list[1].title} and ${list.length - 2} more`;
+    const overdue = live.filter(s => bucketOf(s) === 'overdue').sort(byDue);
+    const due30 = live.filter(s => bucketOf(s) === 'due30').sort(byDue);
+    const undated = live.filter(s => bucketOf(s) === 'undated');
+    const drafts = this.allScenarios.filter(s => s.status === 'draft');
+    const assigned = new Set(this.allProgrammes.flatMap(p => Array.isArray(p.scenarioIds) ? p.scenarioIds : []));
+    const loose = live.filter(s => !assigned.has(s.id));
+    const shortDate = (v) => { const d = simRules.readDate(v); return d.iso ? new Date(`${d.iso}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''; };
+    const oldest = drafts.map(d => d.review?.createdAt || d.createdAt).filter(Boolean).sort()[0];
+    const weeks = oldest ? Math.floor((Date.now() - new Date(oldest).getTime()) / (7 * 864e5)) : null;
+    const started = weeks == null ? 'Waiting to be marked ready for use'
+      : weeks < 1 ? 'Oldest started this week'
+      : `Oldest started ${weeks} week${weeks === 1 ? '' : 's'} ago`;
+    return [
+      { key: 'overdue', n: overdue.length, label: overdue.length === 1 ? 'Review overdue' : 'Reviews overdue', tone: 'danger',
+        sub: overdue.length === 1 ? `${overdue[0].title} · due ${shortDate(overdue[0].nextReviewDue)}` : names(overdue),
+        click: 'components.openReviews', arg: 'overdue' },
+      { key: 'due30', n: due30.length, label: 'Reviews due in 30 days', tone: 'warning', sub: names(due30), click: 'components.openReviews', arg: 'due30' },
+      { key: 'undated', n: undated.length, label: 'No valid review date', tone: 'warning', sub: names(undated), click: 'components.openReviews', arg: 'undated' },
+      { key: 'drafts', n: drafts.length, label: 'Drafts awaiting sign-off', sub: started, click: 'components.focusDrafts' },
+      { key: 'loose', n: loose.length, label: 'Not in a programme', sub: 'Only reachable from the full library', click: 'app.openOrganiserUnassigned' }
+    ].filter(r => r.n > 0);
+  },
 
-    // The review tile opens the Reviews page, filtered to what needs doing.
-    const reviewLink = (status, label) => `<button type="button" class="stat-link" data-click="components.openReviews" data-arg="${status}">${label} <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>`;
-    let reviewTile;
-    if (due > 0) {
-      reviewTile = `
-      <div class="stat-tile stat-warn">
-        ${reviewLink(overdue ? 'overdue' : 'due30', overdue ? 'See overdue reviews' : 'See reviews')}
-        <span class="stat-label">Review due within ${this.REVIEW_SOON_DAYS} days${overdue ? ` · ${overdue} overdue` : ''}${undated ? ` · ${plural(undated, 'scenario')} without a valid date` : ''}</span>
-        <span class="stat-value">${due}</span>
+  renderAttention() {
+    const box = document.getElementById('dashboard-attention');
+    if (!box) return;
+    const rows = this.allScenarios.length ? this.attentionItems() : [];
+    const head = `
+      <div class="attention-head">
+        <h2 class="attention-title" id="attention-title">Needs your attention</h2>
+        <button type="button" class="attention-link" data-click="components.openReviews">Open reviews <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
       </div>`;
-    } else if (undated > 0) {
-      reviewTile = `
-      <div class="stat-tile stat-attention">
-        ${reviewLink('undated', 'See reviews')}
-        <span class="stat-label">${undated === 1 ? 'Scenario has' : 'Scenarios have'} no valid review date</span>
-        <span class="stat-value">${undated}</span>
+    if (!rows.length) {
+      box.innerHTML = `${head}
+      <div class="attention-clear">
+        <span class="attention-clear-icon" aria-hidden="true"><i class="fa-solid fa-circle-check"></i></span>
+        <p><strong>All clear</strong><span>${this.allScenarios.length ? 'Every review is in date and every scenario is in a programme.' : 'Nothing to look at until the library has scenarios.'}</span></p>
       </div>`;
-    } else {
-      reviewTile = `
-      <div class="stat-tile stat-ok">
-        ${this.allScenarios.length ? reviewLink('all', 'Review schedule') : ''}
-        <span class="stat-label">${this.allScenarios.length ? `Nothing due in ${this.REVIEW_SOON_DAYS} days` : 'No scenarios to review yet'}</span>
-        <span class="stat-value"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> All current</span>
-      </div>`;
+      return;
     }
+    box.innerHTML = `${head}
+      <ul class="attention-list">
+        ${rows.map(r => `
+        <li>
+          <button type="button" class="attention-row attention-${r.key}${r.key === 'overdue' ? ' is-urgent' : ''}" data-click="${r.click}"${r.arg ? ` data-arg="${r.arg}"` : ''}>
+            <span class="attention-n${r.tone ? ` tone-${r.tone}` : ''}">${r.n}</span>
+            <span class="attention-text">
+              <span class="attention-label">${esc(r.label)}</span>
+              <span class="attention-sub">${esc(r.sub)}</span>
+            </span>
+            ${r.key === 'overdue' ? '<span class="badge badge-danger">Overdue</span>' : '<i class="fa-solid fa-chevron-right attention-go" aria-hidden="true"></i>'}
+          </button>
+        </li>`).join('')}
+      </ul>`;
+  },
 
-    strip.innerHTML = `
-      <div class="stat-tile">
-        <span class="stat-label">Scenarios in the library</span>
-        <span class="stat-value">${this.allScenarios.length}</span>
-      </div>
-      <div class="stat-tile">
-        <span class="stat-label">Programmes</span>
-        <span class="stat-value">${this.allProgrammes.length}</span>
-      </div>
-      <div class="stat-tile" title="The scenario run times added up, each scenario counted once. Debrief and prebrief are not included.">
-        <span class="stat-label">Scenario run time, all scenarios</span>
-        <span class="stat-value">${runMinutes}<span class="stat-unit">min</span></span>
-      </div>
-      ${reviewTile}
-    `;
+  // From the attention panel: bring the Drafts section into view.
+  focusDrafts() {
+    const box = document.getElementById('dashboard-drafts');
+    const title = document.getElementById('drafts-title');
+    if (!box || box.hidden || !title) return;
+    title.setAttribute('tabindex', '-1');
+    title.focus({ preventScroll: true });
+    box.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  },
+
+  // The hero's ECG trace: a P wave, QRS and T wave every 200 units across a
+  // 1400 × 80 box. Decoration; drawn once on arrival.
+  renderHeroTrace() {
+    const path = document.getElementById('hero-trace-path');
+    if (!path || path.getAttribute('d')) return;
+    const y = 56;
+    let d = `M0 ${y}`;
+    for (let x = 0; x < 1400; x += 200) {
+      d += ` L${x + 40} ${y} Q${x + 52} ${y - 10} ${x + 64} ${y} L${x + 80} ${y} L${x + 86} ${y + 6} L${x + 94} ${y - 44} L${x + 102} ${y + 14} L${x + 108} ${y} L${x + 130} ${y} Q${x + 148} ${y - 16} ${x + 166} ${y} L${x + 200} ${y}`;
+    }
+    path.setAttribute('d', d);
   },
 
   // --- 1. DASHBOARD: PROGRAMME CARDS ---
@@ -215,6 +268,20 @@ const components = {
   programmeScenarios(prog) {
     const ids = Array.isArray(prog?.scenarioIds) ? prog.scenarioIds : [];
     return this.allScenarios.filter(s => ids.includes(s.id));
+  },
+
+  // A list's readiness for a programme cover: not ready (draft or
+  // incomplete) first, then review overdue, due soon, and the rest ready.
+  readinessCounts(scenarios) {
+    const r = { ready: 0, due: 0, overdue: 0, notReady: 0 };
+    for (const s of scenarios) {
+      if (s.status === 'draft' || s.state !== 'ready') { r.notReady++; continue; }
+      const { state } = simRules.reviewStatus(s.nextReviewDue);
+      if (state === 'overdue') r.overdue++;
+      else if (state === 'soon') r.due++;
+      else r.ready++;
+    }
+    return r;
   },
 
   minutesOf(scenarios) {
@@ -228,7 +295,9 @@ const components = {
 
   renderDashboard() {
     this.renderGreeting();
+    this.renderHeroTrace();
     this.renderDashboardStats();
+    this.renderAttention();
     this.renderRecent();
     this.renderDraftsPanel();
     this.renderProgrammeCards();
@@ -264,7 +333,6 @@ const components = {
 
   openLibraryToolsMenu(anchor) {
     this.openMenu(anchor, [
-      { icon: 'fa-file-import', label: 'Import from iRIS…', onClick: () => irisImport.open() },
       { icon: 'fa-trash-can', label: 'Recycle bin', onClick: () => app.navigate('recycle-bin') },
       'sep',
       { icon: 'fa-download', label: 'Export library', onClick: () => this.exportBackup() },
@@ -287,27 +355,106 @@ const components = {
     try { localStorage.setItem(this.RECENT_KEY, JSON.stringify(ids)); } catch { /* per-browser only */ }
   },
 
-  // Up to five scenarios opened recently in this browser, one click away.
-  // Hidden while a search is showing, and never lists a scenario that's gone.
+  // An icon for how a scenario is delivered, read from its modality text.
+  // Decoration beside the words, never the only way the modality is shown.
+  modalityIcon(modality) {
+    const m = String(modality || '').toLowerCase();
+    if (/infant|baby|neonat|newborn/.test(m)) return 'fa-baby';
+    if (/part[- ]task|task trainer|skills? trainer/.test(m)) return 'fa-syringe';
+    if (/actor|simulated patient|standardi[sz]ed patient|role[- ]?play/.test(m)) return 'fa-masks-theater';
+    if (/virtual|\bvr\b|screen|online|remote/.test(m)) return 'fa-display';
+    if (/table[- ]?top|discussion|workshop/.test(m)) return 'fa-people-group';
+    if (/manikin|mannequin|fidelity|simman|anne/.test(m)) return 'fa-bed-pulse';
+    return 'fa-file-medical';
+  },
+
+  // A scenario's status as a pill with a word: Draft, Incomplete, or its
+  // review state (Review overdue, Due soon, Ready).
+  // With { detail: true } (programme cards and rows) a due review says when,
+  // and an incomplete scenario also shows its review state.
+  statusPill(s, { detail = false } = {}) {
+    if (s.status === 'draft' || s.state === 'draft') return '<span class="badge badge-draft">Draft</span>';
+    const { state, days } = simRules.reviewStatus(s.nextReviewDue);
+    const due = s.nextReviewDue ? ` title="Next review due ${esc(simRules.formatDate(s.nextReviewDue))}"` : '';
+    const review = state === 'overdue' ? `<span class="badge badge-danger"${due}>Review overdue</span>`
+      : state === 'soon' ? `<span class="badge badge-warning"${due}>${detail ? (days === 0 ? 'Due today' : `Due in ${days} day${days === 1 ? '' : 's'}`) : 'Due soon'}</span>`
+      : state === 'invalid' ? '<span class="badge badge-warning">Date not valid</span>'
+      : state === 'missing' ? '<span class="badge badge-neutral">No review date</span>'
+      : `<span class="badge badge-success"${due}>Ready</span>`;
+    if (s.state === 'incomplete') {
+      const n = Array.isArray(s.missing) ? s.missing.length : 0;
+      const pill = `<span class="badge badge-draft" title="${esc(n ? `Missing: ${s.missing.join(', ')}` : 'Governance details missing')}">Incomplete</span>`;
+      return detail && state !== 'current' ? pill + review : pill;
+    }
+    return review;
+  },
+
+  // The category a scenario shows in its icon square: the programme on
+  // screen, else the first programme it's in.
+  scenarioCategory(s) {
+    const prog = (this.activeProgrammeId && this.allProgrammes.find(p => p.id === this.activeProgrammeId && (p.scenarioIds || []).includes(s.id)))
+      || this.allProgrammes.find(p => Array.isArray(p.scenarioIds) && p.scenarioIds.includes(s.id));
+    return this.programmeCategory(prog);
+  },
+
+  // The scenarios row under the hero: "Jump back in" with up to four
+  // scenarios opened recently in this browser, or, before anything has been
+  // opened here (a first sign-in), "Latest in the library" with the four most
+  // recently written. Hidden while a search is showing, and never lists a
+  // scenario that's gone.
   renderRecent() {
     const box = document.getElementById('dashboard-recent');
     if (!box) return;
     const byId = new Map(this.allScenarios.map(s => [s.id, s]));
-    const items = this.recentIds().map(id => byId.get(id)).filter(Boolean).slice(0, 5);
+    let items = this.recentIds().map(id => byId.get(id)).filter(Boolean).slice(0, 4);
+    const recent = items.length > 0;
+    if (!recent) {
+      items = this.allScenarios.filter(s => s.status !== 'draft')
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(a.title).localeCompare(String(b.title)))
+        .slice(0, 4);
+    }
     box.hidden = items.length === 0;
     if (!items.length) { box.innerHTML = ''; return; }
+    const firstProgramme = (s) => this.allProgrammes.find(p => Array.isArray(p.scenarioIds) && p.scenarioIds.includes(s.id));
     box.innerHTML = `
-      <section class="recent-row" aria-labelledby="recent-title">
-        <h2 class="recent-head" id="recent-title"><i class="fa-regular fa-clock" aria-hidden="true"></i> Recently opened</h2>
-        <ul class="recent-list">
-          ${items.map(s => `
-          <li>
-            <button type="button" class="recent-chip" data-recent-scenario="${esc(s.id)}" title="${esc(s.title)}">
-              <span class="scenario-code">${esc(s.code)}</span>
-              <span class="recent-chip-title">${esc(s.title)}</span>
-              ${s.status === 'draft' ? '<span class="badge badge-warning">Draft</span>' : ''}
+      <section class="home-section" aria-labelledby="recent-title">
+        <div class="home-section-head">
+          <div>
+            <h2 class="home-section-title" id="recent-title">${recent ? 'Jump back in' : 'Latest in the library'}</h2>
+            <p class="home-section-sub">${recent ? 'Scenarios you opened recently on this device.' : 'The scenarios written most recently.'}</p>
+          </div>
+          <button type="button" class="btn btn-secondary" data-click="components.openProgramme">All scenarios <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+        </div>
+        <ul class="scn-tiles">
+          ${items.map((s, i) => {
+            const cat = this.programmeCategory(firstProgramme(s));
+            const sections = Array.isArray(s.sections) ? s.sections : [];
+            const done = sections.filter(x => x === 'complete').length;
+            const isDraft = s.status === 'draft';
+            const pct = sections.length ? Math.round((done / sections.length) * 100) : 0;
+            const foot = isDraft && sections.length ? `
+              <span class="scn-tile-foot scn-tile-progress">
+                <span class="scn-tile-row"><span>${done} of ${sections.length} sections</span><span class="mono">${pct}%</span></span>
+                <span class="scn-tile-bar" aria-hidden="true"><span style="width: ${pct}%"></span></span>
+              </span>` : `
+              <span class="scn-tile-foot">
+                <span class="scn-tile-row"><span class="scn-tile-modality">${esc(s.modality || 'Modality not stated')}</span><span class="mono" title="Scenario run time">${esc(String(parseInt(s.duration) || 0))} min</span></span>
+              </span>`;
+            return `
+          <li style="--i: ${i}">
+            <button type="button" class="scn-tile" data-recent-scenario="${esc(s.id)}">
+              <span class="scn-tile-top">
+                <span class="icon-square ${cat ? `cat-${esc(cat.color)}` : ''}" aria-hidden="true"><i class="fa-solid ${this.modalityIcon(s.modality)}"></i></span>
+                ${this.statusPill(s)}
+              </span>
+              <span class="scn-tile-name">
+                <span class="scn-tile-code">${esc(s.code)}</span>
+                <span class="scn-tile-title">${esc(s.title)}</span>
+              </span>
+              ${foot}
             </button>
-          </li>`).join('')}
+          </li>`;
+          }).join('')}
         </ul>
       </section>`;
     box.querySelectorAll('[data-recent-scenario]').forEach(b => b.addEventListener('click', () => this.viewScenarioDetail(b.dataset.recentScenario)));
@@ -387,8 +534,21 @@ const components = {
     const first = String(api.user?.name || '').trim().split(/\s+/)[0];
     const greeting = document.getElementById('dash-greeting');
     const date = document.getElementById('dash-date');
-    if (greeting) greeting.textContent = `Good ${part}${first ? `, ${first}` : ''}`;
+    if (greeting) greeting.textContent = `Good ${part}${first ? `, ${first}` : ''}.`;
     if (date) date.textContent = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+    // One line on the library, in the reader's terms.
+    const lede = document.getElementById('dash-lede');
+    if (lede) {
+      const n = this.allScenarios.length, p = this.allProgrammes.length;
+      const count = (k, word) => `<strong>${k} ${word}${k === 1 ? '' : 's'}</strong>`;
+      const words = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
+      const k = n ? this.attentionItems().length : 0;
+      const look = k ? `${words[k] || k} thing${k === 1 ? ' needs' : 's need'} a look.` : 'Nothing needs a look right now.';
+      lede.innerHTML = n || p
+        ? `Your library holds ${count(n, 'scenario')} across ${count(p, 'programme')}. ${look}`
+        : api.isAdmin() ? 'Your library is empty. Start with a scenario or a programme.'
+        : 'Nothing is in the library yet. Scenarios appear here as your faculty add them.';
+    }
   },
 
   // Re-fetch programmes and scenarios, then redraw whichever list is showing.
@@ -436,20 +596,24 @@ const components = {
 
     const isAdmin = api.isAdmin();
     let order = 0;
-    // A programme card: a category-tinted cover with a typographic monogram
-    // and the category's name, then the name, description, totals and the
-    // first three scenarios. Admin actions sit in one ⋯ menu.
+    // A programme card: a 112px dotted cover in the category's tint, a white
+    // monogram tile overlapping the body, the category pill; then the name,
+    // description, the readiness bar with its words, and the totals.
     const cardFor = (p, q = '') => {
       const scenarios = this.programmeScenarios(p);
       const category = this.programmeCategory(p);
-      const shown = scenarios.slice(0, 3);
-      const more = scenarios.length - shown.length;
       const i = Math.min(order++, 8);
+      const r = this.readinessCounts(scenarios);
+      const run = this.hoursText(this.minutesOf(scenarios));
+      const segs = [['ready', r.ready], ['due', r.due], ['overdue', r.overdue], ['draft', r.notReady]].filter(([, n]) => n > 0);
+      const words = !scenarios.length ? 'No scenarios yet'
+        : r.ready === scenarios.length ? `All ${scenarios.length} ready for use`
+        : [[r.ready, 'ready'], [r.due, 'due soon'], [r.overdue, 'overdue'], [r.notReady, 'not ready']].filter(([n]) => n).map(([n, w]) => `<span>${n} ${w}</span>`).join('');
       return `
         <article class="panel programme-card ${category ? `has-category cat-${esc(category.color)}` : ''} ${isAdmin ? 'has-menu' : ''}" style="--i: ${i}">
           <div class="programme-cover">
             <span class="programme-monogram" aria-hidden="true">${esc(this.programmeMonogram(p.name))}</span>
-            ${category ? `<span class="programme-cat"><span class="cat-dot" aria-hidden="true"></span>${esc(category.name)}</span>` : ''}
+            ${category ? `<span class="programme-cat">${esc(category.name)}</span>` : ''}
           </div>
           ${isAdmin ? `
           <button type="button" class="icon-btn programme-card-menu" data-prog-menu="${esc(p.id)}" aria-label="Actions for ${esc(p.name)}" aria-haspopup="menu" aria-expanded="false" title="Open, edit or delete">
@@ -458,20 +622,16 @@ const components = {
           <div class="programme-card-body">
             <div class="programme-card-head">
               <h3><button class="card-link" data-click="components.openProgramme" data-arg="${esc(p.id)}">${q ? this.highlight(p.name, q) : esc(p.name)}</button></h3>
+              <p class="programme-card-desc">${p.description ? (q ? this.highlight(p.description, q) : esc(p.description)) : 'No description yet.'}</p>
             </div>
-            <p class="programme-card-desc">${p.description ? (q ? this.highlight(p.description, q) : esc(p.description)) : 'No description yet.'}</p>
-            <p class="programme-facts" title="Scenario run times, and whole sessions including debrief and prebrief, each scenario counted once">
-              <strong>${scenarios.length}</strong> scenario${scenarios.length === 1 ? '' : 's'}${scenarios.length ? ` <span aria-hidden="true">·</span> ${esc(this.timingText(scenarios))}` : ''}
+            <div class="programme-readiness">
+              ${segs.length ? `<span class="meter" aria-hidden="true">${segs.map(([k, n]) => `<span class="meter-${k}" style="flex: ${n}"></span>`).join('')}</span>` : ''}
+              <p class="programme-readiness-words">${words}</p>
+            </div>
+            <p class="programme-facts" title="Scenario run times added up, each scenario counted once">
+              <span>${scenarios.length} scenario${scenarios.length === 1 ? '' : 's'}</span>
+              ${scenarios.length ? `<span class="mono">${run.value} ${run.unit} run</span>` : ''}
             </p>
-            <ul class="programme-scenarios">
-              ${shown.map(s => `
-                <li class="programme-scenario-row">
-                  <span class="row-title"><span class="scenario-code">${esc(s.code)}</span> <span>${esc(s.title)}</span></span>
-                  <span class="text-xs muted nowrap" title="Scenario run time">${esc(s.duration)} min</span>
-                </li>
-              `).join('') || '<li class="empty-note programme-scenario-row">No scenarios assigned yet.</li>'}
-              ${more > 0 ? `<li class="programme-more">+ ${more} more</li>` : ''}
-            </ul>
           </div>
         </article>
       `;
@@ -489,6 +649,9 @@ const components = {
       const hidden = progHits.length - progInScope.length;
       if (countEl) countEl.textContent = `${hits.length} scenario${hits.length === 1 ? '' : 's'} · ${progInScope.length} programme${progInScope.length === 1 ? '' : 's'} match “${rawQ}”`;
       grid.classList.add('is-searching');
+      // Results sit straight under the search: the figures, the scenarios
+      // row, drafts and Explore step aside while a search is showing.
+      document.getElementById('view-dashboard')?.classList.add('is-searching');
       const recent = document.getElementById('dashboard-recent');
       if (recent) recent.hidden = true;
 
@@ -505,7 +668,7 @@ const components = {
                 <span aria-hidden="true">·</span> ${esc(this.timingText(s))}
               </span>
             </span>
-            ${this.stateBadge(s)}
+            ${this.statusPill(s, { detail: true })}
             <span class="search-hit-go" aria-hidden="true"><i class="fa-solid fa-chevron-right"></i></span>
           </button>
         </li>`;
@@ -551,12 +714,18 @@ const components = {
 
     // --- Browsing
     grid.classList.remove('is-searching');
+    document.getElementById('view-dashboard')?.classList.remove('is-searching');
     this.renderRecent();
     const programmes = this.allProgrammes.filter(p => active === 'all' || categoryOf(p) === active)
       .sort((a, b) => String(a.name).localeCompare(String(b.name)));
     if (countEl) countEl.textContent = '';
-    const headCount = document.getElementById('programmes-count');
-    if (headCount) headCount.textContent = programmes.length ? String(programmes.length) : '';
+    const sub = document.getElementById('programmes-sub');
+    if (sub) {
+      const n = this.allProgrammes.length;
+      const cats = (this.allCategories || []).filter(c => this.allProgrammes.some(p => p.categoryId === c.id)).length;
+      sub.textContent = !n ? 'Teaching tracks that group scenarios.'
+        : `${n} programme${n === 1 ? '' : 's'}${cats > 1 ? `, grouped by category` : ''}. Choose one to see its scenarios.`;
+    }
 
     // "All" groups programmes under their categories (in category order)
     // when there's more than one group; a category tab shows just its programmes.
@@ -888,11 +1057,15 @@ const components = {
     }
     const exportBtn = document.getElementById('btn-export-lleap');
     if (exportBtn) exportBtn.disabled = scenarios.length === 0;
+    // The Organiser left the top bar; the Library (all scenarios) leads to it.
+    const organiserBtn = document.getElementById('btn-open-organiser');
+    if (organiserBtn) organiserBtn.hidden = !!prog;
 
     const facts = document.getElementById('catalog-facts');
     if (facts) {
-      facts.textContent = scenarios.length
-        ? `${scenarios.length} scenario${scenarios.length === 1 ? '' : 's'} · ${this.timingText(scenarios)}`
+      // Figures in mono: "4 scenarios · 70 min run · 240 min sessions".
+      facts.innerHTML = scenarios.length
+        ? `<span class="fig">${scenarios.length}</span> scenario${scenarios.length === 1 ? '' : 's'} · ${esc(this.timingText(scenarios)).replace(/\d+/g, n => `<span class="fig">${n}</span>`)}`
         : 'No scenarios yet';
     }
     this.bindScenarioLayoutSwitch();
@@ -999,7 +1172,9 @@ const components = {
       return;
     }
 
-    const chips = (s) => `${s.status === 'draft' ? this.stateBadge(s) : this.reviewChip(s.nextReviewDue)}${s.state === 'incomplete' ? this.stateBadge(s) : ''}`;
+    const chips = (s) => this.statusPill(s, { detail: true });
+    const mark = (text) => searchQuery ? this.highlight(text, searchQuery) : esc(text);
+    const iconSquare = (s) => { const cat = this.scenarioCategory(s); return `<span class="icon-square ${cat ? `cat-${esc(cat.color)}` : ''}" aria-hidden="true"><i class="fa-solid ${this.modalityIcon(s.modality)}"></i></span>`; };
 
     if (layout === 'list') {
       container.innerHTML = `
@@ -1007,7 +1182,7 @@ const components = {
           ${filtered.map((s, i) => `
           <li style="--i: ${Math.min(i, 8)}">
             <button type="button" class="scenario-row" data-click="components.viewScenarioDetail" data-arg="${esc(s.id)}">
-              <span class="scenario-code">${searchQuery ? this.highlight(s.code, searchQuery) : esc(s.code)}</span>
+              <span class="scenario-row-code">${mark(s.code)}</span>
               <span class="scenario-row-main">
                 <span class="scenario-row-title">${searchQuery ? this.highlight(s.title, searchQuery) : esc(s.title)}</span>
                 <span class="scenario-row-sub">${esc(s.targetLearners) || 'Learners not specified'}${s.modality ? ` <span aria-hidden="true">·</span> ${esc(s.modality)}` : ''}</span>
@@ -1023,27 +1198,23 @@ const components = {
 
     container.innerHTML = filtered.map((s, i) => `
       <article class="panel scenario-card" style="--i: ${Math.min(i, 8)}">
-        <div>
-          <div class="scenario-card-header">
-            <span class="scenario-code">${searchQuery ? this.highlight(s.code, searchQuery) : esc(s.code)}</span>
-            ${s.status === 'draft'
-              ? '<span class="badge badge-warning"><i class="fa-solid fa-file-circle-exclamation" aria-hidden="true"></i> Draft</span>'
-              : `<span class="scenario-modality" title="${esc(s.modality)}">${esc(s.modality)}</span>`}
-          </div>
-          <h3><button class="card-link" data-click="components.viewScenarioDetail" data-arg="${esc(s.id)}">${searchQuery ? this.highlight(s.title, searchQuery) : esc(s.title)}</button></h3>
-          <p class="scenario-summary-text">${s.summary ? (searchQuery ? this.highlight(s.summary, searchQuery) : esc(s.summary)) : 'No summary provided.'}</p>
+        <div class="scenario-card-top">
+          ${iconSquare(s)}
+          <span class="scenario-chips">${chips(s)}</span>
         </div>
-
+        <div class="scenario-card-name">
+          <span class="scn-tile-code">${mark(s.code)}</span>
+          <h3><button class="card-link" data-click="components.viewScenarioDetail" data-arg="${esc(s.id)}">${mark(s.title)}</button></h3>
+        </div>
+        <p class="scenario-summary-text">${s.summary ? mark(s.summary) : 'No summary provided.'}</p>
         <div class="scenario-card-foot">
           <span class="scenario-learners" title="${esc(s.targetLearners) || ''}">
             <i class="fa-solid fa-users" aria-hidden="true"></i> <span>${esc(s.targetLearners) || 'Learners not specified'}</span>
           </span>
-          <div class="scenario-meta-row">
-            <span class="scenario-meta-item" title="Scenario run time, and the whole session including debrief and prebrief">
-              <i class="fa-regular fa-clock" aria-hidden="true"></i> ${esc(this.timingText(s))}
-            </span>
-            <span class="scenario-chips">${s.status === 'draft' ? '' : this.reviewChip(s.nextReviewDue)}${s.state === 'incomplete' ? this.stateBadge(s) : ''}</span>
-          </div>
+          <span class="scn-tile-row">
+            <span class="scn-tile-modality" title="${esc(s.modality)}">${esc(s.modality) || 'Modality not stated'}</span>
+            <span class="scenario-timing" title="Scenario run time, and the whole session including debrief and prebrief">${esc(this.timingText(s))}</span>
+          </span>
         </div>
       </article>
     `).join('');
@@ -1059,10 +1230,14 @@ const components = {
   },
 
   async deleteProgramme(id) {
+    const prog = this.allProgrammes.find(p => p.id === id);
+    const n = (prog?.scenarioIds || []).length;
+    const loose = (prog?.scenarioIds || []).filter(sid => this.membershipCount(sid) === 1).length;
     const ok = await app.confirm({
-      title: 'Delete this programme?',
-      message: 'The programme grouping will be removed. Scenarios assigned to it will not be deleted.',
-      confirmText: 'Delete Programme',
+      title: prog ? `Delete “${prog.name}”?` : 'Delete this programme?',
+      message: !n ? 'The programme is empty. Deleting it can’t be undone.'
+        : `Its ${n} scenario${n === 1 ? '' : 's'} won’t be deleted; they stay in the library.${loose ? ` ${loose === n && n > 1 ? 'All of them' : loose === 1 && n === 1 ? 'It' : loose} will then be in no programme.` : ''} Deleting the programme can’t be undone.`,
+      confirmText: 'Delete programme',
       danger: true
     });
     if (!ok) return;
@@ -1351,14 +1526,14 @@ const components = {
       document.getElementById('btn-detail-back-label').innerText = this.detailReturnView === 'programme'
         ? (backProg ? backProg.name : 'All scenarios')
         : this.detailReturnView === 'planner' ? 'Organiser'
-        : this.detailReturnView === 'reviews' ? 'Reviews' : 'Programmes';
+        : this.detailReturnView === 'reviews' ? 'Reviews' : 'Home';
 
       const pdfBtn = document.getElementById('btn-export-pdf');
       if (pdfBtn) pdfBtn.onclick = () => this.exportScenarioToPDF(id);
 
-      // Edit/Delete are shown per-scenario: Admins for all, Editors only for
-      // scenarios in their allocated programmes. This overrides the blanket
-      // role gating applied at login for these two buttons.
+      // Edit (and Move to recycle bin, in the ⋯ menu) are per-scenario:
+      // Admins for all, Editors only for scenarios in their allocated
+      // programmes. This overrides the blanket role gating applied at login.
       const canEdit = this.canEditScenario(id);
       const editBtn = document.getElementById('btn-edit-scenario');
       if (editBtn) {
@@ -1370,310 +1545,218 @@ const components = {
       const moreBtn = document.getElementById('btn-detail-more');
       if (moreBtn) moreBtn.onclick = () => this.openDetailMenu(moreBtn, id);
 
-      const deleteBtn = document.getElementById('btn-delete-scenario');
-      if (deleteBtn) {
-        deleteBtn.onclick = () => this.deleteScenario(id);
-        deleteBtn.style.display = canEdit ? '' : 'none';
-        if (canEdit) deleteBtn.removeAttribute('disabled');
-      }
 
       const kit = this.scenarioDocKit(raw);
       const { techOutcomes, nonTechOutcomes, facilitators, SPs, equipment, medications, progression, rawPhases, trendNote,
-        versionHistory, ov, bg, setup, none, vitalsRow, fact, timings, patientCard, sbarAll, state, missing, docHeader } = kit;
+        versionHistory, ov, bg, setup, none, vitalsRow, fact, patientCard, sbarAll, state, missing, docHeader, flow, allergies, allergyState, demo } = kit;
       const briefHtml = this.scenarioBriefHtml(raw, { kit });
 
-      // Section groups mirror the editor's seven editing steps (same names and
-      // colour keys). Each group has a colour key (the --sec-* tokens) shown on
-      // the section rule, the header band and the table of contents. The colour
-      // is never the only cue: the first section of each group also names the
-      // group.
-      const GROUPS = Object.fromEntries(simRules.SECTIONS.map(sec => [sec.key, sec.label]));
-      let lastGroup = null;
-      const section = (n, group, title, body) => {
-        const label = GROUPS[group];
-        const showGroup = group !== lastGroup && !title.toLowerCase().includes(label.toLowerCase());
-        lastGroup = group;
-        return `
+      // The full document reads as a clinical record: each section a quiet
+      // numbered heading over a hairline, then labelled rows (a narrow label
+      // column, the content beside it) instead of tinted boxes. Section groups
+      // mirror the editor's seven steps; a group's colour (--sec-*) is only a
+      // small marker beside the number and in the contents.
+      const section = (n, group, title, body) => `
           <section class="doc-section sec-${group}" data-group="${group}">
-            <div class="detail-section-header">
-              <span class="section-meta"><span class="section-num">${String(n).padStart(2, '0')}</span>${showGroup ? `<span class="section-group">${label}</span>` : ''}</span>
+            <header class="detail-section-header">
+              <span class="section-num" aria-hidden="true">${String(n).padStart(2, '0')}</span>
               <h2>${title}</h2>
-            </div>
+            </header>
             ${body}
           </section>`;
-      };
+      const GROUPS = Object.fromEntries(simRules.SECTIONS.map(sec => [sec.key, sec.label]));
+      const row = (label, content) => `
+              <div class="doc-row"><dt>${label}</dt><dd>${content}</dd></div>`;
+      const rows = (...items) => `<dl class="doc-rows">${items.join('')}</dl>`;
+      const muted = (text) => `<span class="muted">${text}</span>`;
+      const sub = (text) => `<h3 class="doc-subhead">${text}</h3>`;
+      const phaseName = (p, i) => esc(vitals.phaseLabel(rawPhases[i] || p, i));
+      const outcomeList = (list, empty) => list.length ? `
+              <ol class="doc-numbered">
+                ${list.map(o => `<li><span>${o.outcome}</span>${o.mapping ? `<span class="doc-numbered-note">${o.mapping}</span>` : ''}</li>`).join('')}
+              </ol>` : none(empty);
+      const written = (() => {
+        const w = simRules.writtenDate(raw);
+        return w ? `${esc(simRules.formatDate(w.iso))}${w.source === 'history' ? ` ${muted('(from version history)')}` : w.source === 'draft' ? ` ${muted('(draft started)')}` : ''}` : muted('Not recorded');
+      })();
+      const stage = (n, name, minutes, purpose, body) => `
+              <li class="debrief-stage">
+                <div class="debrief-stage-label">
+                  <span class="debrief-step" aria-hidden="true">${n}</span>
+                  <h3 class="debrief-stage-name"><span class="sr-only">Stage ${n}: </span>${name}</h3>
+                  ${minutes != null ? `<span class="debrief-stage-time">≈ ${minutes} min</span>` : ''}
+                </div>
+                <div class="debrief-stage-body">
+                  <p class="debrief-purpose">${purpose}</p>
+                  ${body}
+                </div>
+              </li>`;
+      const question = (q) => q ? `<p class="prompt-line">“${q}”</p>` : `<p class="prompt-line muted">Not entered</p>`;
+
       // --- Full document ---
       let html = `
-        <article class="panel detail-doc">
+        <article class="panel detail-doc full-doc">
           ${docHeader('Scenario master document')}
 
           ${section(1, 'general', 'Scenario overview', `
-          <p class="doc-lead">${ov.summary || 'Not provided'}</p>
-          ${timings}
-          <dl class="fact-grid">
-            ${fact('Target learners', ov.targetLearners || 'Not specified', true)}
-            ${fact('Pre-requisites', ov.prerequisites || 'None', true)}
-            ${fact('Modality', ov.modality || 'Not specified')}
-            ${fact('Location', ov.location || 'Not specified')}
-          </dl>
-
-          <h3 class="doc-subhead">Authorship &amp; sign-off</h3>
-          <table class="meta-table">
-            <tbody>
-              <tr><th scope="row">Author(s)</th><td>${scenario.authors || 'Not specified'}</td></tr>
-              <tr><th scope="row">Written</th><td>${(() => { const w = simRules.writtenDate(raw); return w ? `${esc(simRules.formatDate(w.iso))}${w.source === 'history' ? ' <span class="muted">(from version history)</span>' : w.source === 'draft' ? ' <span class="muted">(draft started)</span>' : ''}` : 'Not recorded'; })()}</td></tr>
-              <tr><th scope="row">Clinical reviewer</th><td>${scenario.clinicalReviewer || 'Not signed off'}</td></tr>
-              <tr><th scope="row">Educational reviewer</th><td>${scenario.educationalReviewer || 'Not signed off'}</td></tr>
-              <tr>
-                <th scope="row">Based on a real case?</th>
-                <td>
-                  ${scenario.basedOnRealCase ? '<span class="badge badge-success"><i class="fa-solid fa-check" aria-hidden="true"></i> Yes</span>' : '<span class="badge badge-neutral">No</span>'}
-                  ${scenario.realCaseNotes ? `<p class="text-sm text-2" style="margin-top:4px;">${scenario.realCaseNotes}</p>` : ''}
-                </td>
-              </tr>
-            </tbody>
-          </table>`)}
+          <p class="doc-lead">${ov.summary || muted('No summary provided.')}</p>
+          ${rows(
+            row('Target learners', ov.targetLearners || muted('Not specified')),
+            row('Pre-requisites', ov.prerequisites || muted('None')),
+            row('Modality', ov.modality || muted('Not specified')),
+            row('Location', ov.location || muted('Not specified'))
+          )}
+          ${sub('Authorship and sign-off')}
+          ${rows(
+            row('Authors', scenario.authors || muted('Not specified')),
+            row('Written', written),
+            row('Clinical reviewer', scenario.clinicalReviewer || muted('Not signed off')),
+            row('Educational reviewer', scenario.educationalReviewer || muted('Not signed off')),
+            row('Based on a real case', `${scenario.basedOnRealCase ? 'Yes' : 'No'}${scenario.realCaseNotes ? `<span class="doc-row-note">${scenario.realCaseNotes}</span>` : ''}`)
+          )}`)}
 
           ${section(2, 'outcomes', 'Learning outcomes', `
-          <div class="outcomes-grid">
-            <div class="card-inset">
-              <h3>Technical / clinical</h3>
-              <ul class="outcome-list">
-                ${techOutcomes.map((o, index) => `
-                  <li class="outcome-item">
-                    <span class="outcome-num">${index + 1}.</span> ${o.outcome}
-                    ${o.mapping ? `<br><span class="outcome-mapping">${o.mapping}</span>` : ''}
-                  </li>
-                `).join('') || none('No technical outcomes entered.')}
-              </ul>
+          <div class="doc-cols">
+            <div>
+              ${sub('Technical and clinical')}
+              ${outcomeList(techOutcomes, 'No technical outcomes entered.')}
             </div>
-            <div class="card-inset">
-              <h3>Non-technical / behavioural</h3>
-              <ul class="outcome-list">
-                ${nonTechOutcomes.map((o, index) => `
-                  <li class="outcome-item">
-                    <span class="outcome-num">${index + 1}.</span> ${o.outcome}
-                    ${o.mapping ? `<br><span class="outcome-mapping">${o.mapping}</span>` : ''}
-                  </li>
-                `).join('') || none('No non-technical outcomes entered.')}
-              </ul>
+            <div>
+              ${sub('Non-technical and behavioural')}
+              ${outcomeList(nonTechOutcomes, 'No non-technical outcomes entered.')}
             </div>
           </div>`)}
 
           ${section(3, 'patient', 'Patient information', `
           ${patientCard()}
-          <h3 class="doc-subhead">Clinical background</h3>
-          <dl class="fact-grid">
-            ${fact('History of presenting complaint', bg.history, true)}
-            ${fact('Past medical history', bg.pastMedicalHistory)}
-            ${fact('Current medications', bg.currentMedications)}
-            ${fact('Social / family history', bg.socialHistory)}
-            ${fact('Ideas, concerns, expectations', bg.ice)}
-          </dl>`)}
+          ${rows(
+            row('History of presenting complaint', bg.history || muted('Not entered')),
+            row('Past medical history', bg.pastMedicalHistory || muted('Not entered')),
+            row('Current medications', bg.currentMedications || muted('Not entered')),
+            row('Social and family history', bg.socialHistory || muted('Not entered')),
+            row('Ideas, concerns, expectations', bg.ice || muted('Not entered'))
+          )}`)}
 
           ${section(4, 'patient', 'Learner handover (SBAR)', sbarAll)}
 
-          ${section(5, 'setup', 'Faculty & roles', `
-          <h3 class="doc-subhead">Facilitator team</h3>
-          <div class="table-scroll">
-            <table class="meta-table">
-              <thead>
-                <tr><th style="width:200px;">Role</th><th>Responsibilities</th><th style="width:120px;">Required?</th></tr>
-              </thead>
-              <tbody>
-                ${facilitators.map(f => `
-                  <tr>
-                    <td class="strong-cell">${f.role}</td>
-                    <td>${f.responsibilities}</td>
-                    <td><span class="badge ${f.required === 'Essential' ? 'badge-accent' : 'badge-neutral'}">${f.required}</span></td>
-                  </tr>
-                `).join('') || '<tr><td colspan="3" class="empty-note">No facilitators entered.</td></tr>'}
-              </tbody>
-            </table>
-          </div>
+          ${section(5, 'setup', 'Faculty and roles', `
+          ${sub('Facilitators')}
+          ${facilitators.length ? rows(...facilitators.map(f => row(
+            `${f.role}<span class="doc-row-note">${f.required || ''}</span>`,
+            f.responsibilities || muted('No responsibilities entered')
+          ))) : none('No facilitators entered.')}
+          ${sub('Simulated participants')}
+          ${SPs.length ? rows(...SPs.map(sp => row(
+            sp.role,
+            `${sp.purpose || ''}${sp.script ? `<p class="doc-script">${sp.script}</p>` : ''}`
+          ))) : none('No simulated participant roles entered.')}`)}
 
-          <h3 class="doc-subhead">In-scenario roles (confederates / simulated participants)</h3>
-          <div class="table-scroll">
-            <table class="meta-table">
-              <thead>
-                <tr><th style="width:200px;">Role</th><th>Purpose in scenario</th><th>Key script / behaviours</th></tr>
-              </thead>
-              <tbody>
-                ${SPs.map(sp => `
-                  <tr>
-                    <td class="strong-cell">${sp.role}</td>
-                    <td>${sp.purpose}</td>
-                    <td class="script-cell">${sp.script}</td>
-                  </tr>
-                `).join('') || '<tr><td colspan="3" class="empty-note">No simulated participant roles entered.</td></tr>'}
-              </tbody>
-            </table>
-          </div>`)}
-
-          ${section(6, 'setup', 'Environment & equipment', `
-          <h3 class="doc-subhead">Setup at scenario start</h3>
-          <dl class="fact-grid fact-grid-4">
-            ${fact('Location / setting', setup.location)}
-            ${fact('Simulator', setup.simulator)}
-            ${fact('Patient position', setup.position)}
-            ${fact('Monitor setup', setup.monitorSetup)}
-            ${fact('Vascular access', setup.vascularAccess)}
-            ${fact('Oxygen at start', setup.oxygenAtStart)}
-            ${fact('Fluids running', setup.fluidsRunning)}
-            ${fact('Moulage', setup.moulage)}
-          </dl>
-
-          <div class="outcomes-grid">
-            <div class="card-inset">
-              <h3>Equipment checklist</h3>
-              <ul class="outcome-list">
-                ${equipment.map(e => `
-                  <li class="outcome-item outcome-row">
-                    <span>${e.item} <span class="text-xs muted">· ${e.category}</span></span>
-                    <span class="nowrap text-2">Qty ${e.qty}</span>
-                  </li>
-                `).join('') || none('No equipment checklist entered.')}
-              </ul>
+          ${section(6, 'setup', 'Environment and equipment', `
+          ${sub('Set-up at the start')}
+          ${rows(
+            row('Location', setup.location || muted('—')),
+            row('Simulator', setup.simulator || muted('—')),
+            row('Patient position', setup.position || muted('—')),
+            row('Monitor', setup.monitorSetup || muted('—')),
+            row('Vascular access', setup.vascularAccess || muted('—')),
+            row('Oxygen', setup.oxygenAtStart || muted('—')),
+            row('Fluids running', setup.fluidsRunning || muted('—')),
+            row('Moulage', setup.moulage || muted('—'))
+          )}
+          <div class="doc-cols">
+            <div>
+              ${sub('Equipment')}
+              ${equipment.length ? `<ul class="kit-list">
+                ${equipment.map(e => `<li><span class="kit-item">${e.item}<span class="kit-cat">${e.category}</span></span><span class="kit-qty">${e.qty}</span></li>`).join('')}
+              </ul>` : none('No equipment checklist entered.')}
             </div>
-            <div class="card-inset">
-              <h3>Medications available</h3>
-              <ul class="outcome-list">
-                ${medications.map(m => `
-                  <li class="outcome-item">
-                    <strong>${m.drug}</strong> · ${m.route} (${m.strength})
-                    ${m.notes ? `<p class="text-xs text-2" style="margin-top:2px;">${m.notes}</p>` : ''}
-                  </li>
-                `).join('') || none('No medications specified.')}
-              </ul>
+            <div>
+              ${sub('Medications')}
+              ${medications.length ? `<ul class="kit-list">
+                ${medications.map(m => `<li><span class="kit-item"><strong>${m.drug}</strong> ${[m.route, m.strength].filter(Boolean).join(', ')}${m.notes ? `<span class="kit-cat">${m.notes}</span>` : ''}</span></li>`).join('')}
+              </ul>` : none('No medications specified.')}
             </div>
           </div>`)}
 
           ${section(7, 'progression', 'Scenario progression', `
+          ${flow({ jump: true })}
           ${progression.length > 1 ? `
-          ${vitals.phaseTrack(rawPhases, { jump: true })}
           ${vitals.trendChart(rawPhases)}
           ${trendNote}` : ''}
           <div class="phase-stack">
-            ${progression.map((p, index) => `
-              <section class="phase-card" id="detail-phase-${index}">
-                <div class="phase-head">
-                  <h3><span class="phase-index">P${index + 1}</span>${p.phaseName}</h3>
-                  <span class="badge badge-neutral"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${p.duration}</span>
-                </div>
-                <p class="phase-trigger">Trigger: <strong>${p.trigger || 'Not entered'}</strong></p>
-
-                ${vitalsRow(p.vitals)}
-                ${this.mkDocLine(p, simManikin.settings(raw).model)}
-
-                <div class="split-2">
-                  <div class="card-inset">
-                    <h4 class="block-title"><i class="fa-solid fa-hospital-user" aria-hidden="true"></i> Presentation &amp; dialogue</h4>
-                    <p class="block-text"><strong>Look:</strong> ${p.patientPresentation?.appearance || '—'}</p>
-                    <p class="block-text"><strong>Mood:</strong> ${p.patientPresentation?.mood || '—'}</p>
-                    ${p.patientPresentation?.keyLines ? `<p class="quote">“${p.patientPresentation.keyLines}”</p>` : ''}
-                  </div>
-                  <div class="card-inset">
-                    <h4 class="block-title"><i class="fa-solid fa-vial" aria-hidden="true"></i> Investigations available</h4>
-                    ${p.investigations?.map(i => `
-                      <div class="kv-line"><strong>${i.name}:</strong> ${i.result}</div>
-                    `).join('') || none('None in this phase.')}
-                  </div>
-                </div>
-
-                <div class="split-2">
-                  <div class="card-inset">
-                    <h4 class="block-title is-success"><i class="fa-solid fa-check-double" aria-hidden="true"></i> Expected learner actions</h4>
-                    <ul class="plain-list">
-                      ${p.expectedActions?.map(a => `<li><strong>${a.role}:</strong> ${a.action}</li>`).join('') || '<li>None</li>'}
-                    </ul>
-                  </div>
-                  <div class="card-inset">
-                    <h4 class="block-title is-warning"><i class="fa-solid fa-life-ring" aria-hidden="true"></i> Cues &amp; rescue prompts</h4>
-                    <ul class="plain-list">
-                      ${p.cues?.map(c => `<li>${c.condition} → <strong>${c.cue}</strong></li>`).join('') || '<li>None</li>'}
-                    </ul>
-                  </div>
-                </div>
-              </section>
-            `).join('') || none('No progression phases defined.')}
+            ${progression.map((p, index) => {
+              const mk = this.mkDocLine(p, simManikin.settings(raw).model, { bare: true });
+              const look = [
+                p.patientPresentation?.appearance ? `<p>${p.patientPresentation.appearance}</p>` : '',
+                p.patientPresentation?.mood ? `<p class="doc-row-note">Mood: ${p.patientPresentation.mood}</p>` : '',
+                p.patientPresentation?.keyLines ? `<p class="quote">“${p.patientPresentation.keyLines}”</p>` : ''
+              ].join('');
+              return `
+              <section class="phase-card" id="detail-phase-${index}" aria-labelledby="detail-phase-title-${index}">
+                <header class="phase-head">
+                  <h3 id="detail-phase-title-${index}"><span class="phase-index" aria-hidden="true">P${index + 1}</span><span class="sr-only">Phase ${index + 1}: </span><span class="phase-title">${phaseName(p, index)}</span></h3>
+                  <span class="phase-head-meta">Phase ${index + 1} of ${progression.length}${p.duration ? ` · ${p.duration}` : ''}</span>
+                </header>
+                ${rows(
+                  row('Starts when', p.trigger || muted('Not entered')),
+                  row('Target observations', vitalsRow(p.vitals)),
+                  row('Patient', look || muted('Not entered')),
+                  row('Investigations', p.investigations?.length
+                    ? p.investigations.map(i => `<p class="kv-line"><strong>${i.name}</strong> ${i.result}</p>`).join('')
+                    : muted('None in this phase')),
+                  row('Expected actions', p.expectedActions?.length
+                    ? `<ul class="action-list">${p.expectedActions.map(a => `<li>${a.role ? `<span class="action-role">${a.role}</span>` : ''}<span>${a.action}</span></li>`).join('')}</ul>`
+                    : muted('None in this phase')),
+                  row('Cues and rescue prompts', p.cues?.length
+                    ? `<ul class="cue-list">${p.cues.map(c => `<li>${c.condition ? `<span class="cue-if">${c.condition}</span>` : ''}<span class="cue-then"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i><span>${c.condition ? '<span class="sr-only">then: </span>' : ''}${c.cue}</span></span></li>`).join('')}</ul>`
+                    : muted('None in this phase')),
+                  mk ? row('Manikin', mk) : ''
+                )}
+              </section>`;
+            }).join('') || none('No progression phases defined.')}
           </div>`)}
 
-          ${section(8, 'debrief', 'Prebrief', `
-          <table class="meta-table">
-            <tbody>
-              <tr><th scope="row">Prebrief lead</th><td>${scenario.prebrief?.lead || 'Not specified'}</td></tr>
-              <tr><th scope="row">Estimated duration</th><td>${scenario.prebrief?.duration || '10'} min</td></tr>
-              <tr><th scope="row">Local variations / notes</th><td>${scenario.prebrief?.notes || 'None'}</td></tr>
-              <tr>
-                <th scope="row">ASPiH / safety checklist</th>
-                <td>
-                  <ul class="check-list">
-                    ${scenario.prebrief?.checklist?.map(c => `
-                      <li><i class="fa-solid fa-check" aria-hidden="true"></i> <span>${c}</span></li>
-                    `).join('') || '<li>No checklist items saved.</li>'}
-                  </ul>
-                </td>
-              </tr>
-            </tbody>
-          </table>`)}
+          ${section(8, 'debrief', 'Prebrief', rows(
+            row('Lead', scenario.prebrief?.lead || muted('Not specified')),
+            row('Duration', `${scenario.prebrief?.duration || '10'} min`),
+            row('Local variations', scenario.prebrief?.notes || muted('None')),
+            row('Safety checklist', scenario.prebrief?.checklist?.length
+              ? `<ul class="check-list">${scenario.prebrief.checklist.map(c => `<li><i class="fa-solid fa-check" aria-hidden="true"></i> <span>${c}</span></li>`).join('')}</ul>`
+              : muted('No checklist items saved'))
+          ))}
 
-          ${section(9, 'debrief', 'Debrief plan (Diamond)', `
-          <div class="debrief-guidance">
-            <h4>The Diamond debrief</h4>
-            <p>Description, transition, analysis and application (Jaye, Thomas &amp; Reedy, 2015). Separates what happened from why it happened, then explores technical and non-technical skills before applying the learning to practice.</p>
-          </div>
+          ${section(9, 'debrief', 'Debrief plan', `
+          <p class="doc-lead doc-lead-sm">The Diamond debrief (Jaye, Thomas &amp; Reedy, 2015) separates what happened from why it happened, then explores technical and non-technical skills before applying the learning to practice.</p>
+          <ol class="debrief-stages">
+            ${stage(1, 'Description', scenario.debrief?.description?.duration ?? '3', 'Learners describe what happened, facts only, to build a shared account before any analysis.', question(scenario.debrief?.description?.question))}
+            ${stage(2, 'Transition', scenario.debrief?.transition?.duration ?? '3', 'Acknowledge how it felt and move the group from what happened to why.', question(scenario.debrief?.transition?.question))}
+            ${stage(3, 'Analysis', null, 'Explore the technical and non-technical skills behind what happened, linked to the learning outcomes.', scenario.debrief?.analysis?.length ? `
+                  <ul class="analysis-list">
+                    ${scenario.debrief.analysis.map(a => `
+                    <li>
+                      <p class="analysis-point">${a.point}${a.focus ? `<span class="doc-row-note">${a.focus}</span>` : ''}</p>
+                      ${a.question ? `<p class="analysis-q">${a.question}</p>` : ''}
+                    </li>`).join('')}
+                  </ul>` : none('No analysis points created.'))}
+            ${stage(4, 'Application', scenario.debrief?.application?.duration ?? '4', 'Learners say how they will apply the learning in their own clinical practice.', `
+                  ${question(scenario.debrief?.application?.question)}
+                  <h4 class="debrief-points-title">Faculty take-home points</h4>
+                  ${scenario.debrief?.application?.points?.length
+                    ? `<ul class="plain-list debrief-points">${scenario.debrief.application.points.map(p => `<li>${p}</li>`).join('')}</ul>`
+                    : none('None entered.')}`)}
+          </ol>`)}
 
-          <div class="card-inset debrief-phase">
-            <h4>1 · Description <span class="text-sm muted">≈ ${scenario.debrief?.description?.duration ?? '3'} min</span></h4>
-            <p class="phase-purpose">Learners describe what happened, facts only, to build a shared account before any analysis.</p>
-            ${scenario.debrief?.description?.question ? `<p class="prompt-line">“${scenario.debrief?.description?.question}”</p>` : '<p class="prompt-line muted">Not entered</p>'}
-          </div>
-          <div class="card-inset debrief-phase">
-            <h4>2 · Transition <span class="text-sm muted">≈ ${scenario.debrief?.transition?.duration ?? '3'} min</span></h4>
-            <p class="phase-purpose">Acknowledge how it felt and move the group from what happened to why.</p>
-            ${scenario.debrief?.transition?.question ? `<p class="prompt-line">“${scenario.debrief?.transition?.question}”</p>` : '<p class="prompt-line muted">Not entered</p>'}
-          </div>
-          <div class="card-inset debrief-phase">
-            <h4>3 · Analysis</h4>
-            <p class="phase-purpose">Explore the technical and non-technical skills behind what happened, linked to the learning outcomes.</p>
-            <div class="table-scroll" style="margin-bottom:0;">
-              <table class="meta-table" style="background: var(--color-surface);">
-                <thead>
-                  <tr><th>Learning point</th><th style="width:160px;">Focus</th><th>Suggested question / script</th></tr>
-                </thead>
-                <tbody>
-                  ${scenario.debrief?.analysis?.map(a => `
-                    <tr>
-                      <td class="strong-cell">${a.point}</td>
-                      <td>${a.focus ? `<span class="badge badge-neutral">${a.focus}</span>` : '<span class="muted">Not set</span>'}</td>
-                      <td class="script-cell">${a.question}</td>
-                    </tr>
-                  `).join('') || '<tr><td colspan="3" class="empty-note">No analysis points created.</td></tr>'}
-                </tbody>
-              </table>
-            </div>
-          </div>
-          <div class="card-inset debrief-phase">
-            <h4>4 · Application <span class="text-sm muted">≈ ${scenario.debrief?.application?.duration ?? '4'} min</span></h4>
-            <p class="phase-purpose">Learners say how they will apply the learning in their own clinical practice.</p>
-            ${scenario.debrief?.application?.question ? `<p class="prompt-line">“${scenario.debrief?.application?.question}”</p>` : '<p class="prompt-line muted">Not entered</p>'}
-            <span class="subhead" style="margin-top: var(--space-sm);">Faculty take-home points</span>
-            <ul class="plain-list">
-              ${scenario.debrief?.application?.points?.map(p => `<li>${p}</li>`).join('') || '<li>None</li>'}
-            </ul>
-          </div>`)}
-
-          ${section(10, 'governance', 'ASPiH Standards 2023 mapping', `
+          ${section(10, 'governance', 'ASPiH Standards 2023', `
           <div class="table-scroll">
             <table class="meta-table">
               <thead>
-                <tr><th>Standard domain</th><th>How it is covered</th><th style="width:130px;">Status</th></tr>
+                <tr><th>Standard</th><th>How it is covered</th><th style="width:140px;">Status</th></tr>
               </thead>
               <tbody>
                 ${(Array.isArray(raw.aspihMapping) && raw.aspihMapping.length ? simRules.aspihEntries(raw.aspihMapping) : []).map(m => `
                   <tr>
                     <td class="strong-cell">${esc(m.domain)}</td>
-                    <td class="text-2">${esc(m.notes) || '<span class="muted">No evidence or notes entered.</span>'}</td>
+                    <td class="text-2">${esc(m.notes) || muted('No evidence or notes entered.')}</td>
                     <td>${this.aspihBadge(m.assessment)}</td>
                   </tr>
                 `).join('') || '<tr><td colspan="3" class="empty-note">The ASPiH standards haven’t been reviewed for this scenario.</td></tr>'}
@@ -1681,17 +1764,15 @@ const components = {
             </table>
           </div>`)}
 
-          ${section(11, 'governance', 'Supporting materials, versions & reviews', `
-          <table class="meta-table">
-            <tbody>
-              <tr><th scope="row">Clinical guidelines</th><td>${scenario.references?.guidelines || 'None'}</td></tr>
-              <tr><th scope="row">Evidence base / papers</th><td>${scenario.references?.evidenceBase || 'None'}</td></tr>
-              <tr><th scope="row">Pre-learning links</th><td>${scenario.references?.preLearning || 'None'}</td></tr>
-              <tr><th scope="row">Related scenarios</th><td>${scenario.references?.relatedScenarios || 'None'}</td></tr>
-            </tbody>
-          </table>
+          ${section(11, 'governance', 'References, versions and reviews', `
+          ${rows(
+            row('Clinical guidelines', scenario.references?.guidelines || muted('None')),
+            row('Evidence base', scenario.references?.evidenceBase || muted('None')),
+            row('Pre-learning', scenario.references?.preLearning || muted('None')),
+            row('Related scenarios', scenario.references?.relatedScenarios || muted('None'))
+          )}
 
-          <h3 class="doc-subhead">Version history</h3>
+          ${sub('Version history')}
           <div class="table-scroll">
             <table class="meta-table">
               <thead>
@@ -1700,7 +1781,7 @@ const components = {
               <tbody>
                 ${versionHistory.map((v, vi) => `
                   <tr>
-                    <td class="mono strong-cell">${v.version}</td>
+                    <td class="mono">${v.version}</td>
                     <td class="nowrap">${esc(simRules.formatDate(raw.versionHistory?.[vi]?.date, '—'))}</td>
                     <td>${v.author}</td>
                     <td class="text-2">${v.change}</td>
@@ -1710,7 +1791,7 @@ const components = {
             </table>
           </div>
 
-          <h3 class="doc-subhead">Review history</h3>
+          ${sub('Review history')}
           <div class="table-scroll">
             <table class="meta-table">
               <thead>
@@ -1774,9 +1855,28 @@ const components = {
         </div>`;
       }
 
+      // Context bar: once the document header scrolls away, a slim frosted
+      // bar keeps the scenario, the patient and the allergy flag in view (and,
+      // in the full document, the section being read). It repeats what's on
+      // the page, so it's hidden from assistive technology.
+      const allergyChip = allergyState === 'present'
+        ? `<span class="ctx-allergy is-present" title="Allergies: ${allergies}"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Allergies: ${allergies}</span>`
+        : allergyState === 'none'
+          ? '<span class="ctx-allergy is-none"><i class="fa-solid fa-check" aria-hidden="true"></i> No known allergies</span>'
+          : '<span class="ctx-allergy is-missing"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> Allergies not entered</span>';
+      const contextBar = (panel) => `
+          <div class="doc-context" data-context="${panel}" aria-hidden="true">
+            <div class="doc-context-bar">
+              <span class="doc-context-id"><span class="doc-context-code">${scenario.code}</span><span class="doc-context-title">${scenario.title}</span></span>
+              <span class="doc-context-patient"><i class="fa-solid fa-user" aria-hidden="true"></i> ${demo.name || 'Unnamed patient'}${demo.age ? ` · ${demo.age}` : ''}</span>
+              ${allergyChip}
+              ${panel === 'full' ? '<span class="doc-context-section" id="doc-context-section"></span>' : ''}
+            </div>
+          </div>`;
+
       container.innerHTML = `${draftBanner}
         <div class="detail-panel" id="detail-panel-brief" role="tabpanel" aria-labelledby="detail-tab-brief">
-          <div class="brief-wrap">${briefHtml}</div>
+          <div class="brief-wrap">${contextBar('brief')}${briefHtml}</div>
         </div>
         <div class="detail-panel" id="detail-panel-full" role="tabpanel" aria-labelledby="detail-tab-full" hidden>
           <div class="doc-jumpbar">
@@ -1785,7 +1885,7 @@ const components = {
           </div>
           <div class="detail-layout">
             <nav class="detail-toc" id="detail-toc"></nav>
-            <div class="detail-main">${html}</div>
+            <div class="detail-main">${contextBar('full')}${html}</div>
           </div>
         </div>
         <div class="detail-panel" id="detail-panel-files" role="tabpanel" aria-labelledby="detail-tab-files" hidden>
@@ -1797,18 +1897,31 @@ const components = {
       `;
       this.renderManikinPanel(raw);
 
-      // TOC entries carry their group's colour key on the left rule.
+      // Contents: every section, numbered, with its group's colour dot; the
+      // phases are listed under Scenario progression so each can be reached
+      // in one step.
       const sections = container.querySelectorAll('#detail-panel-full .doc-section');
-      const headers = [];
-      const toc = document.getElementById('detail-toc');
-      toc.setAttribute('aria-label', 'On this page');
-      toc.innerHTML = '<span class="overline" style="padding-left: var(--space-xs);">On this page</span>' + Array.from(sections).map((s, i) => {
+      const spied = [];        // [element, section id, phase id or null]
+      const entries = [];      // { id, label, num, group, phases: [{ id, label }] }
+      Array.from(sections).forEach((s, i) => {
         const h = s.querySelector('.detail-section-header');
         h.id = `detail-sec-${i}`;
-        headers.push(h);
-        const label = h.querySelector('h2')?.textContent || `Section ${i + 1}`;
-        return `<a href="#detail-sec-${i}" data-target="detail-sec-${i}" class="sec-${s.dataset.group}" title="${esc(GROUPS[s.dataset.group])}"><span>${esc(label)}</span></a>`;
-      }).join('');
+        spied.push([h, h.id, null]);
+        const phases = Array.from(s.querySelectorAll('.phase-card')).map((card, pi) => {
+          spied.push([card, h.id, card.id]);
+          return { id: card.id, label: `P${pi + 1} · ${card.querySelector('.phase-title')?.textContent || `Phase ${pi + 1}`}` };
+        });
+        entries.push({ id: h.id, label: h.querySelector('h2')?.textContent || `Section ${i + 1}`, num: String(i + 1).padStart(2, '0'), group: s.dataset.group, phases });
+      });
+      const toc = document.getElementById('detail-toc');
+      toc.setAttribute('aria-label', 'On this page');
+      toc.innerHTML = '<span class="overline toc-title">On this page</span><ol class="toc-list">' + entries.map(en => `
+        <li>
+          <a href="#${en.id}" data-target="${en.id}" class="sec-${en.group}" title="${esc(GROUPS[en.group])}"><span class="toc-num" aria-hidden="true">${en.num}</span><span class="toc-label">${esc(en.label)}</span></a>
+          ${en.phases.length ? `<ol class="toc-sub">${en.phases.map(ph => `
+            <li><a href="#${ph.id}" data-target="${ph.id}" class="toc-phase"><span class="toc-label">${esc(ph.label)}</span></a></li>`).join('')}
+          </ol>` : ''}
+        </li>`).join('') + '</ol>';
 
       const jumpTo = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
@@ -1816,10 +1929,10 @@ const components = {
       // menu above the document does the same job.
       const jumpSelect = document.getElementById('doc-jump-select');
       if (jumpSelect) {
-        jumpSelect.innerHTML = '<option value="">Jump to a section…</option>' + Array.from(sections).map((sec, i) => {
-          const label = sec.querySelector('.detail-section-header h2')?.textContent || `Section ${i + 1}`;
-          return `<option value="detail-sec-${i}">${String(i + 1).padStart(2, '0')} · ${esc(label)}</option>`;
-        }).join('');
+        jumpSelect.innerHTML = '<option value="">Jump to a section…</option>' + entries.map(en =>
+          `<option value="${en.id}">${en.num} · ${esc(en.label)}</option>` +
+          en.phases.map(ph => `<option value="${ph.id}"> ${esc(ph.label)}</option>`).join('')
+        ).join('');
         jumpSelect.addEventListener('change', () => {
           if (jumpSelect.value) jumpTo(jumpSelect.value);
         });
@@ -1831,17 +1944,40 @@ const components = {
       container.querySelectorAll('.phase-jump').forEach(b => b.addEventListener('click', () => jumpTo(b.dataset.target)));
       vitals.bindTrends(container);
 
-      // Scroll-spy: highlight the TOC entry of the section in view
+      // Scroll-spy: highlight the section in view and, inside Scenario
+      // progression, the phase being read.
       if (this._detailObserver) this._detailObserver.disconnect();
-      this._detailObserver = new IntersectionObserver((entries) => {
-        entries.forEach(entry => {
+      const spyFor = new Map(spied.map(([el, sec, phase]) => [el, { sec, phase }]));
+      this._detailObserver = new IntersectionObserver((seen) => {
+        seen.forEach(entry => {
           if (!entry.isIntersecting) return;
-          toc.querySelectorAll('a').forEach(a =>
-            a.classList.toggle('active', a.dataset.target === entry.target.id));
-          if (jumpSelect) jumpSelect.value = entry.target.id;
+          const { sec, phase } = spyFor.get(entry.target);
+          toc.querySelectorAll('a').forEach(a => {
+            const on = a.dataset.target === sec || a.dataset.target === phase;
+            a.classList.toggle('active', on);
+            if (a.dataset.target === (phase || sec)) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current');
+          });
+          if (jumpSelect) jumpSelect.value = phase || sec;
+          const ctxSection = document.getElementById('doc-context-section');
+          if (ctxSection) {
+            const en = entries.find(x => x.id === sec);
+            const ph = en?.phases.find(x => x.id === phase);
+            ctxSection.textContent = en ? `${en.num} · ${en.label}${ph ? ` › ${ph.label}` : ''}` : '';
+          }
         });
       }, { rootMargin: '-90px 0px -65% 0px' });
-      headers.forEach(h => this._detailObserver.observe(h));
+      spied.forEach(([el]) => this._detailObserver.observe(el));
+
+      // Show the context bar once its document's header has scrolled under
+      // the top bar.
+      if (this._contextObserver) this._contextObserver.disconnect();
+      this._contextObserver = new IntersectionObserver((seen) => {
+        seen.forEach(entry => {
+          const bar = entry.target.closest('.detail-panel')?.querySelector('.doc-context');
+          if (bar) bar.classList.toggle('is-shown', !entry.isIntersecting && entry.boundingClientRect.top < 0);
+        });
+      }, { rootMargin: '-80px 0px 0px 0px' });
+      container.querySelectorAll('.detail-panel .doc-header').forEach(h => this._contextObserver.observe(h));
 
       document.getElementById('btn-approve-draft')?.addEventListener('click', () => this.approveDraft(id, review.intendedProgrammeId));
       document.getElementById('btn-complete-draft')?.addEventListener('click', () => this.editScenarioForm(id));
@@ -1920,14 +2056,6 @@ const components = {
     // Labelled facts in a responsive grid; `wide` spans the full row.
     const fact = (label, value, wide = false) => `
           <div class="fact${wide ? ' fact-wide' : ''}"><dt>${label}</dt><dd>${value || '—'}</dd></div>`;
-    const stat = (label, value, unit) => `
-          <div class="doc-stat"><span class="doc-stat-label">${label}</span><span class="doc-stat-value">${value ?? '—'}</span><span class="doc-stat-unit">${value == null ? '' : unit}</span></div>`;
-    const timings = `
-        <div class="doc-stats">
-          ${stat('Scenario run time', ov.duration, 'min')}
-          ${stat('Debrief', ov.debriefDuration, 'min')}
-          ${stat('Whole session, incl. prebrief', ov.totalSessionTime, 'min')}
-        </div>`;
 
     // Allergies are a safety flag: shown in red with an icon and the word
     // "Allergies". "No known allergies" only when that was entered; a blank
@@ -1937,12 +2065,9 @@ const components = {
     const patientCard = () => `
         <div class="patient-card">
           <div class="patient-id">
-            <span class="patient-avatar" aria-hidden="true"><i class="fa-solid fa-user"></i></span>
-            <div>
-              <p class="patient-name">${demo.name || 'Unnamed patient'}</p>
-              <p class="patient-meta">${[demo.age, demo.sex, demo.weight].filter(Boolean).join(' · ') || 'Demographics not entered'}</p>
-              ${demo.identifier ? `<p class="patient-meta mono">${demo.identifier}</p>` : ''}
-            </div>
+            <p class="patient-name">${demo.name || 'Unnamed patient'}</p>
+            <p class="patient-meta">${[demo.age, demo.sex, demo.weight].filter(Boolean).join(' · ') || 'Demographics not entered'}</p>
+            ${demo.identifier ? `<p class="patient-meta mono">${demo.identifier}</p>` : ''}
           </div>
           ${allergyState === 'present'
             ? `<p class="allergy-alert"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span><strong>Allergies:</strong> ${allergies}</span></p>`
@@ -1958,7 +2083,7 @@ const components = {
 
     const sbarBlock = (h) => `
           <div class="sbar-card">
-            <h3 class="block-title"><i class="fa-solid fa-user-doctor" aria-hidden="true"></i> Handover to ${h.role || 'learner'}</h3>
+            <h3 class="doc-subhead sbar-to">Handover to ${h.role || 'learner'}</h3>
             <dl class="sbar-list">
               <div class="sbar-row"><dt><span class="sbar-letter" aria-hidden="true">S</span>Situation</dt><dd>${h.situation || '—'}</dd></div>
               <div class="sbar-row"><dt><span class="sbar-letter" aria-hidden="true">B</span>Background</dt><dd>${h.background || '—'}</dd></div>
@@ -1968,38 +2093,148 @@ const components = {
           </div>`;
     const sbarAll = handovers.map(sbarBlock).join('') || none('No handovers entered.');
 
+    // Learning outcomes for the brief: numbered, without the curriculum
+    // mappings (those are in the full document). Empty when none are entered.
+    const outcomeCol = (title, list, tag) => list.length ? `
+          <div class="brief-outcomes-col">
+            <${tag} class="brief-outcomes-title">${title}</${tag}>
+            <ol class="brief-outcomes-list">${list.map(o => `<li>${o.outcome}</li>`).join('')}</ol>
+          </div>` : '';
+    const outcomesBrief = (tag = 'h3') => (techOutcomes.length || nonTechOutcomes.length) ? `
+        <div class="brief-outcomes">
+          ${outcomeCol('Technical / clinical', techOutcomes, tag)}
+          ${outcomeCol('Non-technical / behavioural', nonTechOutcomes, tag)}
+        </div>` : '';
+
     // Status: draft / incomplete / ready, from the shared rules.
     const state = stateOverride || simRules.scenarioState(raw);
     const { missing } = simRules.readiness(raw);
+    // Status pills: a dot and a word.
     const statusBadge = {
-      draft: '<span class="badge badge-warning"><i class="fa-regular fa-file-lines" aria-hidden="true"></i> Draft</span>',
-      incomplete: '<span class="badge badge-warning"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Incomplete</span>',
-      ready: '<span class="badge badge-success"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Ready for use</span>'
+      draft: '<span class="badge badge-draft">Draft</span>',
+      incomplete: '<span class="badge badge-draft">Incomplete</span>',
+      ready: '<span class="badge badge-success">Ready for use</span>'
     }[state];
     const reviewDue = simRules.reviewStatus(raw.nextReviewDue);
-    const reviewNote = reviewDue.state === 'overdue' ? ' <span class="badge badge-danger"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> Overdue</span>'
-      : reviewDue.state === 'soon' ? ' <span class="badge badge-warning"><i class="fa-solid fa-clock" aria-hidden="true"></i> Due soon</span>'
-      : reviewDue.state === 'invalid' ? ' <span class="badge badge-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Not a valid date</span>' : '';
+    const reviewNote = reviewDue.state === 'overdue' ? ' <span class="badge badge-danger">Review overdue</span>'
+      : reviewDue.state === 'soon' ? ' <span class="badge badge-warning">Due soon</span>'
+      : reviewDue.state === 'invalid' ? ' <span class="badge badge-warning">Not a valid date</span>' : '';
 
+    // At a glance: the session's shape in figures, under the governance line,
+    // so the times and the number of phases are the first thing read.
+    const glanceItem = (label, value, unit) => `
+            <div class="glance-item"><dt>${label}</dt><dd><span class="glance-value">${value ?? '—'}</span>${value == null || !unit ? '' : `<span class="glance-unit">${unit}</span>`}</dd></div>`;
+    const glance = `
+          <dl class="doc-glance" aria-label="At a glance">
+            ${glanceItem('Scenario run', ov.duration, 'min')}
+            ${glanceItem('Debrief', ov.debriefDuration, 'min')}
+            ${glanceItem('Whole session', ov.totalSessionTime, 'min')}
+            ${glanceItem('Phases', progression.length || null)}
+          </dl>`;
+
+    // The patient monitor: the first phase's target observations as a
+    // bedside monitor on the dark panel — an ECG trace paced by the heart
+    // rate, then the numerics, each in its vital colour beside its label.
+    // Print and PDF render it on paper in ink (style.css).
+    const bare = (v, strip) => {
+      const s = String(v ?? '').trim();
+      return s ? s.replace(strip, '').trim() || s : '';
+    };
+    const ecgPath = (hr) => {
+      const rate = Math.min(Math.max(vitals.num(hr) || 75, 30), 200);
+      const gap = Math.round(Math.min(Math.max(9000 / rate, 44), 220));
+      const y = 34;
+      let d = `M0 ${y}`;
+      for (let x = 0; x < 600; x += gap) {
+        const k = Math.min(gap / 110, 1);
+        d += ` L${x + 10 * k} ${y} Q${x + 16 * k} ${y - 6} ${x + 22 * k} ${y} L${x + 28 * k} ${y} L${x + 31 * k} ${y + 4} L${x + 35 * k} ${y - 28} L${x + 39 * k} ${y + 9} L${x + 42 * k} ${y} L${x + 52 * k} ${y} Q${x + 62 * k} ${y - 9} ${x + 72 * k} ${y} L${x + gap} ${y}`;
+      }
+      return d;
+    };
+    const first = progression[0];
+    const fv = first?.vitals || {};
+    const monCell = (cls, label, value, unit, big = false) => `
+              <div class="vmon-cell ${cls}${big ? ' is-big' : ''}">
+                <dt class="vmon-label">${label}</dt>
+                <dd class="vmon-value">${value || '—'}${value && unit ? `<span class="vmon-unit">${unit}</span>` : ''}</dd>
+              </div>`;
+    const monitor = first ? `
+          <aside class="vmon" aria-label="Starting observations">
+            <div class="vmon-head">
+              <span class="vmon-title"><span class="vmon-dot" aria-hidden="true"></span>Starting observations</span>
+              <span class="vmon-phase">P1 · ${esc(vitals.phaseLabel(rawPhases[0], 0))}</span>
+            </div>
+            <svg class="vmon-trace" viewBox="0 0 600 48" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="${ecgPath(rawPhases[0]?.vitals?.hr)}" pathLength="1"/></svg>
+            <dl class="vmon-grid">
+              ${monCell('vital-hr', 'HR', fv.hr, 'bpm', true)}
+              ${monCell('vital-spo2', 'SpO₂', bare(fv.spo2, /%/g), '%', true)}
+              ${monCell('vital-bp', 'BP', fv.bp, 'mmHg', true)}
+              ${monCell('vital-rr', 'RR', fv.rr, '/min')}
+              ${monCell('vital-temp', 'Temp', bare(fv.temp, /°\s*C?/gi), '°C')}
+              ${monCell('vital-gcs', 'GCS', fv.gcs, '')}
+            </dl>
+          </aside>` : '';
+
+    // Code, title and kicker, then one line under the title: the status
+    // pill, the version and the review dates (and a pill when a review is
+    // due), then the figures. The monitor sits beside them.
+    const reviewer = simRules.lastReviewer(raw);
     const docHeader = (kicker) => `
-        <header class="doc-header">
-          <div>
-            <span class="scenario-code">${scenario.code}</span>
+        <header class="doc-header${monitor ? ' has-monitor' : ''}">
+          <div class="doc-hero-main">
+            <span class="scenario-code doc-code">${scenario.code}</span>
             <h1 class="doc-title">${scenario.title}</h1>
             <p class="doc-kicker">${kicker}</p>
+            <p class="doc-governance">
+              <span class="doc-gov-item doc-gov-status"><span class="sr-only">Status: </span>${statusBadge}</span>
+              <span class="doc-gov-item">Version <strong>${scenario.version || '—'}</strong></span>
+              <span class="doc-gov-item">Last reviewed <strong>${esc(simRules.formatDate(raw.lastReviewed, 'not entered'))}</strong>${reviewer ? ` by ${esc(reviewer)}` : ''}</span>
+              <span class="doc-gov-item">Review due <strong>${esc(simRules.formatDate(raw.nextReviewDue, 'not entered'))}</strong>${reviewNote}</span>
+            </p>
+            ${glance}
           </div>
-          <dl class="doc-governance">
-            <dt>Status</dt><dd>${statusBadge}</dd>
-            <dt>Version</dt><dd>${scenario.version || '—'}</dd>
-            <dt>Last reviewed</dt><dd>${esc(simRules.formatDate(raw.lastReviewed, 'Not entered'))}${simRules.lastReviewer(raw) ? `<span class="doc-gov-sub">by ${esc(simRules.lastReviewer(raw))}</span>` : ''}</dd>
-            <dt>Review due</dt><dd>${esc(simRules.formatDate(raw.nextReviewDue, 'Not entered'))}${reviewNote}</dd>
-          </dl>
+          ${monitor}
         </header>`;
+
+    // Scenario flow: the phases as a storyboard of connected nodes. Each
+    // node: P-number and duration, the name, what starts it, and the key
+    // observations with an arrow (and words for screen readers) where they
+    // moved from the phase before. In the full document each node jumps to
+    // its phase.
+    const FLOW_VITALS = [['hr', 'HR', ''], ['spo2', 'SpO₂', '%'], ['bp', 'BP', ''], ['rr', 'RR', '']];
+    const flow = ({ jump = false } = {}) => {
+      if (!rawPhases.length) return '';
+      const nodes = rawPhases.map((rp, i) => {
+        const prev = rawPhases[i - 1]?.vitals || {};
+        const cur = rp?.vitals || {};
+        const chips = FLOW_VITALS.map(([k, label, unit]) => {
+          const raw = String(cur[k] ?? '').trim();
+          if (!raw) return '';
+          const n = vitals.num(raw), p = i ? vitals.num(prev[k]) : null;
+          const dir = n != null && p != null && n !== p ? (n > p ? 'up' : 'down') : '';
+          const shown = unit && !raw.includes(unit) ? `${raw}${unit}` : raw;
+          return `<span class="flow-vital${dir ? ` is-${dir}` : ''}"><span class="flow-vital-label">${label}</span> <span class="flow-vital-value">${esc(shown)}</span>${dir ? `<i class="fa-solid fa-arrow-${dir}" aria-hidden="true"></i><span class="sr-only"> (${dir} from ${esc(String(prev[k]))})</span>` : ''}</span>`;
+        }).join('');
+        const tag = jump ? 'button' : 'div';
+        const attrs = jump ? `type="button" class="flow-node phase-jump" data-target="detail-phase-${i}"` : 'class="flow-node"';
+        return `
+            <li class="flow-step">
+              <${tag} ${attrs}>
+                <span class="flow-top"><span class="flow-index">P${i + 1}</span></span>
+                <span class="flow-name">${esc(vitals.phaseLabel(rp, i))}</span>
+                ${rp?.duration ? `<span class="flow-meta"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${esc(rp.duration)}</span>` : ''}
+                ${rp?.trigger ? `<span class="flow-trigger"><span class="flow-trigger-label">Starts when</span> ${esc(rp.trigger)}</span>` : ''}
+                ${chips ? `<span class="flow-vitals">${chips}</span>` : ''}
+              </${tag}>
+            </li>`;
+      }).join('');
+      return `<ol class="flow" aria-label="Scenario flow, ${rawPhases.length} phase${rawPhases.length === 1 ? '' : 's'}">${nodes}</ol>`;
+    };
 
     return {
       scenario, techOutcomes, nonTechOutcomes, handovers, facilitators, SPs, equipment, medications, progression, rawPhases,
-      trendNote, versionHistory, ov, demo, bg, setup, none, vitalChip, vitalsRow, fact, stat, timings, allergies, allergyState,
-      patientCard, sbarBlock, sbarAll, state, missing, statusBadge, reviewDue, reviewNote, docHeader
+      trendNote, versionHistory, ov, demo, bg, setup, none, vitalChip, vitalsRow, fact, allergies, allergyState,
+      patientCard, sbarBlock, sbarAll, state, missing, statusBadge, reviewDue, reviewNote, docHeader, outcomesBrief, flow
     };
   },
 
@@ -2007,8 +2242,9 @@ const components = {
   // shows a preview while the scenario page is also in the DOM; `preview`
   // drops its headings two levels so they sit under the editor's own.
   scenarioBriefHtml(raw, { kit = this.scenarioDocKit(raw), kicker = 'Faculty brief', idPrefix = 'brief', preview = false } = {}) {
-    const { progression, rawPhases, trendNote, ov, bg, vitalsRow, fact, timings, patientCard, sbarAll, docHeader } = kit;
+    const { progression, rawPhases, trendNote, ov, bg, fact, patientCard, sbarAll, docHeader, outcomesBrief, flow } = kit;
     const firstPhase = progression[0];
+    const outcomes = outcomesBrief();
     const html = `
       <article class="panel detail-doc brief-doc">
         ${docHeader(kicker)}
@@ -2025,7 +2261,6 @@ const components = {
           <section class="brief-block sec-general" aria-labelledby="${idPrefix}-scenario">
             <h2 class="brief-title" id="${idPrefix}-scenario">Scenario</h2>
             <p class="doc-lead">${ov.summary || 'No summary provided.'}</p>
-            ${timings}
             <dl class="fact-grid">
               ${fact('Target learners', ov.targetLearners, true)}
               ${fact('Modality', ov.modality)}
@@ -2034,14 +2269,19 @@ const components = {
           </section>
         </div>
 
+        ${outcomes ? `
+        <section class="brief-block sec-outcomes" aria-labelledby="${idPrefix}-outcomes">
+          <h2 class="brief-title" id="${idPrefix}-outcomes">Learning outcomes</h2>
+          ${outcomes}
+        </section>` : ''}
+
         ${firstPhase ? `
         <section class="brief-block sec-progression" aria-labelledby="${idPrefix}-obs">
-          <h2 class="brief-title" id="${idPrefix}-obs">Observations</h2>
-          <p class="brief-sub">Starting values · ${firstPhase.phaseName || 'Phase 1'}</p>
-          ${vitalsRow(firstPhase.vitals)}
+          <h2 class="brief-title" id="${idPrefix}-obs">Scenario flow</h2>
+          <p class="brief-sub">What starts each phase, and where the observations go. Starting values are on the monitor above.</p>
+          ${flow()}
           ${progression.length > 1 ? `
-          <h3 class="brief-subhead">Across ${progression.length} phases</h3>
-          ${vitals.phaseTrack(rawPhases)}
+          <h3 class="brief-subhead">Observations across ${progression.length} phases</h3>
           ${vitals.trendChart(rawPhases)}
           ${trendNote}` : ''}
         </section>` : ''}
@@ -2139,15 +2379,15 @@ const components = {
 
   async deleteScenario(id) {
     const ok = await app.confirm({
-      title: 'Delete this scenario?',
-      message: 'It will be moved to the recycle bin, where an Admin can restore it or erase it permanently.',
-      confirmText: 'Delete Scenario',
+      title: 'Move this scenario to the recycle bin?',
+      message: 'An Admin can restore it from the recycle bin, or erase it permanently.',
+      confirmText: 'Move to recycle bin',
       danger: true
     });
     if (!ok) return;
     try {
       await api.deleteScenario(id);
-      app.showToast('Scenario deleted successfully.', 'success');
+      app.showToast('Moved to the recycle bin.', 'success');
       await this.init(); // reload lists
       app.navigate('dashboard');
     } catch (err) {
@@ -2401,15 +2641,17 @@ const components = {
     for (const sec of sections) {
       if (sec.state === 'complete') complete++;
       const problems = document.getElementById(sec.id)?.querySelectorAll('[aria-invalid="true"]').length || 0;
+      // A short status on screen ("2 left"); the full one in the accessible name.
+      const left = sec.total - sec.done;
       const status = problems
-        ? { cls: 'is-error', icon: 'fa-solid fa-triangle-exclamation', text: `${problems} problem${problems === 1 ? '' : 's'} to fix` }
+        ? { cls: 'is-error', icon: 'fa-solid fa-triangle-exclamation', text: `${problems} to fix`, long: `${problems} problem${problems === 1 ? '' : 's'} to fix` }
         : sec.state === 'complete'
           ? { cls: 'is-complete', icon: 'fa-solid fa-circle-check', text: 'Complete' }
           : sec.neededForUse.length
-            ? { cls: 'is-needed', icon: 'fa-solid fa-circle-exclamation', text: `${sec.neededForUse.length} needed for use` }
+            ? { cls: 'is-needed', icon: 'fa-solid fa-circle-exclamation', text: `${sec.neededForUse.length} left`, long: `${sec.neededForUse.length} detail${sec.neededForUse.length === 1 ? '' : 's'} needed to mark ready` }
             : sec.state === 'partial'
-              ? { cls: 'is-partial', icon: 'fa-solid fa-circle-half-stroke', text: `In progress · ${sec.done} of ${sec.total}` }
-              : { cls: 'is-empty', icon: 'fa-regular fa-circle', text: sec.required ? 'Not started' : 'Optional · not started' };
+              ? { cls: 'is-partial', icon: 'fa-solid fa-circle-half-stroke', text: `${left} left`, long: `In progress, ${sec.done} of ${sec.total} done` }
+              : { cls: 'is-empty', icon: 'fa-regular fa-circle', text: sec.required ? 'Not started' : 'Optional', long: sec.required ? 'Not started' : 'Optional, not started' };
       this.setStepStatus(sec.id, status, sec);
       this.renderStepCriteria(sec);
     }
@@ -2417,12 +2659,12 @@ const components = {
     const live = this.editorMode === 'live';
     this.setStepStatus(this.REVIEW_TAB, ready
       ? { cls: 'is-complete', icon: 'fa-solid fa-circle-check', text: live ? 'Ready for use' : 'Ready to mark ready' }
-      : { cls: 'is-needed', icon: 'fa-solid fa-list-check', text: `${missing.length} detail${missing.length === 1 ? '' : 's'} needed for use` });
+      : { cls: 'is-needed', icon: 'fa-solid fa-list-check', text: `${missing.length} left`, long: `${missing.length} detail${missing.length === 1 ? '' : 's'} needed to mark ready` });
 
     const progress = document.getElementById('editor-progress');
     if (progress && progress.dataset.done !== `${complete}`) {
       progress.dataset.done = `${complete}`;
-      progress.innerHTML = `<span class="wizard-progress-bar" aria-hidden="true"><span style="width:${(complete / sections.length) * 100}%"></span></span>${complete} of ${sections.length} sections complete`;
+      progress.innerHTML = `<span class="wizard-progress-text"><span class="fig">${complete}</span> of <span class="fig">${sections.length}</span> sections complete</span><span class="wizard-progress-bar" aria-hidden="true"><span style="width:${(complete / sections.length) * 100}%"></span></span>`;
     }
     this.refreshPhaseHeads();
     this.updateCodeHint(s);
@@ -2435,7 +2677,7 @@ const components = {
     const tab = document.querySelector(`#editor-steps .editor-tab[data-step="${tabId}"]`);
     if (!tab) return;
     const idx = this.EDITOR_TABS.indexOf(tabId);
-    const key = `${status.cls}|${status.text}`;
+    const key = `${status.cls}|${status.text}|${status.long || ''}`;
     if (tab.dataset.status !== key) {
       tab.dataset.status = key;
       tab.classList.remove('is-error', 'is-complete', 'is-needed', 'is-partial', 'is-empty');
@@ -2443,7 +2685,7 @@ const components = {
       tab.querySelector('.step-status').innerHTML = `<i class="${status.icon}" aria-hidden="true"></i> ${esc(status.text)}`;
     }
     // The accessible name keeps the visible name and adds the position.
-    tab.setAttribute('aria-label', `Step ${idx + 1} of ${this.EDITOR_TABS.length}: ${this.stepLabel(tabId)}${sec?.required ? ', required' : ''}, ${status.text}`);
+    tab.setAttribute('aria-label', `Step ${idx + 1} of ${this.EDITOR_TABS.length}: ${this.stepLabel(tabId)}${sec?.required ? ', required' : ''}, ${status.long || status.text}`);
   },
 
   // "Complete when it has: ✓ Title ○ Summary …": each item jumps to its field.
@@ -2522,11 +2764,11 @@ const components = {
   },
 
   // --- Session timing ---
-  // Prebrief + scenario + debrief = parts total. The total session is that
-  // sum unless "Allow extra time" is ticked, when the author sets a longer
-  // total and the extra is shown as setup / transition time. A saved total
-  // that doesn't match is kept and explained, never rewritten: shorter than
-  // the parts is flagged with a one-click fix.
+  // Prebrief + scenario + debrief + setup, transitions or breaks = the total
+  // session, shown as one figure and a proportional bar. A saved total longer
+  // than its parts loads as that buffer. A saved total that's shorter, or
+  // missing, is held as saved and explained (never rewritten) until a timing
+  // is changed or "Use N min" is chosen.
 
   readMinutes(id) {
     const el = document.getElementById(id);
@@ -2537,50 +2779,63 @@ const components = {
   },
 
   updateTimingUI() {
-    const custom = document.getElementById('form-total-custom');
     const total = document.getElementById('form-totalSessionTime');
+    const bufferEl = document.getElementById('form-session-buffer');
     const hint = document.getElementById('session-hint');
-    if (!custom || !total || !hint) return;
+    if (!total || !bufferEl || !hint) return;
     const pre = this.readMinutes('form-prebrief-duration');
     const run = this.readMinutes('form-duration');
     const deb = this.readMinutes('form-debriefDuration');
     const sum = (pre || 0) + (run || 0) + (deb || 0);
-    const sumEl = document.getElementById('timing-sum');
-    if (sumEl) sumEl.textContent = `${sum} min`;
-
-    if (!custom.checked) {
-      if (total.value !== String(sum)) total.value = String(sum);
-      total.readOnly = true;
-    } else {
-      total.readOnly = false;
+    const bufferRaw = bufferEl.value.trim();
+    const buffer = this.readMinutes('form-session-buffer');
+    const badBuffer = bufferRaw !== '' && buffer === null;
+    if (!this.timingHold) {
+      const next = String(sum + (buffer || 0));
+      if (total.value !== next) total.value = next;
     }
     const totalVal = this.readMinutes('form-totalSessionTime');
+    const sumEl = document.getElementById('timing-sum');
+    if (sumEl) sumEl.textContent = totalVal === null ? '—' : `${totalVal} min`;
+
+    // The bar: each part's share of the session, in its own tone.
+    const bar = document.getElementById('timing-bar');
+    if (bar) {
+      const parts = [['pre', pre || 0], ['run', run || 0], ['deb', deb || 0], ['buf', this.timingHold ? 0 : (buffer || 0)]];
+      const whole = parts.reduce((n, [, v]) => n + v, 0);
+      const sig = parts.map(([, v]) => v).join(',');
+      if (bar.dataset.sig !== sig) {
+        bar.dataset.sig = sig;
+        bar.innerHTML = whole ? parts.filter(([, v]) => v > 0).map(([k, v]) => `<span class="timing-seg seg-${k}" style="flex: ${v}"></span>`).join('') : '';
+      }
+    }
+
     const flagged = total.getAttribute('aria-invalid') === 'true';
     let html = '', warn = false;
-    if (!custom.checked) {
-      html = 'Worked out from prebrief + scenario + debrief.';
-    } else if (total.value.trim() === '') {
-      html = `No total entered.${this.editorTimingNote ? ` ${this.editorTimingNote}` : ''}`;
+    if (badBuffer) {
+      html = 'Setup, transitions or breaks must be whole minutes, 0 or more.';
       warn = true;
-    } else if (totalVal === null) {
-      html = '';
-    } else if (totalVal === sum) {
-      html = 'The same as prebrief + scenario + debrief.';
-    } else if (totalVal > sum) {
+    } else if (this.timingHold && totalVal === null) {
+      html = `No total session time was saved. <button type="button" class="link-btn" id="btn-use-session-total">Use ${sum} min</button>`;
+      warn = true;
+    } else if (this.timingHold && totalVal !== null && totalVal < sum) {
+      html = flagged ? `<button type="button" class="link-btn" id="btn-use-session-total">Use ${sum} min</button>`
+        : `The saved total, ${totalVal} min, is shorter than prebrief + scenario + debrief (${sum} min). <button type="button" class="link-btn" id="btn-use-session-total">Use ${sum} min</button>`;
+      warn = !flagged;
+    } else if (totalVal !== null && totalVal > sum) {
       html = `Includes ${totalVal - sum} min for setup, transitions or breaks.`;
-    } else if (!flagged) {
-      html = `Shorter than prebrief + scenario + debrief (${sum} min). The total must cover them.`;
-      warn = true;
+    } else {
+      html = 'Prebrief + scenario + debrief, with no extra time.';
     }
-    if (custom.checked && totalVal !== sum) html += ` <button type="button" class="link-btn" id="btn-use-session-total">Use ${sum} min</button>`;
     hint.classList.toggle('is-warning', warn);
     if (hint.dataset.html !== html) {
       hint.dataset.html = html;
       hint.innerHTML = html;
       document.getElementById('btn-use-session-total')?.addEventListener('click', () => {
-        total.value = String(sum);
-        total.dispatchEvent(new Event('input', { bubbles: true }));
-        total.dispatchEvent(new Event('change', { bubbles: true }));
+        this.timingHold = false;
+        bufferEl.value = '0';
+        bufferEl.dispatchEvent(new Event('input', { bubbles: true }));
+        bufferEl.dispatchEvent(new Event('change', { bubbles: true }));
       });
     }
     const note = (id, label, value, field) => {
@@ -3416,10 +3671,10 @@ const components = {
   },
 
   startPointHtml(kind, source) {
+    // One line of link-buttons; the chosen one is ink and bold, with a tick.
     const opt = (k, icon, title, desc) => `
-      <button type="button" class="start-option" data-start="${k}" aria-pressed="${k === kind}">
-        <i class="${icon}" aria-hidden="true"></i>
-        <span><strong>${title}</strong><span>${desc}</span></span>
+      <button type="button" class="start-option" data-start="${k}" aria-pressed="${k === kind}" title="${desc}">
+        ${k === kind ? '<i class="fa-solid fa-check" aria-hidden="true"></i> ' : ''}${title}
       </button>`;
     const note = kind === 'copy' && source
       ? `<p class="start-note"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copied from <strong>${esc([source.code, source.title].filter(Boolean).join(' – '))}</strong>. Review dates, sign-off and ASPiH reviews start again; attached files aren’t copied.</p>`
@@ -3428,12 +3683,14 @@ const components = {
         : '';
     return `
       <div class="start-point" id="start-point" role="group" aria-labelledby="start-point-title">
-        <p class="start-point-title" id="start-point-title">Start from</p>
-        <div class="start-options">
-          ${opt('blank', 'fa-regular fa-file', 'Blank scenario', 'Typical timings only.')}
-          ${opt('structure', 'fa-solid fa-list-ol', 'Standard structure', 'Empty phases, checklists and debrief questions.')}
-          ${opt('copy', 'fa-regular fa-copy', 'Copy a scenario…', 'Its content, with governance to redo.')}
-        </div>
+        <p class="start-line">
+          <span class="start-point-title" id="start-point-title">Start from</span>
+          ${opt('blank', '', 'Blank scenario', 'Typical timings only.')}
+          <span class="start-sep" aria-hidden="true">·</span>
+          ${opt('structure', '', 'Standard structure', 'Empty phases, checklists and debrief questions.')}
+          <span class="start-sep" aria-hidden="true">·</span>
+          ${opt('copy', '', 'Copy a scenario…', 'Its content, with governance to redo.')}
+        </p>
         ${note}
       </div>`;
   },
@@ -3558,6 +3815,9 @@ const components = {
     // older). New scenarios and drafts can be saved as a draft or marked ready.
     this.editorMode = !existingData ? 'new' : existingData.review?.status === 'draft' ? 'draft' : 'live';
     this.editorIntendedProgrammeId = existingData?.review?.intendedProgrammeId || null;
+    // The saved version this edit starts from. Sent with each save so the
+    // server can refuse it if someone else has saved in the meantime.
+    this.editorBaseUpdatedAt = existingData?.updatedAt || null;
 
     // Keep statuses and hints live while the author types or adds and
     // removes rows (clicks settle first, hence the deferred update). Editing
@@ -3573,13 +3833,15 @@ const components = {
       };
       this.queueEditorProgress = queue;
       form.addEventListener('input', (e) => {
+        // Changing any timing takes over a total that was held as saved.
+        if (e.target.matches?.('.timing-input:not(#form-totalSessionTime)')) this.timingHold = false;
         this.clearFieldError(e.target);
         if (e.target.matches?.('textarea.auto-grow')) this.autoGrow(e.target);
         queue();
       });
       form.addEventListener('change', (e) => {
         this.clearFieldError(e.target);
-        if (e.target.matches?.('.timing-input, #form-total-custom')) this.validateTimingFields();
+        if (e.target.matches?.('.timing-input')) this.validateTimingFields();
         queue();
       });
       form.addEventListener('click', (e) => {
@@ -3600,8 +3862,11 @@ const components = {
 
     const s = existingData || seed || simRules.blankScenario({ today: simRules.todayIso(), author: api.user?.name || '' });
     const n = this.EDITOR_TABS.length;
-    const REQ = '<span class="required-mark" aria-hidden="true">*</span><span class="sr-only"> (required)</span>';
-    const USE = '<span class="use-tag">Needed for use</span>';
+    // One requirement marker: "needed to mark ready". (Title and code are
+    // also needed to save a draft; saving without them says so on the field.)
+    const NEED = '<span class="need-mark">needed to mark ready</span>';
+    const REQ = NEED;
+    const USE = NEED;
     const sec = (id) => simRules.SECTIONS.find(x => x.id === id);
     const stepHead = (id) => {
       const x = sec(id);
@@ -3664,10 +3929,11 @@ const components = {
           </div>`;
     const allergyState = simRules.allergyState(s.patientInfo?.background?.allergies);
 
-    // Timing mode: worked out (total = parts) unless a saved total differs.
+    // Timing: a longer saved total becomes the buffer; a shorter or missing
+    // one is held as saved and explained (see updateTimingUI).
     const timing = simRules.sessionTiming(s);
-    const customTotal = timing.state !== 'matches';
-    this.editorTimingNote = existingData && timing.state === 'missing' ? 'This scenario was saved without one.' : '';
+    this.timingHold = !!existingData && (timing.state === 'short' || timing.state === 'missing');
+    const bufferValue = timing.state === 'extra' ? timing.extra : 0;
 
     // A saved modality outside the list is kept as its own option.
     const modalities = ['High-fidelity manikin', 'Simulated participant / Actor', 'Hybrid (Manikin + Actor)', 'Low-fidelity task trainer'];
@@ -3683,7 +3949,6 @@ const components = {
       <div id="tab-general" class="form-tab-group">
         ${stepHead('tab-general')}
         ${existingData ? '' : this.startPointHtml(startKind, startSource)}
-        <p class="field-legend"><span><span class="required-mark" aria-hidden="true">*</span> Required to save</span><span>${USE} Needed before it can be marked ready</span><span>Everything else is optional</span></p>
         ${programmePickerHtml}
         <div class="form-group">
           <label for="form-title">Scenario title ${REQ}</label>
@@ -3722,25 +3987,24 @@ const components = {
 
         <fieldset class="timing-block">
           <legend class="form-section-title">Session timing</legend>
-          <p class="section-help">Whole minutes. The total session is worked out from prebrief + scenario + debrief, unless you allow extra time for setup, transitions or breaks.</p>
+          <p class="section-help">Whole minutes. The total session adds them up, with any time you allow for setup, transitions or breaks.</p>
           <div class="timing-sum-row">
             ${minutesField('form-prebrief-duration', 'Prebrief', s.prebrief?.duration)}
             <span class="timing-op" aria-hidden="true">+</span>
             ${minutesField('form-duration', 'Scenario run', s.overview?.duration, { min: 1, tag: USE })}
             <span class="timing-op" aria-hidden="true">+</span>
             ${minutesField('form-debriefDuration', 'Debrief', s.overview?.debriefDuration)}
-            <span class="timing-op" aria-hidden="true">=</span>
-            <div class="timing-result">
-              <span class="timing-result-label" id="timing-sum-label">Parts total</span>
-              <output id="timing-sum" aria-labelledby="timing-sum-label" for="form-prebrief-duration form-duration form-debriefDuration">0 min</output>
-            </div>
+            <span class="timing-op" aria-hidden="true">+</span>
+            ${minutesField('form-session-buffer', 'Setup and breaks', bufferValue, { cls: 'timing-part timing-buffer' })}
           </div>
-          <div class="timing-total">
-            ${minutesField('form-totalSessionTime', 'Total session time', s.overview?.totalSessionTime, { min: 1, tag: USE, cls: 'timing-part timing-total-field', help: 'session-hint' })}
-            <label class="check-row timing-custom">
-              <input type="checkbox" id="form-total-custom" ${customTotal ? 'checked' : ''}>
-              <span>Allow extra time for setup, transitions or breaks</span>
-            </label>
+          <div class="timing-total form-group">
+            <div class="timing-total-head">
+              <label for="form-totalSessionTime" id="timing-sum-label">Total session ${USE}</label>
+              <output id="timing-sum" aria-hidden="true">—</output>
+              <input type="number" id="form-totalSessionTime" class="timing-input timing-total-input sr-only" readonly tabindex="-1" aria-describedby="session-hint" value="${minutesValue(s.overview?.totalSessionTime)}">
+            </div>
+            <div class="timing-bar" id="timing-bar" aria-hidden="true"></div>
+            <p class="timing-key" aria-hidden="true"><span class="seg-pre">Prebrief</span><span class="seg-run">Scenario</span><span class="seg-deb">Debrief</span><span class="seg-buf">Setup and breaks</span></p>
           </div>
           <p class="form-help" id="session-hint" aria-live="polite"></p>
           ${existingData || startKind === 'copy' ? '' : '<p class="form-help">Typical timings are filled in. Change them to match your session.</p>'}
@@ -4277,6 +4541,7 @@ const components = {
     const isNew = !payload.id;
     const body = { ...payload, id: payload.id || `scenario_${Date.now()}` };
     if (saveAs !== 'live') body.saveAs = saveAs;
+    if (!isNew) body.baseUpdatedAt = this.editorBaseUpdatedAt || null;
 
     // Editors creating a scenario must attach it to one of their programmes;
     // the server validates this against their actual allocations.
@@ -4298,6 +4563,7 @@ const components = {
     try {
       const saved = isNew ? await api.createScenario(body) : await api.updateScenario(body.id, body);
       const id = saved?.id || body.id;
+      this.editorBaseUpdatedAt = saved?.updatedAt || null;
       if (stay) {
         // Keep working: the editor now edits the saved scenario.
         document.getElementById('form-scenario-id').value = id;
@@ -4329,7 +4595,10 @@ const components = {
         this.viewScenarioDetail(id);
       }
     } catch (err) {
-      if (Array.isArray(err.errors) && err.errors.length) this.showEditorErrors(err.errors);
+      // Someone else saved first. The editor stays open with this person's
+      // work intact, so nothing typed is lost.
+      if (err.conflict) app.showToast(err.message, 'error', 12000);
+      else if (Array.isArray(err.errors) && err.errors.length) this.showEditorErrors(err.errors);
       else if (Array.isArray(err.missing) && err.missing.length) {
         this.showEditorErrors(err.missing.map(m => ({ path: m.path, message: m.message })), { title: 'Details needed before it can be marked ready', offerDraft: true });
       } else app.showToast(`Couldn’t save the scenario: ${err.message}`, 'error');
@@ -4407,6 +4676,8 @@ const components = {
     'scenario.purge': 'Permanently deleted a scenario',
     'programme.delete': 'Deleted a programme',
     'category.delete': 'Deleted a category',
+    'checklists.update': 'Edited the session checklists',
+    'checklists.reset': 'Restored the original checklists',
     'file.delete': 'Deleted a file',
     'security.csrf_rejected': 'Unverified request blocked',
     'security.cross_origin_blocked': 'Cross-site request blocked',
@@ -5512,27 +5783,23 @@ const components = {
         return;
       }
 
-      grid.innerHTML = scenarios.map(s => `
-        <article class="panel scenario-card">
-          <div>
-            <div class="scenario-card-header">
-              <span class="scenario-code">${esc(s.code)}</span>
-              <span class="badge badge-danger">Deleted</span>
-            </div>
-            <h3>${esc(s.title)}</h3>
-            <p class="scenario-summary-text">${esc(s.summary) || 'No summary provided.'}</p>
+      const when = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+      grid.innerHTML = scenarios.map((s, i) => `
+        <article class="panel scenario-card recycle-card" style="--i: ${Math.min(i, 8)}">
+          <div class="scenario-card-top">
+            <span class="icon-square" aria-hidden="true"><i class="fa-solid fa-trash-can"></i></span>
+            <span class="badge badge-danger">Deleted</span>
           </div>
-
-          <div>
-            <div class="scenario-meta-row">
-              <span class="scenario-meta-item">
-                <i class="fa-solid fa-user-pen" aria-hidden="true"></i> ${esc(s.authors) || 'Unknown author'}
-              </span>
-              <span class="scenario-meta-item">
-                <i class="fa-regular fa-clock" aria-hidden="true"></i> Deleted ${esc(new Date(s.deletedAt).toLocaleString())}
-              </span>
-            </div>
-
+          <div class="scenario-card-name">
+            <span class="scn-tile-code">${esc(s.code)}</span>
+            <h3>${esc(s.title)}</h3>
+          </div>
+          <p class="scenario-summary-text">${esc(s.summary) || 'No summary provided.'}</p>
+          <div class="scenario-card-foot">
+            <span class="scn-tile-row">
+              <span class="scn-tile-modality">${esc(s.authors) || 'Unknown author'}</span>
+              <span class="scenario-timing">Deleted ${esc(when(s.deletedAt))}</span>
+            </span>
             <div class="scenario-actions">
               <button class="btn btn-secondary btn-grow" data-click="components.restoreScenario" data-arg="${esc(s.id)}">
                 <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Restore
@@ -5602,7 +5869,8 @@ const components = {
     if (!this.planner) {
       let layout = 'board';
       try { if (localStorage.getItem('simhub.plannerLayout') === 'matrix') layout = 'matrix'; } catch { /* per-browser only */ }
-      this.planner = { layout, selected: new Set(), selectedCol: null, drag: null };
+      // only: null (everything) or 'none' (just scenarios in no programme).
+      this.planner = { layout, selected: new Set(), selectedCol: null, drag: null, only: null };
     }
     return this.planner;
   },
@@ -5664,9 +5932,12 @@ const components = {
       desc.textContent = !canEdit
         ? 'See which scenarios are in each programme. Only Admins can change programme membership.'
         : st.layout === 'matrix'
-          ? 'Tick a box to add a scenario to that programme; untick it to remove it. Each change saves straight away, with Undo.'
-          : `Drag a card to move it to another programme, or hold ${copyKey} as you drop to copy it. Each card’s ⋯ menu can also move, copy or remove it. Changes save straight away, with Undo.`;
+          ? 'Tick a box to add a scenario to that programme; untick it to remove it. Every change saves at once and can be undone.'
+          : matchMedia('(pointer: coarse)').matches
+            ? 'Use a card’s ⋯ menu to move it to another programme, copy it or remove it. Every change saves at once and can be undone.'
+          : `Drag a card to move it to another programme; hold ${copyKey} as you drop to copy it. The ⋯ menu does the same without dragging. Every change saves at once and can be undone.`;
     }
+    this.renderPlannerSummary();
     ['board', 'matrix'].forEach(layout => {
       const tab = document.getElementById(`planner-tab-${layout}`);
       if (tab) {
@@ -5686,49 +5957,136 @@ const components = {
       if (attrs) refocus = `${col ? `.planner-col[data-col="${CSS.escape(col)}"] ` : ''}${attrs}`;
     }
 
+    // Redrawing would reset the board's sideways scroll (and the matrix's),
+    // throwing the user back to the first lane after every drop; keep it.
+    const scroller = root.querySelector('.planner-board, .planner-matrix-wrap');
+    const scroll = scroller ? { left: scroller.scrollLeft, top: scroller.scrollTop, layout: st.layout } : null;
+
     root.innerHTML = st.layout === 'matrix'
       ? this.plannerMatrixHtml(q, canEdit)
       : this.plannerBoardHtml(q, canEdit);
+    const next = root.querySelector('.planner-board, .planner-matrix-wrap');
+    if (next && scroll && scroll.layout === st.layout) { next.scrollLeft = scroll.left; next.scrollTop = scroll.top; }
     this.renderPlannerBulk();
     this.bindPlanner();
-    if (refocus) root.querySelector(refocus)?.focus();
+    this.updateBoardEdges();
+    if (refocus) root.querySelector(refocus)?.focus({ preventScroll: true });
+  },
+
+  // Three figures over the toolbar: what's in the library, how many
+  // programmes, and (the one that needs attention) how many scenarios sit in
+  // no programme. That last one is a toggle that shows only those.
+  renderPlannerSummary() {
+    const el = document.getElementById('planner-summary');
+    if (!el) return;
+    const st = this.plannerState();
+    const assigned = new Set(this.allProgrammes.flatMap(p => p.scenarioIds || []));
+    const total = this.allScenarios.length;
+    const loose = this.allScenarios.filter(s => !assigned.has(s.id) && s.status !== 'draft').length;
+    const drafts = this.allScenarios.filter(s => s.status === 'draft').length;
+    const shared = this.allScenarios.filter(s => this.membershipCount(s.id) > 1).length;
+    const progs = this.allProgrammes.length;
+    if (!loose && st.only === 'none') st.only = null;
+    const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+    el.innerHTML = `
+      <span class="planner-fig"><strong>${total}</strong> scenario${total === 1 ? '' : 's'}</span>
+      <span class="planner-fig"><strong>${progs}</strong> programme${progs === 1 ? '' : 's'}</span>
+      ${shared ? `<span class="planner-fig" title="The same scenario, shared: editing it changes it everywhere"><i class="fa-solid fa-link" aria-hidden="true"></i><strong>${shared}</strong> in more than one</span>` : ''}
+      ${drafts ? `<span class="planner-fig"><span class="badge badge-draft">Draft</span><strong>${drafts}</strong> awaiting approval</span>` : ''}
+      ${loose
+        ? `<button type="button" class="planner-fig planner-fig-alert" data-only="none" aria-pressed="${st.only === 'none'}">
+             <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+             <span><strong>${loose}</strong> not in a programme</span>
+             <span class="planner-fig-action">${st.only === 'none' ? 'Show all' : 'Show only these'}</span>
+           </button>`
+        : total ? `<span class="planner-fig planner-fig-ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i>Every scenario is in a programme</span>` : ''}
+      <span class="sr-only" role="status">${st.only === 'none' ? `Showing only the ${plural(loose, 'scenario')} not in a programme.` : ''}</span>`;
+  },
+
+  // While programme lanes run off screen: a fade at the board's edge, and in
+  // the toolbar "Showing 3–5 of 8 programmes" with ‹ › buttons.
+  updateBoardEdges() {
+    const nav = document.getElementById('planner-lanes-nav');
+    const board = document.querySelector('#planner-root .planner-board');
+    const wrap = board?.parentElement;
+    if (!board || !wrap) { if (nav) nav.hidden = true; return; }
+    const max = board.scrollWidth - board.clientWidth;
+    const left = board.scrollLeft > 4;
+    const right = board.scrollLeft < max - 4;
+    wrap.classList.toggle('has-more-left', left);
+    wrap.classList.toggle('has-more-right', right);
+    if (!nav) return;
+    nav.hidden = max <= 4;
+    if (nav.hidden) return;
+    // Programme lanes whose middle is in view, past the pinned unassigned lane.
+    const none = board.querySelector('.planner-col-none');
+    const r = board.getBoundingClientRect();
+    const from = Math.max(r.left, none && getComputedStyle(none).position === 'sticky' ? none.getBoundingClientRect().right : r.left);
+    const lanes = [...board.querySelectorAll('.planner-col:not(.planner-col-none)')];
+    const seen = lanes.map((c, i) => {
+      const b = c.getBoundingClientRect();
+      const mid = b.left + b.width / 2;
+      return mid >= from && mid <= r.right ? i + 1 : 0;
+    }).filter(Boolean);
+    const text = !seen.length ? `${lanes.length} programmes`
+      : seen.length === 1 ? `Showing ${seen[0]} of ${lanes.length} programmes`
+      : `Showing ${seen[0]}–${seen[seen.length - 1]} of ${lanes.length} programmes`;
+    document.getElementById('planner-lanes-text').textContent = text;
+    nav.querySelector('[data-board-scroll="-1"]').disabled = !left;
+    nav.querySelector('[data-board-scroll="1"]').disabled = !right;
   },
 
   plannerBoardHtml(q, canEdit) {
     const st = this.plannerState();
+    const onlyNone = st.only === 'none';
     const match = s => !q || this.scenarioMatches(s, q);
     const columns = this.plannerColumns().map(col => {
       const isNone = col.id === this.NO_PROGRAMME;
-      const shown = col.scenarios.filter(match);
-      const hidden = col.scenarios.length - shown.length;
       const n = col.scenarios.length;
-      const meta = `${n} scenario${n === 1 ? '' : 's'}${isNone ? '' : ` · ${this.minutesOf(col.scenarios)} min`}${hidden ? ` · ${hidden} filtered out` : ''}`;
-      const empty = q ? 'No matches.'
-        : isNone ? 'Every scenario is in a programme.'
-        : canEdit ? 'Drag scenarios here, or use + to add them.' : 'No scenarios yet.';
+      // "Show only these" keeps every lane (so cards can still be dropped
+      // into a programme) but empties the programme lanes of other cards.
+      const shown = col.scenarios.filter(s => match(s) && (!onlyNone || isNone));
+      const hidden = n - shown.length;
+      const meta = isNone
+        ? `<span class="fig">${n}</span> scenario${n === 1 ? '' : 's'}`
+        : `<span class="fig">${n}</span> scenario${n === 1 ? '' : 's'} · <span class="fig">${this.minutesOf(col.scenarios)}</span> min run`;
+      const empty = q && hidden ? `<p>No matches for “${esc(q)}”.</p>`
+        : onlyNone && !isNone && n ? `<p>${n} scenario${n === 1 ? '' : 's'} hidden while showing only those not in a programme.</p>`
+        : isNone ? `<p><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Every scenario is in a programme.</p>`
+        : canEdit ? `<p>No scenarios yet. Drag cards here, or</p>
+            <button type="button" class="btn btn-secondary btn-sm" data-col-add="${esc(col.id)}"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add scenarios</button>`
+        : '<p>No scenarios yet.</p>';
+      const cat = col.category;
       return `
-        <section class="planner-col ${isNone ? 'planner-col-none' : ''}" data-col="${esc(col.id)}" aria-label="${esc(col.name)}">
+        <section class="planner-col ${isNone ? 'planner-col-none' : ''}" data-col="${esc(col.id)}" aria-labelledby="planner-col-${esc(col.id)}">
           <header class="planner-col-head">
-            <div class="planner-col-heading">
-              <h2 class="planner-col-title">${col.category ? `<span class="cat-dot cat-${esc(col.category.color)}" title="${esc(col.category.name)}"></span>` : ''}${esc(col.name)}</h2>
-              <p class="planner-col-meta">${meta}</p>
+            <div class="planner-col-kicker">
+              ${isNone
+                ? '<span class="planner-col-cat"><i class="fa-solid fa-inbox" aria-hidden="true"></i> Unassigned</span>'
+                : cat ? `<span class="planner-col-cat"><span class="cat-dot cat-${esc(cat.color)}" aria-hidden="true"></span>${esc(cat.name)}</span>`
+                : (this.allCategories || []).length ? '<span class="planner-col-cat">No category</span>' : ''}
+              ${canEdit && !isNone ? `
+              <span class="planner-col-tools">
+                <button type="button" class="icon-btn" data-col-add="${esc(col.id)}" aria-label="Add scenarios to ${esc(col.name)}" title="Add scenarios">
+                  <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                </button>
+                <button type="button" class="icon-btn" data-col-menu="${esc(col.id)}" aria-label="More actions for ${esc(col.name)}" aria-haspopup="menu" aria-expanded="false">
+                  <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+                </button>
+              </span>` : ''}
             </div>
-            ${canEdit && !isNone ? `
-            <div class="planner-col-tools">
-              <button type="button" class="icon-btn" data-col-add="${esc(col.id)}" aria-label="Add scenarios to ${esc(col.name)}" title="Add scenarios">
-                <i class="fa-solid fa-plus" aria-hidden="true"></i>
-              </button>
-              <button type="button" class="icon-btn" data-col-menu="${esc(col.id)}" aria-label="More actions for ${esc(col.name)}" aria-haspopup="menu" aria-expanded="false">
-                <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
-              </button>
-            </div>` : ''}
+            <h2 class="planner-col-title" id="planner-col-${esc(col.id)}" title="${esc(col.name)}">${esc(col.name)}</h2>
+            <p class="planner-col-meta">${meta}${hidden && q ? ` · <span class="planner-col-filtered">${hidden} hidden by filter</span>` : ''}</p>
           </header>
           <ol class="planner-list" data-col="${esc(col.id)}">
             ${shown.map(s => this.plannerCardHtml(s, col.id, canEdit, st)).join('') || `<li class="planner-empty">${empty}</li>`}
           </ol>
         </section>`;
     }).join('');
-    return `<div class="planner-board">${columns}</div>`;
+    return `
+      <div class="planner-board-wrap">
+        <div class="planner-board">${columns}</div>
+      </div>`;
   },
 
   plannerCardHtml(s, colId, canEdit, st) {
@@ -5736,17 +6094,18 @@ const components = {
     const others = memberOf.filter(p => p.id !== colId).map(p => p.name);
     const selected = st.selectedCol === colId && st.selected.has(s.id);
     const draft = s.status === 'draft';
+    const shared = others.length > 0;
     return `
-      <li class="planner-card ${selected ? 'is-selected' : ''} ${draft ? 'is-draft' : ''}" data-sid="${esc(s.id)}" ${canEdit && !draft ? 'draggable="true"' : ''}>
+      <li class="planner-card ${selected ? 'is-selected' : ''} ${draft ? 'is-draft' : ''} ${shared ? 'is-shared' : ''}" data-sid="${esc(s.id)}" ${canEdit && !draft ? 'draggable="true"' : ''}>
         ${canEdit && !draft ? `<input type="checkbox" class="planner-check" data-select="${esc(s.id)}" ${selected ? 'checked' : ''} aria-label="Select ${esc(s.title)}">` : ''}
         <button type="button" class="planner-card-main" data-open="${esc(s.id)}">
           <span class="planner-card-top">
-            <span class="scenario-code">${esc(s.code)}</span>
+            <span class="scenario-code" title="${esc(s.code)}">${esc(s.code)}</span>
             <span class="planner-card-mins">${esc(s.duration)} min</span>
           </span>
           <span class="planner-card-title">${esc(s.title)}</span>
-          ${draft ? '<span class="planner-card-shared"><span class="badge badge-warning">Draft</span> Approve before adding to a programme</span>' : ''}
-          ${others.length ? `<span class="planner-card-shared" title="${esc(`Also in ${others.join(', ')}`)}"><i class="fa-solid fa-link" aria-hidden="true"></i> In ${memberOf.length} programmes<span class="sr-only">: also in ${esc(others.join(', '))}</span></span>` : ''}
+          ${draft ? '<span class="planner-card-note"><span class="badge badge-draft">Draft</span> Approve it before adding it to a programme</span>' : ''}
+          ${shared ? `<span class="planner-card-shared" title="${esc(`The same scenario is also in ${others.join(', ')}`)}"><i class="fa-solid fa-link" aria-hidden="true"></i> Also in ${others.length === 1 ? esc(others[0]) : `${others.length} other programmes`}<span class="sr-only">${others.length === 1 ? '' : `: ${esc(others.join(', '))}`}</span></span>` : ''}
         </button>
         ${canEdit ? `
         <button type="button" class="icon-btn planner-card-menu" data-card-menu="${esc(s.id)}" aria-label="Actions for ${esc(s.title)}" aria-haspopup="menu" aria-expanded="false">
@@ -5765,22 +6124,29 @@ const components = {
           <p>Create a programme to start assigning scenarios.</p>
         </div>`;
     }
+    const st = this.plannerState();
     const scenarios = this.allScenarios
       .filter(s => !q || this.scenarioMatches(s, q))
+      .filter(s => st.only !== 'none' || (s.status !== 'draft' && this.membershipCount(s.id) === 0))
       .sort((a, b) => String(a.title).localeCompare(String(b.title)));
 
-    const head = progs.map(p => `
-      <th scope="col" class="pm-head">
-        <button type="button" class="pm-head-btn" data-open-prog="${esc(p.id)}">${esc(p.name)}</button>
-        <span class="pm-head-count">${(p.scenarioIds || []).length}</span>
-      </th>`).join('');
+    const head = progs.map((p, i) => {
+      const cat = this.programmeCategory(p);
+      const n = (p.scenarioIds || []).length;
+      return `
+      <th scope="col" class="pm-head" data-pm-col="${i}">
+        ${cat ? `<span class="pm-head-cat"><span class="cat-dot cat-${esc(cat.color)}" aria-hidden="true"></span>${esc(cat.name)}</span>` : ((this.allCategories || []).length ? '<span class="pm-head-cat">No category</span>' : '')}
+        <button type="button" class="pm-head-btn" data-open-prog="${esc(p.id)}" title="Open ${esc(p.name)}">${esc(p.name)}</button>
+        <span class="pm-head-count">${n} scenario${n === 1 ? '' : 's'}</span>
+      </th>`;
+    }).join('');
 
     const rows = scenarios.map(s => {
       const count = this.membershipCount(s.id);
-      const cells = progs.map(p => {
+      const cells = progs.map((p, i) => {
         const inProg = (p.scenarioIds || []).includes(s.id);
         const label = `${s.title} in ${p.name}`;
-        return `<td class="pm-cell ${inProg ? 'is-in' : ''}">${canEdit
+        return `<td class="pm-cell ${inProg ? 'is-in' : ''}" data-pm-col="${i}">${canEdit
           ? `<input type="checkbox" data-matrix-sid="${esc(s.id)}" data-matrix-prog="${esc(p.id)}" ${inProg ? 'checked' : ''} ${s.status === 'draft' ? 'disabled title="Approve this draft before adding it to a programme"' : ''} aria-label="${esc(label)}">`
           : (inProg ? '<i class="fa-solid fa-check" aria-hidden="true"></i><span class="sr-only">In programme</span>' : '<span class="sr-only">Not in programme</span>')}</td>`;
       }).join('');
@@ -5793,9 +6159,9 @@ const components = {
             </button>
           </th>
           ${cells}
-          <td class="pm-total">${s.status === 'draft' ? '<span class="badge badge-warning">Draft</span>' : count === 0 ? '<span class="badge badge-warning">None</span>' : count}</td>
+          <td class="pm-total">${s.status === 'draft' ? '<span class="badge badge-draft">Draft</span>' : count === 0 ? '<span class="badge badge-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Not in any</span>' : count}</td>
         </tr>`;
-    }).join('') || `<tr><td class="table-empty" colspan="${progs.length + 2}">No scenarios match the filter.</td></tr>`;
+    }).join('') || `<tr><td class="table-empty" colspan="${progs.length + 2}">${q ? `No scenarios match “${esc(q)}”.` : 'No scenarios to show.'}</td></tr>`;
 
     return `
       <div class="panel planner-matrix-panel">
@@ -5805,7 +6171,7 @@ const components = {
               <tr>
                 <th scope="col" class="pm-corner">Scenario</th>
                 ${head}
-                <th scope="col" class="pm-head pm-total-head">Programmes</th>
+                <th scope="col" class="pm-head pm-total-head">In how many</th>
               </tr>
             </thead>
             <tbody>${rows}</tbody>
@@ -5824,15 +6190,17 @@ const components = {
     const fromNone = st.selectedCol === this.NO_PROGRAMME;
     const colName = fromNone ? 'Not in a programme' : (this.allProgrammes.find(p => p.id === st.selectedCol)?.name || '');
     bar.innerHTML = `
-      <span class="planner-bulk-count">${n} selected</span>
-      <span class="planner-bulk-from"></span>
+      <span class="planner-bulk-text">
+        <span class="planner-bulk-count">${n} scenario${n === 1 ? '' : 's'} selected</span>
+        <span class="planner-bulk-from"></span>
+      </span>
       <div class="planner-bulk-actions">
         ${fromNone ? '' : '<button type="button" class="btn btn-secondary btn-sm" data-bulk="move"><i class="fa-solid fa-arrow-right-arrow-left" aria-hidden="true"></i> Move to…</button>'}
         <button type="button" class="btn btn-secondary btn-sm" data-bulk="copy"><i class="fa-regular fa-copy" aria-hidden="true"></i> ${fromNone ? 'Add to…' : 'Copy to…'}</button>
         ${fromNone ? '' : '<button type="button" class="btn btn-danger btn-sm" data-bulk="remove"><i class="fa-solid fa-circle-minus" aria-hidden="true"></i> Remove</button>'}
-        <button type="button" class="btn btn-ghost btn-sm" data-bulk="clear">Clear</button>
+        <button type="button" class="icon-btn planner-bulk-clear" data-bulk="clear" aria-label="Clear selection" title="Clear selection (Esc)"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
       </div>`;
-    bar.querySelector('.planner-bulk-from').textContent = `in ${colName}`;
+    bar.querySelector('.planner-bulk-from').textContent = fromNone ? 'from Not in a programme' : `from ${colName}`;
     bar.querySelectorAll('[data-bulk]').forEach(b => b.addEventListener('click', () => {
       const sids = [...st.selected];
       const from = st.selectedCol;
@@ -5870,6 +6238,58 @@ const components = {
         this.renderPlanner();
         document.getElementById(`planner-tab-${st.layout}`)?.focus();
       });
+    });
+
+    // "N not in a programme" shows only those, on either layout.
+    document.getElementById('planner-summary')?.addEventListener('click', (e) => {
+      const t = e.target.closest('[data-only]');
+      if (!t) return;
+      st.only = st.only === t.dataset.only ? null : t.dataset.only;
+      this.clearPlannerSelection();
+      this.renderPlanner();
+      app.syncUrl('planner', { replace: true });
+      document.querySelector(`#planner-summary [data-only="${t.dataset.only}"]`)?.focus();
+    });
+
+    root.addEventListener('scroll', (e) => {
+      if (e.target.classList?.contains('planner-board')) this.updateBoardEdges();
+    }, true);
+    window.addEventListener('resize', () => { if (app.currentView === 'planner') this.updateBoardEdges(); });
+
+    // A scenario can be in several programmes; pointing at one card outlines
+    // the same scenario in the other lanes, so it reads as one scenario
+    // shared, not separate copies.
+    const linkCards = (card) => {
+      root.querySelectorAll('.planner-card.is-linked').forEach(c => c.classList.remove('is-linked'));
+      if (!card?.classList.contains('is-shared')) return;
+      root.querySelectorAll(`.planner-card[data-sid="${CSS.escape(card.dataset.sid)}"]`).forEach(c => { if (c !== card) c.classList.add('is-linked'); });
+    };
+    root.addEventListener('pointerover', (e) => { if (!st.drag) linkCards(e.target.closest?.('.planner-card')); });
+    root.addEventListener('pointerleave', () => {
+      linkCards(null);
+      root.querySelectorAll('.pm-head.is-hot').forEach(h => h.classList.remove('is-hot'));
+    });
+    root.addEventListener('focusin', (e) => linkCards(e.target.closest?.('.planner-card')));
+
+    // Matrix: light the programme heading of the column under the pointer.
+    root.addEventListener('pointerover', (e) => {
+      const cell = e.target.closest?.('[data-pm-col]');
+      const col = cell?.dataset.pmCol;
+      root.querySelectorAll('.pm-head.is-hot').forEach(h => { if (h.dataset.pmCol !== col) h.classList.remove('is-hot'); });
+      if (col !== undefined) root.querySelector(`.pm-head[data-pm-col="${col}"]`)?.classList.add('is-hot');
+    });
+
+    // ‹ › in the toolbar page the board by the lanes in view.
+    document.getElementById('planner-lanes-nav')?.addEventListener('click', (e) => {
+      const t = e.target.closest('[data-board-scroll]');
+      const board = root.querySelector('.planner-board');
+      const lane = board?.querySelector('.planner-col:not(.planner-col-none)');
+      if (!t || !board || !lane) return;
+      const step = lane.offsetWidth + 12;
+      const none = board.querySelector('.planner-col-none');
+      const pinned = none && getComputedStyle(none).position === 'sticky' ? none.offsetWidth + 12 : 0;
+      const page = Math.max(step, Math.floor((board.clientWidth - pinned) / step) * step);
+      board.scrollBy({ left: Number(t.dataset.boardScroll) * page, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     });
 
     root.addEventListener('click', (e) => {
@@ -5919,14 +6339,26 @@ const components = {
   },
 
   // What a drop does, from the source and target columns (and Alt/Option).
-  plannerDropOperation(from, to, copyKey) {
+  // A drop that would change nothing (every dragged scenario is already in
+  // the target) is refused, and the slot says why.
+  plannerDropOperation(from, to, copyKey, sids = []) {
     const NONE = this.NO_PROGRAMME;
-    if (to === NONE) return from === NONE ? null : { action: 'remove', effect: 'move', label: 'Drop to remove from its programme' };
-    if (from === NONE) return { action: 'add', effect: 'copy', label: 'Add here' };
-    if (from === to) return { action: 'move', effect: 'move', label: 'Move here' };
-    return copyKey
-      ? { action: 'copy', effect: 'copy', label: 'Copy here' }
-      : { action: 'move', effect: 'move', label: 'Move here' };
+    const name = (id) => this.allProgrammes.find(p => p.id === id)?.name || 'its programme';
+    const what = sids.length > 1 ? `${sids.length} scenarios` : '';
+    if (to === NONE) return from === NONE ? null : { action: 'remove', effect: 'move', label: `Drop to remove ${what || 'it'} from ${name(from)}` };
+    if (from !== to) {
+      const target = this.allProgrammes.find(p => p.id === to);
+      const already = sids.filter(id => (target?.scenarioIds || []).includes(id)).length;
+      if (already && already === sids.length) {
+        return { blocked: true, label: sids.length > 1 ? 'All of these are already in this programme' : 'Already in this programme' };
+      }
+      const note = already ? ` (${already} already here)` : '';
+      if (from === NONE) return { action: 'add', effect: 'copy', label: `Add ${what || 'here'}${what ? ' here' : ''}${note}` };
+      return copyKey
+        ? { action: 'copy', effect: 'copy', label: `Copy ${what ? `${what} ` : ''}here, keeping ${sids.length > 1 ? 'them' : 'it'} in ${name(from)}${note}` }
+        : { action: 'move', effect: 'move', label: `Move ${what ? `${what} ` : ''}here from ${name(from)}${note}` };
+    }
+    return { action: 'move', effect: 'move', label: 'Move here' };
   },
 
   plannerDragStart(e) {
@@ -5940,6 +6372,10 @@ const components = {
     e.dataTransfer.effectAllowed = 'copyMove';
     e.dataTransfer.setData('text/plain', sids.join(','));
     requestAnimationFrame(() => {
+      if (!st.drag) return; // the drag already ended
+      const root = document.getElementById('planner-root');
+      root?.classList.add('is-dragging');
+      root?.querySelectorAll('.planner-card.is-linked').forEach(c => c.classList.remove('is-linked'));
       card.closest('.planner-list').querySelectorAll('.planner-card').forEach(c => {
         if (sids.includes(c.dataset.sid)) c.classList.add('is-dragging');
       });
@@ -5951,25 +6387,31 @@ const components = {
     const list = e.target.closest?.('.planner-list');
     if (!st.drag || !list) return;
     const to = list.dataset.col;
-    const op = this.plannerDropOperation(st.drag.from, to, e.altKey);
+    const op = this.plannerDropOperation(st.drag.from, to, e.altKey, st.drag.sids);
     if (!op) { this.plannerDropCleanup(); return; }
-    e.preventDefault();
-    e.dataTransfer.dropEffect = op.effect;
+    // A refused drop doesn't call preventDefault, so the browser shows "no drop".
+    if (!op.blocked) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = op.effect;
+    }
 
-    document.querySelectorAll('.planner-col.is-drop-target').forEach(c => {
-      if (c.dataset.col !== to) c.classList.remove('is-drop-target');
+    document.querySelectorAll('.planner-col.is-drop-target, .planner-col.is-drop-blocked').forEach(c => {
+      if (c.dataset.col !== to) c.classList.remove('is-drop-target', 'is-drop-blocked');
     });
-    list.closest('.planner-col').classList.add('is-drop-target');
+    const lane = list.closest('.planner-col');
+    lane.classList.toggle('is-drop-target', !op.blocked);
+    lane.classList.toggle('is-drop-blocked', !!op.blocked);
 
     let marker = document.getElementById('planner-drop');
     if (!marker) {
       marker = document.createElement('li');
       marker.id = 'planner-drop';
-      marker.className = 'planner-drop';
       marker.setAttribute('aria-hidden', 'true');
     }
-    marker.textContent = op.label;
-    if (op.action === 'remove') {
+    marker.className = `planner-drop${op.blocked ? ' is-blocked' : op.effect === 'copy' ? ' is-copy' : ''}${op.action === 'remove' ? ' is-remove' : ''}`;
+    marker.innerHTML = `<i class="fa-solid ${op.blocked ? 'fa-ban' : op.action === 'remove' ? 'fa-circle-minus' : op.effect === 'copy' ? 'fa-plus' : 'fa-arrow-right-to-bracket'}" aria-hidden="true"></i>`;
+    marker.append(document.createTextNode(op.label));
+    if (op.action === 'remove' || op.blocked) {
       if (marker.parentElement !== list || list.firstElementChild !== marker) list.prepend(marker);
       return;
     }
@@ -5986,8 +6428,11 @@ const components = {
 
   plannerDropCleanup(all = false) {
     document.getElementById('planner-drop')?.remove();
-    document.querySelectorAll('.planner-col.is-drop-target').forEach(c => c.classList.remove('is-drop-target'));
-    if (all) document.querySelectorAll('.planner-card.is-dragging').forEach(c => c.classList.remove('is-dragging'));
+    document.querySelectorAll('.planner-col.is-drop-target, .planner-col.is-drop-blocked').forEach(c => c.classList.remove('is-drop-target', 'is-drop-blocked'));
+    if (all) {
+      document.querySelectorAll('.planner-card.is-dragging').forEach(c => c.classList.remove('is-dragging'));
+      document.getElementById('planner-root')?.classList.remove('is-dragging');
+    }
   },
 
   plannerDrop(e) {
@@ -5997,11 +6442,11 @@ const components = {
     e.preventDefault();
     const { sids, from } = st.drag;
     const to = list.dataset.col;
-    const op = this.plannerDropOperation(from, to, e.altKey);
+    const op = this.plannerDropOperation(from, to, e.altKey, sids);
     const before = this.plannerCardBefore(list, e.clientY);
     st.drag = null;
     this.plannerDropCleanup(true);
-    if (!op) return;
+    if (!op || op.blocked) return;
     if (op.action === 'remove') {
       this.plannerChange({ action: 'remove', scenarioIds: sids, from });
       return;
@@ -6290,9 +6735,9 @@ const components = {
           <legend class="field-label">Programme</legend>
           <div class="programme-scenarios-select">
             ${targets.map(p => `
-              <label class="programme-scenario-option">
-                <input type="radio" name="planner-target" value="${esc(p.id)}" ${p === firstOpen ? 'checked' : ''}>
-                <span class="planner-add-text"><span>${esc(p.name)}</span><span class="text-xs muted">${(p.scenarioIds || []).length} scenarios${allIn(p) ? ' · already includes this' : ''}</span></span>
+              <label class="programme-scenario-option ${allIn(p) ? 'is-unavailable' : ''}">
+                <input type="radio" name="planner-target" value="${esc(p.id)}" ${p === firstOpen ? 'checked' : ''} ${allIn(p) ? 'disabled' : ''}>
+                <span class="planner-add-text"><span>${esc(p.name)}</span><span class="text-xs muted">${(p.scenarioIds || []).length} scenario${(p.scenarioIds || []).length === 1 ? "" : "s"}${allIn(p) ? ` · already includes ${sids.length === 1 ? 'it' : 'them'}` : ''}</span></span>
               </label>`).join('')}
           </div>
         </fieldset>
@@ -6305,14 +6750,27 @@ const components = {
         </label>` : ''}
         <div class="modal-actions">
           <button type="button" class="btn btn-secondary" data-click="components.closeModal">Cancel</button>
-          <button type="submit" class="btn btn-primary">${mode === 'move' ? 'Move' : fromNone ? 'Add' : 'Copy'}</button>
+          <button type="submit" class="btn btn-primary" id="planner-transfer-submit" ${firstOpen ? '' : 'disabled'}>${mode === 'move' ? 'Move' : fromNone ? 'Add' : 'Copy'}</button>
         </div>
       </form>` : `
       <p class="empty-note">There are no other programmes yet.</p>
       <div class="modal-actions"><button type="button" class="btn btn-secondary" data-click="components.closeModal">Close</button></div>`}`;
+    const fromName = this.allProgrammes.find(p => p.id === fromCol)?.name || 'this programme';
     card.querySelector('.modal-intro').textContent = mode === 'move'
-      ? `Choose where to move ${what}. ${sids.length === 1 ? 'It' : 'They'} will leave this programme.`
-      : `Choose where to ${fromNone ? 'add' : 'copy'} ${what}.`;
+      ? `Choose where to move ${what}. ${sids.length === 1 ? 'It' : 'They'} will leave ${fromName}.`
+      : fromNone ? `Choose a programme for ${what}.`
+      : `Choose where to copy ${what}. ${sids.length === 1 ? 'It stays' : 'They stay'} in ${fromName} too.`;
+    // The primary button names the outcome once a programme is chosen.
+    const submitBtn = document.getElementById('planner-transfer-submit');
+    const verb = mode === 'move' ? 'Move' : fromNone ? 'Add' : 'Copy';
+    const syncSubmit = () => {
+      const p = this.allProgrammes.find(x => x.id === card.querySelector('input[name="planner-target"]:checked')?.value);
+      if (!submitBtn) return;
+      submitBtn.disabled = !p;
+      submitBtn.textContent = p ? `${verb} to ${p.name.length > 32 ? `${p.name.slice(0, 31)}…` : p.name}` : verb;
+    };
+    card.querySelector('#planner-transfer-form')?.addEventListener('change', syncSubmit);
+    syncSubmit();
 
     document.getElementById('planner-transfer-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -6800,10 +7258,9 @@ const components = {
 
   // Blocks that must not be cut by a page break. Multi-column grids are kept
   // whole as units: a spacer placed inside one would become a grid cell.
-  PDF_KEEP_TOGETHER: ['.doc-header', '.draft-banner', '.detail-section-header', '.brief-title', '.doc-subhead', '.phase-head',
-    '.phase-trigger', '.presenting', '.patient-card', '.sbar-row', '.doc-stats', '.fact-grid', '.vitals-row', '.trend',
-    '.phase-track', '.outcomes-grid', '.split-2', '.debrief-phase', '.debrief-guidance', '.meta-table tr', '.check-list li',
-    '.block-title', '.debrief-phase h4'],
+  PDF_KEEP_TOGETHER: ['.doc-header', '.draft-banner', '.detail-section-header', '.brief-title', '.brief-subhead', '.brief-sub', '.doc-subhead', '.phase-head',
+    '.presenting', '.patient-card', '.sbar-row', '.fact-grid', '.vitals-row', '.trend', '.flow',
+    '.brief-outcomes', '.doc-row', '.doc-numbered li', '.kit-list li', '.debrief-stage', '.meta-table tr', '.check-list li'],
 
   // Push any block that would straddle a page boundary onto the next page,
   // with a spacer before it. html2pdf cuts the capture every (width × page
@@ -6820,7 +7277,7 @@ const components = {
     // this layout; keep every protected block this far clear of each cut.
     const SAFETY = 16;
     const base = () => container.getBoundingClientRect().top;
-    const HEADINGS = '.detail-section-header, .doc-subhead, .brief-title, .phase-head, .block-title';
+    const HEADINGS = '.detail-section-header, .doc-subhead, .brief-title, .phase-head';
     container.querySelectorAll(this.PDF_KEEP_TOGETHER.join(', ')).forEach(el => {
       if (!el.getClientRects().length) return; // hidden view
       const top0 = base();

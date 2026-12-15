@@ -37,24 +37,29 @@ function dosDateTime(date) {
 
 const LIMIT = 0xfffffffe;
 
-// entries: [{ name, data (Buffer|string), date?, store? }]. Returns a Buffer.
-function createZip(entries) {
-  const locals = [];
-  const centrals = [];
-  let offset = 0;
-  const seen = new Set();
+// Writes a ZIP one entry at a time, so a caller can stream each entry out and
+// let go of its data before building the next (the bulk export does this).
+// add() and finish() return the Buffers to write, in order.
+class ZipWriter {
+  constructor() {
+    this.offset = 0;
+    this.count = 0;
+    this.centrals = [];
+    this.seen = new Set();
+  }
 
-  for (const entry of entries) {
+  // entry: { name, data (Buffer|string), date?, store? }
+  add(entry) {
     const name = String(entry.name).replace(/\\/g, '/');
     if (!name || name.startsWith('/') || name.split('/').includes('..')) throw new Error(`Unsafe name in zip: ${name}`);
-    if (seen.has(name.toLowerCase())) throw new Error(`Duplicate name in zip: ${name}`);
-    seen.add(name.toLowerCase());
+    if (this.seen.has(name.toLowerCase())) throw new Error(`Duplicate name in zip: ${name}`);
+    this.seen.add(name.toLowerCase());
 
     const data = Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(String(entry.data ?? ''), 'utf8');
     const deflated = entry.store ? null : zlib.deflateRawSync(data, { level: 9 });
     const useDeflate = deflated && deflated.length < data.length;
     const body = useDeflate ? deflated : data;
-    if (data.length > LIMIT || offset > LIMIT) throw new Error('Package too large for a ZIP file.');
+    if (data.length > LIMIT || this.offset > LIMIT) throw new Error('Package too large for a ZIP file.');
 
     const nameBuf = Buffer.from(name, 'utf8');
     const utf8 = /[^\x20-\x7e]/.test(name);
@@ -88,22 +93,35 @@ function createZip(entries) {
     central.writeUInt32LE(body.length, 20);
     central.writeUInt32LE(data.length, 24);
     central.writeUInt16LE(nameBuf.length, 28);
-    central.writeUInt32LE(offset, 42);
+    central.writeUInt32LE(this.offset, 42);
 
-    locals.push(local, nameBuf, body);
-    centrals.push(central, nameBuf);
-    offset += local.length + nameBuf.length + body.length;
+    this.centrals.push(central, nameBuf);
+    this.offset += local.length + nameBuf.length + body.length;
+    this.count++;
+    return [local, nameBuf, body];
   }
 
-  const centralBuf = Buffer.concat(centrals);
-  if (entries.length > 0xffff || offset > LIMIT) throw new Error('Package too large for a ZIP file.');
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(entries.length, 8);
-  end.writeUInt16LE(entries.length, 10);
-  end.writeUInt32LE(centralBuf.length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...locals, centralBuf, end]);
+  // The central directory and end record; call once, after the last add().
+  finish() {
+    const centralBuf = Buffer.concat(this.centrals);
+    if (this.count > 0xffff || this.offset > LIMIT) throw new Error('Package too large for a ZIP file.');
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(this.count, 8);
+    end.writeUInt16LE(this.count, 10);
+    end.writeUInt32LE(centralBuf.length, 12);
+    end.writeUInt32LE(this.offset, 16);
+    return [centralBuf, end];
+  }
+}
+
+// entries: [{ name, data (Buffer|string), date?, store? }]. Returns a Buffer.
+function createZip(entries) {
+  const zip = new ZipWriter();
+  const parts = [];
+  for (const entry of entries) parts.push(...zip.add(entry));
+  parts.push(...zip.finish());
+  return Buffer.concat(parts);
 }
 
 // Read a ZIP buffer into [{ name, data }]. Directory entries are skipped.
@@ -157,4 +175,4 @@ function readZip(buf, { maxBytes = 200 * 1024 * 1024, maxEntries = 2000 } = {}) 
   return out;
 }
 
-module.exports = { createZip, readZip, crc32 };
+module.exports = { createZip, ZipWriter, readZip, crc32 };

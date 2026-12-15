@@ -5,7 +5,7 @@
 #
 #   docker compose up -d                             start (pulls the published image)
 #   docker compose logs simhub                       first start: the one-time setup code
-#   docker compose pull && docker compose up -d      update to the latest image
+#   docker compose pull && docker compose up -d      update to the newest 0.10.x release
 #   docker compose exec simhub node seed.js          load the example scenario
 #   docker compose ps                                check status (look for "healthy")
 #
@@ -18,9 +18,13 @@
 
 services:
   simhub:
-    # Published automatically to GitHub Container Registry on every push to
-    # main. GHCR forces the owner/repo to lowercase, hence "hecldev".
-    image: ghcr.io/hecldev/simhub:latest
+    # Published to GitHub Container Registry for each release. ":0.10" is the
+    # newest 0.10.x, so `pull` brings fixes but never a feature release you
+    # haven't chosen: to move to 0.11, change it here after reading its notes
+    # (CHANGELOG.md). Pin ":0.10.0" to stay on exactly one release, or use
+    # ":latest" to follow main between releases. GHCR forces the owner/repo
+    # to lowercase, hence "hecldev".
+    image: ghcr.io/hecldev/simhub:0.10
     # build: .
     container_name: simhub
 
@@ -46,6 +50,15 @@ services:
       SIMHUB_REQUIRE_MFA: ${SIMHUB_REQUIRE_MFA:-off}
       SIMHUB_ADMIN_EMAIL: ${SIMHUB_ADMIN_EMAIL:-}
       SIMHUB_ADMIN_PASSWORD_FILE: ${SIMHUB_ADMIN_PASSWORD_FILE:-}
+      # Optional Umami analytics: off unless URL and website id are set
+      # (see .env.example and docs/data-flows.md).
+      SIMHUB_UMAMI_URL: ${SIMHUB_UMAMI_URL:-}
+      SIMHUB_UMAMI_WEBSITE_ID: ${SIMHUB_UMAMI_WEBSITE_ID:-}
+      SIMHUB_UMAMI_SCRIPT_URL: ${SIMHUB_UMAMI_SCRIPT_URL:-}
+      SIMHUB_UMAMI_API_URL: ${SIMHUB_UMAMI_API_URL:-}
+      SIMHUB_UMAMI_API_KEY_FILE: ${SIMHUB_UMAMI_API_KEY_FILE:-}
+      SIMHUB_UMAMI_USERNAME: ${SIMHUB_UMAMI_USERNAME:-}
+      SIMHUB_UMAMI_PASSWORD_FILE: ${SIMHUB_UMAMI_PASSWORD_FILE:-}
 
     volumes:
       # All scenarios, programmes, users, sessions and the audit trail live

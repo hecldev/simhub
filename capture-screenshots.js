@@ -40,7 +40,14 @@ async function run() {
     // 1. Capture Login Screen
     console.log('Navigating to SimHub login...');
     await page.goto(URL, { waitUntil: 'networkidle2' });
+    // The rhythm strip draws once over 2.4s and its end dot fades in after;
+    // wait for both so the capture shows the whole trace.
+    await page.waitForFunction(() => {
+      const blip = document.querySelector('.rhythm-blip');
+      return !blip || getComputedStyle(blip).opacity === '1';
+    }, { timeout: 8000 }).catch(() => {});
     const loginPath = path.join(SCREENSHOTS_DIR, '01_login_screen.png');
+    await page.mouse.move(2, 2); // no hover state in the capture
     await page.screenshot({ path: loginPath });
     console.log(`📸 Saved Login Screen to: ${loginPath}`);
 
@@ -56,10 +63,11 @@ async function run() {
 
     // Wait for the programme dashboard to render
     await page.waitForSelector('.programme-card', { timeout: 8000 });
-    await new Promise(r => setTimeout(r, 4000)); // let the welcome toast clear
+    await new Promise(r => setTimeout(r, 4000)); // let the hero trace finish drawing
 
     // Capture Dashboard (programmes)
     const dashboardPath = path.join(SCREENSHOTS_DIR, '02_dashboard.png');
+    await page.mouse.move(2, 2); // no hover state in the capture
     await page.screenshot({ path: dashboardPath });
     console.log(`📸 Saved Dashboard to: ${dashboardPath}`);
 
@@ -70,6 +78,7 @@ async function run() {
     await page.waitForSelector('#view-programme.active .scenario-card', { timeout: 5000 });
     await new Promise(r => setTimeout(r, 600));
     const programmePath = path.join(SCREENSHOTS_DIR, '03_programme.png');
+    await page.mouse.move(2, 2); // no hover state in the capture
     await page.screenshot({ path: programmePath });
     console.log(`📸 Saved Programme view to: ${programmePath}`);
 
@@ -80,6 +89,7 @@ async function run() {
     await page.waitForSelector('#view-scenario-detail.active', { timeout: 5000 });
     await new Promise(r => setTimeout(r, 800));
     const detailsPath = path.join(SCREENSHOTS_DIR, '04_details.png');
+    await page.mouse.move(2, 2); // no hover state in the capture
     await page.screenshot({ path: detailsPath });
     console.log(`📸 Saved Details view to: ${detailsPath}`);
 
@@ -89,6 +99,7 @@ async function run() {
     await page.waitForSelector('#admin-users-tbody tr', { timeout: 5000 });
     await new Promise(r => setTimeout(r, 600));
     const usersPath = path.join(SCREENSHOTS_DIR, '05_users.png');
+    await page.mouse.move(2, 2); // no hover state in the capture
     await page.screenshot({ path: usersPath });
     console.log(`📸 Saved Users view to: ${usersPath}`);
 
@@ -98,6 +109,7 @@ async function run() {
     await page.waitForSelector('#view-scenario-form.active', { timeout: 5000 });
     await new Promise(r => setTimeout(r, 600));
     const editorPath = path.join(SCREENSHOTS_DIR, '06_editor.png');
+    await page.mouse.move(2, 2); // no hover state in the capture
     await page.screenshot({ path: editorPath });
     console.log(`📸 Saved Scenario Editor to: ${editorPath}`);
 

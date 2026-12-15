@@ -10,7 +10,8 @@
 
 services:
   simhub:
-    image: ghcr.io/hecldev/simhub:latest
+    # Newest 0.10.x release; see ../compose.yaml for choosing a version.
+    image: ghcr.io/hecldev/simhub:0.10
     # build: ..
     container_name: simhub
     restart: unless-stopped
@@ -34,7 +35,20 @@ services:
       SIMHUB_SESSION_MAX_HOURS: ${SIMHUB_SESSION_MAX_HOURS:-12}
       # Optional first administrator (otherwise use the setup code in the log).
       SIMHUB_ADMIN_EMAIL: ${SIMHUB_ADMIN_EMAIL:-}
+      # Off for a reachable server: the default admin@simhub.local account's
+      # password is published in the README, so whoever signed in first
+      # would own a new install. The setup code (above) is used instead.
+      SIMHUB_SEED_DEFAULT_ADMIN: ${SIMHUB_SEED_DEFAULT_ADMIN:-0}
       SIMHUB_ADMIN_PASSWORD_FILE: ${SIMHUB_ADMIN_PASSWORD_FILE:-}
+      # Optional Umami analytics: off unless URL and website id are set
+      # (see .env.example and docs/data-flows.md).
+      SIMHUB_UMAMI_URL: ${SIMHUB_UMAMI_URL:-}
+      SIMHUB_UMAMI_WEBSITE_ID: ${SIMHUB_UMAMI_WEBSITE_ID:-}
+      SIMHUB_UMAMI_SCRIPT_URL: ${SIMHUB_UMAMI_SCRIPT_URL:-}
+      SIMHUB_UMAMI_API_URL: ${SIMHUB_UMAMI_API_URL:-}
+      SIMHUB_UMAMI_API_KEY_FILE: ${SIMHUB_UMAMI_API_KEY_FILE:-}
+      SIMHUB_UMAMI_USERNAME: ${SIMHUB_UMAMI_USERNAME:-}
+      SIMHUB_UMAMI_PASSWORD_FILE: ${SIMHUB_UMAMI_PASSWORD_FILE:-}
     volumes:
       - simhub-data:/app/data
     networks: [internal]

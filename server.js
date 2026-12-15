@@ -9,6 +9,10 @@ const rules = require('./public/js/rules.js');
 const insightsModel = require('./public/js/insights-model.js');
 const { createAuditLog, verifyAuditDir } = require('./lib/audit');
 const totp = require('./lib/totp');
+const { buildInfo } = require('./lib/version');
+const umami = require('./lib/umami');
+// Worked out once: which version and build this process is running.
+const BUILD = buildInfo();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -173,18 +177,32 @@ app.use((req, res, next) => {
   res.status(403).json({ error: 'SimHub only accepts HTTPS connections.' });
 });
 
+// Umami analytics (optional; lib/umami.js). A half-made or malformed
+// configuration stops the server rather than quietly tracking nothing.
+let UMAMI;
+try {
+  UMAMI = umami.loadConfig(process.env, secretFromEnv);
+} catch (err) {
+  console.error(`FATAL: ${err.message}`);
+  process.exit(1);
+}
+const UMAMI_CLIENT = UMAMI.api ? umami.createClient(UMAMI) : null;
+const UMAMI_CSP = umami.cspSources(UMAMI);
+
 // Content Security Policy. Scripts, styles, fonts and connections are
 // same-origin only: every library is served from public/vendor, and no
 // page uses inline script or inline event handlers. Inline style attributes
 // are still allowed (the UI sets them for layout). Violations are reported
-// to /api/csp-report and recorded in the audit trail.
+// to /api/csp-report and recorded in the audit trail. The one exception is
+// Umami, when configured: its tracker's origin may load the tracker script
+// and the page may send page views to it.
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  ["script-src 'self'", ...UMAMI_CSP.script].join(' '),
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  "connect-src 'self'",
+  ["connect-src 'self'", ...UMAMI_CSP.connect].join(' '),
   "worker-src 'self' blob:",
   "frame-src 'self' blob:",
   "object-src 'none'",
@@ -235,7 +253,14 @@ app.use('/api', (req, res, next) => {
 const jsonDefault = express.json({ limit: '2mb' });
 const jsonLarge = express.json({ limit: '50mb' });
 app.use((req, res, next) => {
-  (req.path === '/api/backup/import' || req.path.startsWith('/api/import/iris') ? jsonLarge : jsonDefault)(req, res, next);
+  (req.path === '/api/backup/import' || req.path.startsWith('/api/import/iris') ? jsonLarge : jsonDefault)(req, res, (err) => {
+    // Express 5 leaves req.body undefined when nothing was parsed (no body, or
+    // not JSON). Handlers read fields off it, so an empty object turns such a
+    // request into a plain 400 instead of a 500. The raw upload parsers still
+    // run afterwards and replace it with the bytes.
+    if (!err && req.body === undefined) req.body = {};
+    next(err);
+  });
 });
 // Asset versioning. The page asks for its stylesheets and scripts with
 // "?v=<build>", a hash of their contents taken at startup, so after an
@@ -255,7 +280,8 @@ const ASSET_VERSION = (() => {
 const versionAssets = (text) => text
   .replace(/(["'(])((?:css|js)\/[\w.-]+\.(?:css|js))(["')])/g, `$1$2?v=${ASSET_VERSION}$3`)
   .replace(/url\("([\w.-]+\.css)"\)/g, `url("$1?v=${ASSET_VERSION}")`);
-const INDEX_HTML = versionAssets(fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8'));
+const INDEX_HTML = versionAssets(fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8'))
+  .replace('</head>', `${umami.trackerTag(UMAMI)}</head>`);
 const STYLE_CSS = versionAssets(fs.readFileSync(path.join(PUBLIC_DIR, 'css', 'style.css'), 'utf8'));
 
 function sendIndex(res) {
@@ -829,14 +855,14 @@ function authenticate(req, res, next) {
   // passwords), or that policy requires to enrol in MFA, may only complete
   // that step: everything else is blocked server-side.
   if (session.user.mustChangePassword &&
-      !['/api/me', '/api/me/password', '/api/logout'].includes(req.path)) {
+      !['/api/me', '/api/me/password', '/api/version', '/api/logout'].includes(req.path)) {
     return res.status(403).json({
       error: 'You must change your password before continuing.',
       mustChangePassword: true
     });
   }
   if (session.user.mfaEnrolRequired && !session.user.mustChangePassword &&
-      !['/api/me', '/api/me/mfa', '/api/me/mfa/setup', '/api/me/mfa/enable', '/api/logout'].includes(req.path)) {
+      !['/api/me', '/api/me/mfa', '/api/me/mfa/setup', '/api/me/mfa/enable', '/api/version', '/api/logout'].includes(req.path)) {
     return res.status(403).json({
       error: 'Set up two-step sign-in before continuing.',
       mfaEnrolRequired: true
@@ -931,6 +957,34 @@ function readScenario(scenarioId) {
   return fs.existsSync(filePath) ? readJsonSafe(filePath) : null;
 }
 
+// Every live scenario, parsed. List pages call this on every load, so parsed
+// files are kept and reused while unchanged: a stat per file instead of a
+// read and parse. The key includes the inode, which writeJsonAtomic's rename
+// always changes, so saves, restores and seeding are picked up at once.
+// The objects are shared between requests: read them, never modify them
+// (readScenario gives a private copy to change).
+const scenarioCache = new Map(); // file name -> { key, data }
+function allScenarios() {
+  const out = [];
+  const seen = new Set();
+  for (const file of fs.readdirSync(SCENARIOS_DIR)) {
+    if (!file.endsWith('.json')) continue;
+    const full = path.join(SCENARIOS_DIR, file);
+    let st;
+    try { st = fs.statSync(full); } catch { continue; } // deleted meanwhile
+    seen.add(file);
+    const key = `${st.ino}:${st.size}:${st.mtimeMs}`;
+    let entry = scenarioCache.get(file);
+    if (!entry || entry.key !== key) {
+      entry = { key, data: readJsonSafe(full) };
+      scenarioCache.set(file, entry);
+    }
+    if (entry.data) out.push(entry.data);
+  }
+  for (const file of scenarioCache.keys()) if (!seen.has(file)) scenarioCache.delete(file);
+  return out;
+}
+
 function isDraft(scenario) {
   return !!(scenario && scenario.review && scenario.review.status === 'draft');
 }
@@ -951,11 +1005,26 @@ function takeClientScenario(body) {
   const scenario = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
   const programmeId = scenario.programmeId;
   const saveAs = scenario.saveAs;
+  // The updatedAt of the copy the client edited (null for a scenario never
+  // stamped), or undefined when the client doesn't say (scripts, older pages).
+  const hasBase = Object.prototype.hasOwnProperty.call(scenario, 'baseUpdatedAt');
+  const baseUpdatedAt = hasBase ? (scenario.baseUpdatedAt || null) : undefined;
   delete scenario.programmeId;
   delete scenario.saveAs;
+  delete scenario.baseUpdatedAt;
   SERVER_OWNED_FIELDS.forEach(field => delete scenario[field]);
   rules.normaliseDebrief(scenario); // a PEARLS-shaped debrief from an older client
-  return { scenario, programmeId, saveAs };
+  return { scenario, programmeId, saveAs, baseUpdatedAt };
+}
+
+// Every write of a live scenario goes through here, so updatedAt always
+// marks its latest save. Stamps strictly increase, even for two saves in the
+// same millisecond, so no two saves can ever share a version.
+let lastScenarioStamp = 0;
+function writeScenarioFile(filePath, scenario) {
+  lastScenarioStamp = Math.max(Date.now(), lastScenarioStamp + 1);
+  scenario.updatedAt = new Date(lastScenarioStamp).toISOString();
+  writeJsonAtomic(filePath, scenario);
 }
 
 // Schema errors plus the cross-field rules (review dates, timings), each as
@@ -1033,6 +1102,15 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });
 });
 
+// Which version of SimHub is running, for the menu under the user's name and
+// the guide's "About this version". Signed-in users only: the exact version
+// would help someone outside match the server to published vulnerabilities,
+// so /api/health above deliberately leaves it out. Allowed even before a
+// provisional password is changed or two-step sign-in is set up.
+app.get('/api/version', authenticate, (req, res) => {
+  res.json(BUILD);
+});
+
 // --- AUTH ENDPOINTS ---
 
 // Sign-in finishes here once the password (and MFA code, if any) checks out.
@@ -1066,6 +1144,13 @@ function completeSignIn(req, res, user, { method }) {
 const MFA_PENDING = new Map();
 const MFA_PENDING_MS = 5 * 60 * 1000;
 const MFA_MAX_ATTEMPTS = 5;
+
+// Wrong second-factor codes are also counted per account, whichever address
+// they come from, so a six-digit code can't be guessed by spreading attempts
+// over many sign-ins or many IPs. Shares the password throttle's window/limit.
+function mfaThrottleKey(email) {
+  return `mfa|${String(email).toLowerCase()}`;
+}
 
 app.post('/api/login', async (req, res) => {
   const { email, password } = req.body;
@@ -1102,13 +1187,19 @@ app.post('/api/login', async (req, res) => {
       return res.status(403).json({ error: 'This account still has the default password from an earlier SimHub release, which is no longer accepted. An administrator must set a new password for it.' });
     }
 
-    LOGIN_ATTEMPTS.delete(throttleKey);
-
     if (mfaEnabled(user)) {
+      // The throttle is left in place until the second factor succeeds, so
+      // wrong codes count against it (see /api/login/mfa). Otherwise each
+      // correct password would reset it and buy a fresh set of guesses.
+      if (isLoginThrottled(mfaThrottleKey(user.email))) {
+        audit.record('auth.login_throttled', req, { outcome: 'denied', target: { email: user.email }, details: { reason: 'mfa-failures' } });
+        return res.status(429).json({ error: 'Too many incorrect codes. Please try again later.' });
+      }
       const mfaToken = crypto.randomBytes(32).toString('base64url');
-      MFA_PENDING.set(hashToken(mfaToken), { email: user.email.toLowerCase(), expiresAt: Date.now() + MFA_PENDING_MS, attempts: 0 });
+      MFA_PENDING.set(hashToken(mfaToken), { email: user.email.toLowerCase(), throttleKey, expiresAt: Date.now() + MFA_PENDING_MS, attempts: 0 });
       return res.json({ mfaRequired: true, mfaToken });
     }
+    LOGIN_ATTEMPTS.delete(throttleKey);
     completeSignIn(req, res, user, { method: 'password' });
   } catch (err) {
     res.status(500).json({ error: 'Login failed unexpectedly.' });
@@ -1129,6 +1220,12 @@ app.post('/api/login/mfa', (req, res) => {
     MFA_PENDING.delete(hash);
     return res.status(401).json({ error: 'That sign-in has expired. Enter your email and password again.', restart: true });
   }
+  // Checked here as well as at sign-in: several sign-ins opened before the
+  // limit was reached must not each get their own guesses.
+  if (isLoginThrottled(mfaThrottleKey(pending.email))) {
+    MFA_PENDING.delete(hash);
+    return res.status(429).json({ error: 'Too many incorrect codes. Please try again later.', restart: true });
+  }
 
   let method = null;
   if (recoveryCode) {
@@ -1148,6 +1245,8 @@ app.post('/api/login/mfa', (req, res) => {
 
   if (!method) {
     pending.attempts++;
+    recordLoginFailure(mfaThrottleKey(pending.email));
+    if (pending.throttleKey) recordLoginFailure(pending.throttleKey);
     req.user = { email: user.email, role: user.role };
     audit.record('auth.mfa_failed', req, { outcome: 'failure', details: { attempt: pending.attempts, kind: recoveryCode ? 'recovery-code' : 'totp' } });
     req.user = undefined;
@@ -1159,6 +1258,8 @@ app.post('/api/login/mfa', (req, res) => {
   }
 
   MFA_PENDING.delete(hash);
+  LOGIN_ATTEMPTS.delete(mfaThrottleKey(pending.email));
+  if (pending.throttleKey) LOGIN_ATTEMPTS.delete(pending.throttleKey);
   if (method === 'password+recovery-code') {
     req.user = { email: user.email, role: user.role };
     audit.record('auth.mfa_recovery_code_used', req, { details: { remaining: user.mfa.recoveryCodes.length } });
@@ -1411,6 +1512,23 @@ app.post('/api/csp-report', express.json({ type: ['application/csp-report', 'app
   res.status(204).end();
 });
 
+// --- ANALYTICS (Admins) ---
+// Figures from Umami, read server-side so its credentials never reach a
+// browser. ?range=24h|7d|30d|90d, ?tz= the browser's timezone for the series.
+
+app.get('/api/analytics', authenticate, requireAdmin, async (req, res) => {
+  const status = { configured: false, tracking: UMAMI.enabled, api: Boolean(UMAMI_CLIENT) };
+  if (!UMAMI_CLIENT) return res.json(status);
+  const range = umami.RANGES[req.query.range] ? String(req.query.range) : '7d';
+  const timeZone = umami.validTimeZone(req.query.tz) || 'UTC';
+  try {
+    res.json({ ...status, ...(await UMAMI_CLIENT.summary({ range, timeZone })) });
+  } catch (err) {
+    console.error('Analytics:', err.message);
+    res.status(502).json({ error: err instanceof umami.UmamiError ? err.message : 'Couldn\'t load analytics from Umami.' });
+  }
+});
+
 // --- AUDIT LOG (Admins) ---
 
 app.get('/api/audit', authenticate, requireAdmin, (req, res) => {
@@ -1439,11 +1557,7 @@ app.get('/api/audit/verify', authenticate, requireAdmin, (req, res) => {
 app.get('/api/scenarios', authenticate, (req, res) => {
   try {
     const liveUser = getLiveUser(req);
-    const files = fs.readdirSync(SCENARIOS_DIR);
-    const scenarios = files
-      .filter(file => file.endsWith('.json'))
-      .map(file => readJsonSafe(path.join(SCENARIOS_DIR, file)))
-      .filter(Boolean)
+    const scenarios = allScenarios()
       // Drafts are only listed for people who can edit (and so review) them.
       .filter(data => !isDraft(data) || userCanEditScenario(liveUser, data.id))
       .map(data => {
@@ -1470,6 +1584,8 @@ app.get('/api/scenarios', authenticate, (req, res) => {
           // draft / incomplete / ready, and what's missing for "ready".
           state: rules.scenarioState(data),
           missing: rules.readiness(data).missing.map(m => m.label),
+          // Each editor step's state (complete / partial / empty), in order.
+          sections: rules.sectionStatus(data).map(x => x.state),
           review: data.review || null
         };
       });
@@ -1485,10 +1601,7 @@ app.get('/api/scenarios', authenticate, (req, res) => {
 app.get('/api/insights', authenticate, (req, res) => {
   try {
     const liveUser = getLiveUser(req);
-    const scenarios = fs.readdirSync(SCENARIOS_DIR)
-      .filter(file => file.endsWith('.json'))
-      .map(file => readJsonSafe(path.join(SCENARIOS_DIR, file)))
-      .filter(Boolean)
+    const scenarios = allScenarios()
       .filter(data => !isDraft(data) || userCanEditScenario(liveUser, data.id))
       .map(data => insightsModel.facts(data, rules));
     res.json({ today: todayIso(), scenarios });
@@ -1615,7 +1728,7 @@ app.post('/api/scenarios', authenticate, (req, res) => {
   }
 
   try {
-    writeJsonAtomic(filePath, scenario);
+    writeScenarioFile(filePath, scenario);
     if (targetProgrammeId) addScenarioToProgramme(targetProgrammeId, scenario.id);
     res.status(201).json(scenario);
   } catch (err) {
@@ -1629,7 +1742,7 @@ app.put('/api/scenarios/:id', authenticate, requireScenarioAccess, (req, res) =>
   if (!isValidId(scenarioId)) {
     return res.status(400).json({ error: 'Invalid scenario id.' });
   }
-  const { scenario, saveAs } = takeClientScenario(req.body); // programmeId is a create-only hint
+  const { scenario, saveAs, baseUpdatedAt } = takeClientScenario(req.body); // programmeId is a create-only hint
   const filePath = path.join(SCENARIOS_DIR, `${scenarioId}.json`);
 
   if (!fs.existsSync(filePath)) {
@@ -1638,6 +1751,15 @@ app.put('/api/scenarios/:id', authenticate, requireScenarioAccess, (req, res) =>
   const existing = readJsonSafe(filePath);
   if (!existing) {
     return res.status(500).json({ error: 'Failed to read scenario file' });
+  }
+  // Refuse a save made to an out-of-date copy: it would silently undo what
+  // was saved in between (including reviews recorded on the Reviews page).
+  if (baseUpdatedAt !== undefined && baseUpdatedAt !== (existing.updatedAt || null)) {
+    return res.status(409).json({
+      error: 'This scenario was changed by someone else after you opened it. Your changes haven’t been saved: copy anything you need, then reload the scenario to see the latest version.',
+      conflict: true,
+      updatedAt: existing.updatedAt || null
+    });
   }
   if (req.apiKey && !isDraft(existing)) {
     return res.status(403).json({ error: 'API keys can only change draft scenarios. Approved scenarios are edited in SimHub.' });
@@ -1681,7 +1803,7 @@ app.put('/api/scenarios/:id', authenticate, requireScenarioAccess, (req, res) =>
 
   try {
     snapshotIfVersionChanged(existing, scenario, req.user);
-    writeJsonAtomic(filePath, scenario);
+    writeScenarioFile(filePath, scenario);
     if (joinProgramme && existingProgrammeIds().has(joinProgramme)) addScenarioToProgramme(joinProgramme, scenarioId);
     res.json(scenario);
   } catch (err) {
@@ -1746,7 +1868,7 @@ app.post('/api/scenarios/:id/approve', authenticate, requireScenarioAccess, (req
     { version: scenario.version || '1.0', date: todayIso(), author: approver, change: 'Reviewed and approved for use.' }
   ];
   try {
-    writeJsonAtomic(path.join(SCENARIOS_DIR, `${scenarioId}.json`), scenario);
+    writeScenarioFile(path.join(SCENARIOS_DIR, `${scenarioId}.json`), scenario);
     const intended = scenario.review.intendedProgrammeId;
     if (intended && existingProgrammeIds().has(intended)) addScenarioToProgramme(intended, scenarioId);
     res.json(scenario);
@@ -1827,7 +1949,7 @@ app.post('/api/scenarios/:id/duplicate', authenticate, (req, res) => {
     delete copy.review;
   }
   try {
-    writeJsonAtomic(path.join(SCENARIOS_DIR, `${copy.id}.json`), copy);
+    writeScenarioFile(path.join(SCENARIOS_DIR, `${copy.id}.json`), copy);
     if (includeFiles && fs.existsSync(sourceFiles)) fs.cpSync(sourceFiles, copyFiles, { recursive: true });
     if (programmeId && !isDraft(copy)) addScenarioToProgramme(programmeId, copy.id);
     res.status(201).json(copy);
@@ -1984,7 +2106,7 @@ function loadEditableScenarios(req, res, ids) {
 }
 
 function writeScenarios(items) {
-  items.forEach(({ filePath, scenario }) => writeJsonAtomic(filePath, scenario));
+  items.forEach(({ filePath, scenario }) => writeScenarioFile(filePath, scenario));
 }
 
 // Record a review: sets the last reviewed date, who reviewed it and the next
@@ -2362,9 +2484,12 @@ app.post('/api/scenarios/:id/files/:fileId/transfer', authenticate, (req, res) =
 // can view a scenario can export it. Importing a .thx creates a draft.
 
 const lleap = require('./exporters/laerdal-lleap');
-const { createZip } = require('./exporters/zip');
+const { ZipWriter } = require('./exporters/zip');
 const MAX_BULK_EXPORT = 200;
-const MAX_BULK_BYTES = 1024 * 1024 * 1024;
+// The bulk export streams one theme at a time, so memory stays at about one
+// theme whatever this is; the cap bounds download size and build time.
+// Override with SIMHUB_MAX_BULK_EXPORT_MB.
+const MAX_BULK_BYTES = (Number(process.env.SIMHUB_MAX_BULK_EXPORT_MB) > 0 ? Number(process.env.SIMHUB_MAX_BULK_EXPORT_MB) : 500) * 1024 * 1024;
 const MAX_IMPORT_BYTES = 200 * 1024 * 1024;
 
 // The scenario's attached files with their content, for the Labs folder.
@@ -2415,20 +2540,47 @@ const csvCell = (v) => {
   return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
 };
 
+// Total size of the files a theme would carry in its Labs folder.
+function labFileBytes(scenarioId) {
+  let total = 0;
+  for (const file of readManifest(scenarioId)) {
+    if (!lleap.LAB_TYPES.includes(file.type)) continue;
+    try { total += fs.statSync(fileBlobPath(scenarioId, file)).size; } catch { /* missing blob: not exported */ }
+  }
+  return total;
+}
+
+// Write a chunk, waiting for the client to catch up when the socket's buffer
+// is full. Resolves false if the client has gone away.
+function writeChunk(res, chunk) {
+  if (res.destroyed) return Promise.resolve(false);
+  if (res.write(chunk)) return Promise.resolve(true);
+  return new Promise(resolve => {
+    const done = (ok) => { res.off('drain', onDrain); res.off('close', onClose); resolve(ok); };
+    const onDrain = () => done(true);
+    const onClose = () => done(false);
+    res.on('drain', onDrain);
+    res.on('close', onClose);
+  });
+}
+
 // Body: { scenarioIds: [id], versions?: { [id]: seq } }. Scenarios that can't
 // be exported are listed in the manifest, not silently dropped.
-app.post('/api/export/lleap', authenticate, (req, res) => {
+//
+// Two passes so memory stays at about one theme: the first resolves each
+// scenario, checks it can export and estimates its size from the files on
+// disk (refusing an oversized export before anything is sent); the second
+// builds each theme, streams it into the ZIP and lets it go.
+app.post('/api/export/lleap', authenticate, async (req, res) => {
   const ids = Array.isArray(req.body?.scenarioIds) ? [...new Set(req.body.scenarioIds.map(String))] : [];
   const versions = req.body?.versions && typeof req.body.versions === 'object' ? req.body.versions : {};
   if (!ids.length) return res.status(400).json({ error: 'Choose at least one scenario to export.' });
   if (ids.length > MAX_BULK_EXPORT) return res.status(400).json({ error: `Export up to ${MAX_BULK_EXPORT} scenarios at a time.` });
 
   const liveUser = getLiveUser(req);
-  const entries = [];
   const rows = [['File', 'Code', 'Title', 'Version', 'Phases', 'Exported', 'Notes']];
-  const used = new Set();
-  let total = 0;
-  const now = new Date();
+  const ready = [];
+  let estimate = 0;
   for (const id of ids) {
     const live = readScenario(id);
     if (!live || (isDraft(live) && !userCanEditScenario(liveUser, id))) {
@@ -2442,34 +2594,70 @@ app.post('/api/export/lleap', authenticate, (req, res) => {
       continue;
     }
     const scenario = snap ? { ...snap.scenario, id } : live;
-    try {
-      const theme = lleap.buildTheme(scenario, scenarioAttachments(id), { ...exportMeta(req, scenario, seq), exportedAt: now });
-      let name = theme.fileName;
-      for (let n = 2; used.has(name.toLowerCase()); n++) name = theme.fileName.replace(/\.thx$/, ` (${n}).thx`);
-      used.add(name.toLowerCase());
-      total += theme.buffer.length;
-      if (total > MAX_BULK_BYTES) return res.status(413).json({ error: 'The export is over 1 GB. Export fewer scenarios at a time.' });
-      entries.push({ name, data: theme.buffer, date: now, store: true });
-      const notes = theme.problems.map(p => p.message);
-      if (theme.skippedFiles.length) notes.push(`Not included (LLEAP shows only PDF, PNG and JPEG): ${theme.skippedFiles.join(', ')}`);
-      rows.push([name, scenario.code, scenario.title, versionLabel(scenario), (scenario.progression || []).length, 'Yes', notes.join(' ')]);
-    } catch (err) {
-      rows.push(['', scenario.code, scenario.title, versionLabel(scenario), (scenario.progression || []).length, 'No', (err.problems || [{ message: err.message }]).filter(p => p.level !== 'warning').map(p => p.message).join(' ')]);
+    const errors = lleap.exportProblems(scenario).filter(p => p.level === 'error');
+    if (errors.length) {
+      rows.push(['', scenario.code, scenario.title, versionLabel(scenario), (scenario.progression || []).length, 'No', errors.map(p => p.message).join(' ')]);
+      continue;
     }
+    estimate += lleap.estimateThemeBytes(scenario, labFileBytes(id));
+    ready.push({ id, seq, scenario, row: rows.push(null) - 1 });
   }
-  if (!entries.length) {
+  if (!ready.length) {
     return res.status(409).json({ error: 'None of the chosen scenarios could be exported.', rows: rows.slice(1) });
   }
-  // UTF-8 BOM so Excel reads names with accents correctly.
-  entries.push({ name: 'manifest.csv', data: '\ufeff' + rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n', date: now });
+  if (estimate > MAX_BULK_BYTES) {
+    const mb = (n) => Math.ceil(n / (1024 * 1024));
+    return res.status(413).json({ error: `The export would be about ${mb(estimate)} MB, over the ${mb(MAX_BULK_BYTES)} MB limit. Export fewer scenarios at a time.` });
+  }
+
+  const now = new Date();
   const stamp = todayIso();
   res.setHeader('Content-Type', 'application/zip');
   res.setHeader('Content-Disposition', attachmentHeader(`SimHub LLEAP themes ${stamp}.zip`));
   res.setHeader('Cache-Control', 'private, no-store');
-  res.setHeader('X-Export-Count', String(entries.length - 1));
-  res.setHeader('X-Export-Skipped', String(rows.length - 1 - (entries.length - 1)));
-  audit.record('export.lleap_bulk', req, { target: { scenarioIds: ids }, details: { exported: entries.length - 1, bytes: total } });
-  res.send(createZip(entries));
+  res.setHeader('X-Export-Count', String(ready.length));
+  res.setHeader('X-Export-Skipped', String(ids.length - ready.length));
+
+  const zip = new ZipWriter();
+  const used = new Set();
+  let exported = 0;
+  let total = 0;
+  try {
+    for (const item of ready) {
+      const { id, seq, scenario } = item;
+      let parts;
+      try {
+        const theme = lleap.buildTheme(scenario, scenarioAttachments(id), { ...exportMeta(req, scenario, seq), exportedAt: now });
+        let name = theme.fileName;
+        for (let n = 2; used.has(name.toLowerCase()); n++) name = theme.fileName.replace(/\.thx$/, ` (${n}).thx`);
+        used.add(name.toLowerCase());
+        parts = zip.add({ name, data: theme.buffer, date: now, store: true });
+        total += theme.buffer.length;
+        exported++;
+        const notes = theme.problems.map(p => p.message);
+        if (theme.skippedFiles.length) notes.push(`Not included (LLEAP shows only PDF, PNG and JPEG): ${theme.skippedFiles.join(', ')}`);
+        rows[item.row] = [name, scenario.code, scenario.title, versionLabel(scenario), (scenario.progression || []).length, 'Yes', notes.join(' ')];
+      } catch (err) {
+        // Checked in the first pass, so only something unexpected lands here;
+        // the manifest (written last) records it.
+        rows[item.row] = ['', scenario.code, scenario.title, versionLabel(scenario), (scenario.progression || []).length, 'No', (err.problems || [{ message: err.message }]).filter(p => p.level !== 'warning').map(p => p.message).join(' ')];
+        continue;
+      }
+      for (const part of parts) if (!await writeChunk(res, part)) return;
+    }
+    // UTF-8 BOM so Excel reads names with accents correctly.
+    const manifest = '\ufeff' + rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+    for (const part of [...zip.add({ name: 'manifest.csv', data: manifest, date: now }), ...zip.finish()]) {
+      if (!await writeChunk(res, part)) return;
+    }
+    res.end();
+    audit.record('export.lleap_bulk', req, { target: { scenarioIds: ids }, details: { exported, bytes: total } });
+  } catch (err) {
+    // Headers (and maybe part of the ZIP) are already sent; cut the download
+    // short so the client sees a failure rather than a truncated ZIP.
+    console.error('LLEAP bulk export failed:', err);
+    res.destroy(err);
+  }
 });
 
 const rawImport = express.raw({ type: () => true, limit: MAX_IMPORT_BYTES });
@@ -2543,7 +2731,7 @@ function commitImportedScenario(req, res, { scenario, attachments, notes, progra
       files.forEach(f => fs.writeFileSync(fileBlobPath(scenario.id, f.file), f.data));
       writeManifest(scenario.id, files.map(f => f.file));
     }
-    writeJsonAtomic(path.join(SCENARIOS_DIR, `${scenario.id}.json`), scenario);
+    writeScenarioFile(path.join(SCENARIOS_DIR, `${scenario.id}.json`), scenario);
     audit.record(auditEvent, req, { target: { scenarioId: scenario.id, code: scenario.code }, details: { files: files.length, ...extraDetails } });
     res.status(201).json({ scenario: { id: scenario.id, code: scenario.code, title: scenario.title }, files: files.length, notes });
   } catch (err) {
@@ -2577,10 +2765,8 @@ function cleanIrisPages(pages) {
 // Every live scenario's code (upper-cased) with its id and title.
 function existingScenarioCodes() {
   const map = new Map();
-  for (const file of fs.readdirSync(SCENARIOS_DIR)) {
-    if (!file.endsWith('.json')) continue;
-    const data = readJsonSafe(path.join(SCENARIOS_DIR, file));
-    if (data && data.code) map.set(String(data.code).toUpperCase(), { id: data.id, code: data.code, title: data.title || '' });
+  for (const data of allScenarios()) {
+    if (data.code) map.set(String(data.code).toUpperCase(), { id: data.id, code: data.code, title: data.title || '' });
   }
   return map;
 }
@@ -2813,6 +2999,58 @@ app.delete('/api/categories/:id', authenticate, requireAdmin, (req, res) => {
 });
 
 
+// --- SESSION CHECKLISTS ---
+// Prompting questions for faculty on the day (lib/checklists.js). Everyone
+// signed in can read them; Admins edit them. Until an Admin saves a change
+// the built-in defaults are served and nothing is written.
+
+const checklistLib = require('./lib/checklists');
+const CHECKLISTS_FILE = path.join(DATA_DIR, 'checklists.json');
+
+function loadChecklists() {
+  if (fs.existsSync(CHECKLISTS_FILE)) {
+    const saved = readJsonSafe(CHECKLISTS_FILE);
+    const { value } = checklistLib.normaliseChecklists(saved);
+    if (value) return { ...value, updatedAt: saved.updatedAt || null, updatedBy: saved.updatedBy || null, custom: true };
+  }
+  return { ...checklistLib.defaultChecklists(), updatedAt: null, updatedBy: null, custom: false };
+}
+
+app.get('/api/checklists', authenticate, (req, res) => {
+  res.json(loadChecklists());
+});
+
+// Replace the checklists. `baseUpdatedAt` is the version the editor started
+// from: if someone else saved since, the save is refused rather than lost.
+app.put('/api/checklists', authenticate, requireAdmin, (req, res) => {
+  const current = loadChecklists();
+  if ((req.body.baseUpdatedAt || null) !== current.updatedAt) {
+    return res.status(409).json({ error: 'Someone else changed the checklists while you were editing. Reload to see their version.', conflict: true });
+  }
+  const { value, error } = checklistLib.normaliseChecklists(req.body);
+  if (error) return res.status(400).json({ error });
+  const saved = { ...value, updatedAt: new Date().toISOString(), updatedBy: req.user.name || req.user.email };
+  try {
+    writeJsonAtomic(CHECKLISTS_FILE, saved);
+    const questions = value.lists.reduce((n, l) => n + l.groups.reduce((m, g) => m + g.items.length, 0), 0);
+    audit.record('checklists.update', req, { details: { lists: value.lists.length, questions } });
+    res.json({ ...saved, custom: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to save the checklists: ' + err.message });
+  }
+});
+
+// Go back to the original wording.
+app.delete('/api/checklists', authenticate, requireAdmin, (req, res) => {
+  try {
+    if (fs.existsSync(CHECKLISTS_FILE)) fs.unlinkSync(CHECKLISTS_FILE);
+    audit.record('checklists.reset', req, {});
+    res.json(loadChecklists());
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to restore the checklists: ' + err.message });
+  }
+});
+
 // --- PROGRAMMES ENDPOINTS ---
 
 // List programmes
@@ -2848,6 +3086,13 @@ app.post('/api/programmes', authenticate, requireAdmin, (req, res) => {
   if (categoryError) return res.status(400).json({ error: categoryError });
 
   const filePath = path.join(PROGRAMMES_DIR, `${prog.id}.json`);
+  // Creating never silently replaces a programme (and its scenario list).
+  // Scripts that rebuild fixed programmes, like the test suites, opt in with
+  // ?replace=true; everyone else edits with PUT.
+  const replace = req.query.replace === 'true' || req.query.replace === '1';
+  if (fs.existsSync(filePath) && !replace) {
+    return res.status(409).json({ error: 'A programme with that id already exists.' });
+  }
 
   try {
     writeJsonAtomic(filePath, prog);
@@ -2962,7 +3207,20 @@ app.delete('/api/programmes/:id', authenticate, requireAdmin, (req, res) => {
   try {
     const prog = readJsonSafe(filePath);
     fs.unlinkSync(filePath);
-    audit.record('programme.delete', req, { target: { programmeId: progId, name: prog?.name || null } });
+    // Drop the programme from Editors' allocations, so a programme created
+    // later under the same id doesn't quietly hand them edit rights again.
+    const unallocated = [];
+    for (const u of Object.values(USERS)) {
+      if (Array.isArray(u.programmeIds) && u.programmeIds.includes(progId)) {
+        u.programmeIds = u.programmeIds.filter(id => id !== progId);
+        unallocated.push(u.email);
+      }
+    }
+    if (unallocated.length) {
+      saveUsers();
+      unallocated.forEach(email => updateSessionsFor(email.toLowerCase(), { programmeIds: USERS[email.toLowerCase()].programmeIds }));
+    }
+    audit.record('programme.delete', req, { target: { programmeId: progId, name: prog?.name || null }, details: unallocated.length ? { editorsUnallocated: unallocated } : null });
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete programme: ' + err.message });
@@ -3288,7 +3546,13 @@ app.post('/api/users/bulk', authenticate, requireAdmin, (req, res) => {
         // Bulk role changes can't carry per-user allocations; clear them when
         // the target is no longer an Editor so stale grants don't linger.
         if (role !== 'Editor') USERS[email].programmeIds = [];
-        updateSessionsFor(email, { role, programmeIds: USERS[email].programmeIds || [] });
+        // As for a single-user edit: a new Admin under an "admins" MFA policy
+        // must enrol before doing anything else.
+        updateSessionsFor(email, {
+          role,
+          programmeIds: USERS[email].programmeIds || [],
+          mfaEnrolRequired: mfaRequiredFor(USERS[email]) && !mfaEnabled(USERS[email])
+        });
       }
     });
     if (targets.length > 0) {
@@ -3414,7 +3678,7 @@ app.post('/api/recycle-bin/:id/restore', authenticate, requireAdmin, (req, res) 
     delete data.deletedAt;
     rules.normaliseDebrief(data);
 
-    writeJsonAtomic(filePath, data);
+    writeScenarioFile(filePath, data);
     fs.unlinkSync(binPath);
     audit.record('scenario.restore', req, { target: { scenarioId, code: data.code, title: data.title } });
 
@@ -3455,11 +3719,7 @@ app.delete('/api/recycle-bin/:id', authenticate, requireAdmin, (req, res) => {
 // Export backups
 app.get('/api/backup/export', authenticate, requireAdmin, (req, res) => {
   try {
-    const files = fs.readdirSync(SCENARIOS_DIR);
-    const scenarios = files
-      .filter(file => file.endsWith('.json'))
-      .map(file => readJsonSafe(path.join(SCENARIOS_DIR, file)))
-      .filter(Boolean);
+    const scenarios = allScenarios();
 
     const backup = {
       source: 'SimHub',
@@ -3498,7 +3758,7 @@ app.post('/api/backup/import', authenticate, requireAdmin, (req, res) => {
         }
         const filePath = path.join(SCENARIOS_DIR, `${scenario.id}.json`);
         rules.normaliseDebrief(scenario);
-        writeJsonAtomic(filePath, scenario);
+        writeScenarioFile(filePath, scenario);
         importCount++;
       }
     });
@@ -3514,10 +3774,11 @@ app.post('/api/backup/import', authenticate, requireAdmin, (req, res) => {
 
 // Serve Single Page Application for any unmatched route.
 // Unknown API paths must return a JSON 404, not the SPA shell.
+// Unknown API paths answer JSON for every method, not Express's HTML page.
+app.all('/api/{*splat}', (req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
+});
 app.get('/{*splat}', (req, res) => {
-  if (req.path.startsWith('/api/')) {
-    return res.status(404).json({ error: 'API endpoint not found.' });
-  }
   sendIndex(res);
 });
 
@@ -3556,8 +3817,8 @@ function migrateLegacyDebriefs() {
 try { migrateLegacyDebriefs(); } catch (err) { console.error('Debrief migration failed:', err.message); }
 
 const server = app.listen(PORT, () => {
-  audit.record('system.start', null, { details: { node: process.version, mfaPolicy: MFA_POLICY, requireHttps: REQUIRE_HTTPS, sessionIdleHours: SESSION_IDLE_MS / 3600000, sessionMaxHours: SESSION_MAX_MS / 3600000, setupRequired: setupRequired() } });
-  console.log(`SimHub Server running on http://localhost:${PORT}`);
+  audit.record('system.start', null, { details: { version: BUILD.display, node: process.version, mfaPolicy: MFA_POLICY, requireHttps: REQUIRE_HTTPS, analytics: UMAMI.enabled ? (UMAMI_CLIENT ? 'tracking+dashboard' : 'tracking') : 'off', sessionIdleHours: SESSION_IDLE_MS / 3600000, sessionMaxHours: SESSION_MAX_MS / 3600000, setupRequired: setupRequired() } });
+  console.log(`SimHub v${BUILD.display} running on http://localhost:${PORT}`);
 });
 
 // Containers and process managers stop the app with SIGTERM/SIGINT: flush

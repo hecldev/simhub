@@ -111,40 +111,52 @@
 
       <nav class="nav-links" aria-label="Main">
         <button class="nav-button active" id="nav-btn-home" data-click="app.navigate" data-arg="dashboard">
-          <i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> Programmes
+          Home
         </button>
-        <button class="nav-button" id="nav-btn-planner" data-click="app.navigate" data-arg="planner">
-          <i class="fa-solid fa-table-columns" aria-hidden="true"></i> Organiser
+        <button class="nav-button" id="nav-btn-library" data-click="components.openProgramme">
+          Library
         </button>
         <button class="nav-button" id="nav-btn-reviews" data-click="app.navigate" data-arg="reviews">
-          <i class="fa-solid fa-calendar-check" aria-hidden="true"></i> Reviews
+          Reviews
         </button>
         <button class="nav-button" id="nav-btn-insights" data-click="app.navigate" data-arg="insights">
-          <i class="fa-solid fa-chart-simple" aria-hidden="true"></i> Insights
+          Insights
         </button>
-        <button class="nav-button admin-only" id="nav-btn-new-scenario" data-click="app.navigate" data-arg="scenario-form-new" style="display: none;">
-          <i class="fa-solid fa-plus" aria-hidden="true"></i> New scenario
-        </button>
-        <button class="nav-button admin-only" id="nav-btn-admin-users" data-click="app.navigate" data-arg="admin-users" style="display: none;">
-          <i class="fa-solid fa-users" aria-hidden="true"></i> Users
+        <button class="nav-button" id="nav-btn-checklists" data-click="app.navigate" data-arg="checklists">
+          Checklists
         </button>
       </nav>
 
       <div class="user-profile">
+        <button type="button" class="icon-btn header-help" id="nav-btn-guide" data-click="guide.openHelp" aria-label="Help with this page" title="Help with this page">
+          <i class="fa-regular fa-circle-question" aria-hidden="true"></i>
+        </button>
+        <!-- The one global action: shown to people who can create scenarios. -->
+        <button type="button" class="btn btn-ink admin-only header-new" id="nav-btn-new-scenario" data-click="app.navigate" data-arg="scenario-form-new" aria-label="New scenario" style="display: none;">
+          <i class="fa-solid fa-plus" aria-hidden="true"></i><span aria-hidden="true">New<span class="header-new-rest"> scenario</span></span>
+        </button>
         <div class="user-menu" id="user-menu">
           <button class="user-chip-btn" id="user-chip" data-click="app.toggleUserMenu" data-pass="event" aria-expanded="false" aria-controls="user-dropdown">
             <span class="user-avatar" id="user-avatar" aria-hidden="true">?</span>
-            <span class="user-chip-name" id="user-display-name">Clinical Faculty</span>
-            <span id="user-display-badge" class="badge badge-readonly">Read-Only</span>
-            <i class="fa-solid fa-chevron-down user-chip-caret" aria-hidden="true"></i>
+            <span class="user-chip-name sr-only" id="user-display-name">Clinical Faculty</span>
           </button>
           <div class="user-dropdown" id="user-dropdown" style="display: none;">
             <div class="user-dropdown-meta">
               <span class="user-dropdown-name" id="user-dropdown-name">Clinical Faculty</span>
               <span class="text-xs muted" id="user-dropdown-email"></span>
+              <span id="user-display-badge" class="badge badge-readonly">Read-Only</span>
             </div>
+            <button type="button" class="user-dropdown-item admin-only" id="nav-btn-admin-users" data-click="app.navigate" data-arg="admin-users" style="display: none;">
+              <i class="fa-solid fa-users" aria-hidden="true"></i> Users
+            </button>
+            <button type="button" class="user-dropdown-item admin-only" id="nav-btn-analytics" data-click="app.navigate" data-arg="analytics" style="display: none;">
+              <i class="fa-solid fa-chart-line" aria-hidden="true"></i> Analytics
+            </button>
             <button type="button" class="user-dropdown-item" data-click="app.replayTour">
               <i class="fa-solid fa-compass" aria-hidden="true"></i> Take the tour
+            </button>
+            <button type="button" class="user-dropdown-item" data-click="guide.openHome">
+              <i class="fa-solid fa-book-open" aria-hidden="true"></i> Guide
             </button>
             <button type="button" class="user-dropdown-item" aria-pressed="true" id="slash-shortcut-toggle" data-click="app.toggleSlashShortcut">
               <i class="fa-solid fa-keyboard" aria-hidden="true"></i> <span>Press <kbd>/</kbd> to search</span>
@@ -159,61 +171,92 @@
             <button type="button" class="user-dropdown-item" data-click="app.logout">
               <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i> Sign out
             </button>
+            <div class="user-dropdown-foot">
+              <button type="button" class="user-dropdown-version" id="user-dropdown-version" data-click="guide.openAbout" title="About this version">SimHub</button>
+            </div>
           </div>
         </div>
       </div>
     </header>
+
+    <!-- Phones (below 760px): the main nav moves to a tab bar at the foot of
+         the screen. Only one of the two navs is ever shown. -->
+    <nav class="tab-bar" id="tab-bar" aria-label="Main">
+      <button type="button" class="tab-btn" data-nav="nav-btn-home" data-click="app.navigate" data-arg="dashboard">
+        <i class="fa-solid fa-house" aria-hidden="true"></i><span>Home</span>
+      </button>
+      <button type="button" class="tab-btn" data-nav="nav-btn-library" data-click="components.openProgramme">
+        <i class="fa-solid fa-layer-group" aria-hidden="true"></i><span>Library</span>
+      </button>
+      <button type="button" class="tab-btn" data-nav="nav-btn-reviews" data-click="app.navigate" data-arg="reviews">
+        <i class="fa-solid fa-calendar-check" aria-hidden="true"></i><span>Reviews</span>
+      </button>
+      <button type="button" class="tab-btn" data-nav="nav-btn-checklists" data-click="app.navigate" data-arg="checklists">
+        <i class="fa-solid fa-clipboard-list" aria-hidden="true"></i><span>Checklists</span>
+      </button>
+      <button type="button" class="tab-btn" id="tab-more" data-nav="more" data-click="app.openMoreMenu" aria-haspopup="menu" aria-expanded="false">
+        <i class="fa-solid fa-ellipsis" aria-hidden="true"></i><span>More</span>
+      </button>
+    </nav>
 
     <main id="main-content" tabindex="-1">
       <!-- VIEW: DASHBOARD (programmes) -->
       <section id="view-dashboard" class="view-section active">
         <div class="dashboard-grid">
           <div class="main-catalog-panel">
-            <!-- Hero: date over greeting, the Admin's library tools at the
-                 right, then the search that reaches every programme and
-                 scenario. -->
-            <header class="dash-hero">
-              <div class="dash-hero-row">
-                <div class="dash-hero-text">
-                  <p class="dash-date" id="dash-date"></p>
+            <!-- Home hero: the dark monitor panel. Date, greeting and a line on
+                 the library, the search that reaches every programme and
+                 scenario, and the Admin's library tools; "Needs your attention"
+                 beside them; an ECG trace; the four figures along its foot. -->
+            <header class="home-hero">
+              <span class="home-hero-glow" aria-hidden="true"></span>
+              <div class="home-hero-top">
+                <div class="home-hero-main">
+                  <p class="hero-date"><span class="hero-date-dot" aria-hidden="true"></span><span id="dash-date"></span></p>
                   <h1 class="dash-greeting" id="dash-greeting">Welcome</h1>
+                  <p class="home-lede" id="dash-lede"></p>
+                  <div class="dash-search">
+                    <div class="search-box search-hero">
+                      <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
+                      <label for="programme-search" class="sr-only">Search programmes and scenarios</label>
+                      <input type="search" id="programme-search" placeholder="Search scenarios, codes or programmes" autocomplete="off" data-input="components.renderProgrammeCards">
+                      <button type="button" class="search-clear" aria-label="Clear search" hidden data-click="components.clearSearch" data-arg="programme-search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                      <kbd class="search-kbd" aria-hidden="true">/ to search</kbd>
+                    </div>
+                    <p class="results-count dash-search-count" id="programme-results-count" aria-live="polite"></p>
+                  </div>
+                  <div class="dash-tools admin-only" id="dashboard-sidebar" role="group" aria-label="Library tools" style="display: none;">
+                    <button class="btn btn-glass" data-click="components.openProgrammeModal">
+                      <i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New programme
+                    </button>
+                    <button class="btn btn-glass" data-click="irisImport.open">
+                      <i class="fa-solid fa-file-import" aria-hidden="true"></i> Import from iRIS
+                    </button>
+                    <button class="btn btn-glass btn-icon" id="btn-library-tools" aria-label="More library tools" aria-haspopup="menu" aria-expanded="false" title="Recycle bin, export and import">
+                      <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+                    </button>
+                    <input type="file" id="backup-file-input" accept=".json" class="sr-only" tabindex="-1" aria-hidden="true" data-change="components.handleImportBackup" data-pass="event">
+                  </div>
                 </div>
-                <div class="dash-tools admin-only" id="dashboard-sidebar" role="group" aria-label="Library tools" style="display: none;">
-                  <button class="btn btn-primary" data-click="app.navigate" data-arg="scenario-form-new">
-                    <i class="fa-solid fa-plus" aria-hidden="true"></i> New scenario
-                  </button>
-                  <button class="btn btn-secondary" data-click="components.openProgrammeModal">
-                    <i class="fa-solid fa-folder-plus" aria-hidden="true"></i> New programme
-                  </button>
-                  <button class="icon-btn dash-more" id="btn-library-tools" aria-label="More library tools" aria-haspopup="menu" aria-expanded="false" title="Recycle bin, export and import">
-                    <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
-                  </button>
-                  <input type="file" id="backup-file-input" accept=".json" class="sr-only" tabindex="-1" aria-hidden="true" data-change="components.handleImportBackup" data-pass="event">
-                </div>
+                <section class="attention" id="dashboard-attention" aria-labelledby="attention-title">
+                  <!-- Dynamically populated: what needs a look, most urgent first -->
+                </section>
               </div>
-              <div class="dash-search">
-                <div class="search-box search-hero">
-                  <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
-                  <label for="programme-search" class="sr-only">Search programmes and scenarios</label>
-                  <input type="search" id="programme-search" placeholder="Find a scenario or programme" autocomplete="off" data-input="components.renderProgrammeCards">
-                  <button type="button" class="search-clear" aria-label="Clear search" hidden data-click="components.clearSearch" data-arg="programme-search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
-                  <kbd class="search-kbd" aria-hidden="true">/</kbd>
-                </div>
-                <p class="results-count dash-search-count" id="programme-results-count" aria-live="polite"></p>
+              <svg class="hero-trace" aria-hidden="true" focusable="false" viewBox="0 0 1400 80" preserveAspectRatio="none">
+                <path id="hero-trace-path" pathLength="1"/>
+              </svg>
+              <div class="hero-figures" id="dashboard-stats">
+                <!-- Dynamically populated figures -->
               </div>
             </header>
-
-            <div class="stats-strip" id="dashboard-stats">
-              <!-- Dynamically populated stat tiles -->
-            </div>
 
             <div id="dashboard-recent" hidden></div>
             <div id="dashboard-drafts" hidden></div>
 
-            <div class="scenario-catalog-header">
+            <div class="home-section-head home-programmes-head">
               <div>
-                <h2 class="section-title">Programmes <span class="programme-group-count" id="programmes-count"></span></h2>
-                <p class="page-desc">Choose a programme to see its scenarios.</p>
+                <h2 class="home-section-title">Programmes</h2>
+                <p class="home-section-sub" id="programmes-sub">Choose a programme to see its scenarios.</p>
               </div>
             </div>
 
@@ -232,6 +275,7 @@
             <div class="scenarios-grid programmes-grid" id="programmes-grid">
               <!-- Dynamically populated programme cards -->
             </div>
+
           </div>
         </div>
       </section>
@@ -240,9 +284,12 @@
       <section id="view-programme" class="view-section">
         <div class="page-header divided">
           <button class="btn btn-ghost" data-click="app.navigate" data-arg="dashboard">
-            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Programmes
+            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Home
           </button>
           <div class="page-actions">
+            <button class="btn btn-secondary" id="btn-open-organiser" data-click="app.navigate" data-arg="planner" hidden>
+              <i class="fa-solid fa-table-columns" aria-hidden="true"></i> Organiser
+            </button>
             <button class="btn btn-ghost" id="btn-import-iris" style="display: none;">
               <i class="fa-solid fa-file-import" aria-hidden="true"></i> Import from iRIS
             </button>
@@ -304,6 +351,7 @@
           <div>
             <h1 class="page-title">Organiser</h1>
             <p class="page-desc" id="planner-desc">See which scenarios are in each programme.</p>
+            <div class="planner-summary" id="planner-summary" role="group" aria-label="Library at a glance"></div>
           </div>
           <div class="page-actions">
             <button class="btn btn-secondary admin-only" data-click="components.openProgrammeModal" style="display: none;">
@@ -320,6 +368,11 @@
             <button class="view-switch-btn" role="tab" id="planner-tab-matrix" data-layout="matrix" aria-controls="planner-root">
               <i class="fa-solid fa-table-cells" aria-hidden="true"></i> Matrix
             </button>
+          </div>
+          <div class="planner-lanes-nav" id="planner-lanes-nav" hidden>
+            <span class="planner-lanes-text" id="planner-lanes-text"></span>
+            <button type="button" class="icon-btn" data-board-scroll="-1" aria-label="Show earlier programmes"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+            <button type="button" class="icon-btn" data-board-scroll="1" aria-label="Show more programmes"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
           </div>
           <div class="search-box">
             <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
@@ -398,6 +451,23 @@
           </div>
         </div>
         <div id="insights-root" class="insights-root"></div>
+      </section>
+
+      <!-- VIEW: CHECKLISTS (prompting questions for the day, drawn by checklists.js) -->
+      <section id="view-checklists" class="view-section">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">Checklists</h1>
+            <p class="page-desc">Questions for the technician and the educator to work through before and after a simulation session.</p>
+          </div>
+          <div class="page-actions" id="checklists-actions"></div>
+        </div>
+        <div id="checklists-root" class="checklists-root"></div>
+      </section>
+
+      <!-- VIEW: GUIDE (articles from guide-content.js, drawn by guide.js) -->
+      <section id="view-guide" class="view-section">
+        <div id="guide-root" class="guide-root"></div>
       </section>
 
       <!-- VIEW: USER ADMINISTRATION -->
@@ -565,14 +635,34 @@
             <h1 class="page-title">Recycle bin</h1>
             <p class="page-desc">Restore deleted scenarios, or erase them permanently.</p>
           </div>
-          <button class="btn btn-secondary" data-click="app.navigate" data-arg="dashboard">
-            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back to programmes
+          <button class="btn btn-ghost" data-click="app.navigate" data-arg="dashboard">
+            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Home
           </button>
         </div>
 
         <div class="scenarios-grid" id="recycle-bin-grid">
           <!-- Dynamically populated deleted scenario cards -->
         </div>
+      </section>
+
+      <!-- VIEW: ANALYTICS (Admins; drawn by analytics.js from Umami) -->
+      <section id="view-analytics" class="view-section admin-only" style="display: none;">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">Analytics</h1>
+            <p class="page-desc" id="analytics-desc">How SimHub is being used: visits, pages and devices. Only Admins can see this page.</p>
+          </div>
+          <div class="page-actions">
+            <label for="analytics-range" class="sr-only">Period</label>
+            <select id="analytics-range" class="toolbar-select" data-change="analytics.setRange" data-pass="value">
+              <option value="24h">Last 24 hours</option>
+              <option value="7d" selected>Last 7 days</option>
+              <option value="30d">Last 30 days</option>
+              <option value="90d">Last 90 days</option>
+            </select>
+          </div>
+        </div>
+        <div id="analytics-root" class="insights-root analytics-root"></div>
       </section>
 
       <!-- VIEW: IMPORT FROM iRIS (Admins) -->
@@ -584,7 +674,7 @@
           </div>
           <div class="page-actions">
             <button class="btn btn-ghost" data-click="app.navigate" data-arg="dashboard">
-              <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Programmes
+              <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Home
             </button>
           </div>
         </div>
@@ -595,7 +685,7 @@
       <section id="view-scenario-detail" class="view-section">
         <div class="page-header divided">
           <button class="btn btn-ghost" id="btn-detail-back" data-click="components.backFromDetail">
-            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> <span id="btn-detail-back-label">Programmes</span>
+            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> <span id="btn-detail-back-label">Home</span>
           </button>
           <div class="view-switch" id="detail-view-switch" role="tablist" aria-label="Scenario view">
             <button class="view-switch-btn" role="tab" id="detail-tab-brief" data-view="brief" aria-controls="detail-panel-brief">
@@ -615,19 +705,17 @@
             <!-- Visibility is owned per-scenario by viewScenarioDetail (Admins
                  always; Editors only for scenarios in their programmes), not the
                  blanket admin-only sweep, so they aren't class="admin-only". -->
-            <button class="btn btn-danger" id="btn-delete-scenario" style="display: none;">
-              <i class="fa-solid fa-trash" aria-hidden="true"></i> Delete
-            </button>
-            <button class="btn btn-secondary" id="btn-edit-scenario" style="display: none;">
-              <i class="fa-solid fa-pen" aria-hidden="true"></i> Edit
-            </button>
-            <button class="icon-btn" id="btn-detail-more" aria-label="More actions" aria-haspopup="menu" aria-expanded="false" title="Reviews, copy and rename">
+            <!-- Move to recycle bin lives at the foot of the ⋯ menu. -->
+            <button class="icon-btn" id="btn-detail-more" aria-label="More actions" aria-haspopup="menu" aria-expanded="false" title="Reviews, copy, rename and more">
               <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
             </button>
             <button class="btn btn-secondary" id="btn-export-pdf" aria-describedby="pdf-export-hint">
               <i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i> <span class="btn-pdf-label">Download PDF</span>
             </button>
             <span class="sr-only" id="pdf-export-hint">Downloads the open view, Brief or Full document, as a PDF file.</span>
+            <button class="btn btn-primary" id="btn-edit-scenario" style="display: none;">
+              <i class="fa-solid fa-pen" aria-hidden="true"></i> Edit scenario
+            </button>
           </div>
         </div>
 
@@ -643,8 +731,8 @@
           <h1 class="not-found-title">Page not found</h1>
           <p id="not-found-message">There’s no page at that address.</p>
           <div class="not-found-actions">
-            <button class="btn btn-primary" data-click="app.navigate" data-arg="dashboard"><i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> Go to programmes</button>
-            <button class="btn btn-secondary" data-click="components.openProgramme"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Browse all scenarios</button>
+            <button class="btn btn-primary" data-click="app.navigate" data-arg="dashboard"><i class="fa-solid fa-house" aria-hidden="true"></i> Go to Home</button>
+            <button class="btn btn-secondary" data-click="components.openProgramme"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Open the Library</button>
           </div>
         </div>
       </section>
@@ -676,7 +764,6 @@
               <p class="editor-nav-title">Sections</p>
               <p class="wizard-progress" id="editor-progress"></p>
               <ol class="editor-steps" id="editor-steps"></ol>
-              <p class="editor-nav-key">A section is <strong>complete</strong> when its key content is filled in. <strong>Required</strong> sections hold the details needed before a scenario can be marked ready.</p>
             </div>
           </nav>
 
@@ -738,6 +825,10 @@
   <script src="js/tour.js"></script>
   <script src="js/iris-import.js"></script>
   <script src="js/insights.js"></script>
+  <script src="js/analytics.js"></script>
+  <script src="js/checklists.js"></script>
+  <script src="js/guide-content.js"></script>
+  <script src="js/guide.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

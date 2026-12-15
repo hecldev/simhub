@@ -83,6 +83,10 @@ async function run() {
     check(!fs.existsSync(path.join(dirA, 'users.json')) || Object.keys(JSON.parse(fs.readFileSync(path.join(dirA, 'users.json')))).length === 0, 'No default accounts are created');
     let r = await call(A.base, 'POST', '/api/login', { body: { email: 'admin@simhub.local', password: 'admin123' } });
     check(r.status === 401, 'The old default admin credentials do not work');
+    r = await call(A.base, 'GET', '/api/version');
+    check(r.status === 401, 'The version is not shown to anyone signed out');
+    r = await call(A.base, 'GET', '/api/health');
+    check(JSON.stringify(r.body) === '{"status":"ok"}', 'The health check reveals nothing but health (no version)');
     r = await call(A.base, 'GET', '/api/setup');
     check(r.body?.setupRequired === true, 'Setup is reported as required');
     r = await call(A.base, 'POST', '/api/setup', { body: { code: 'WRONG-WRONG-WRONG', email: 'boss@example.org', name: 'Boss', password: 'a-long-passphrase' } });
@@ -129,6 +133,11 @@ async function run() {
       await page.evaluate(() => api.markTourSeen());
       await page.evaluate(() => tour.close?.());
 
+      const appVersion = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version;
+      await page.waitForFunction(() => /^SimHub v/.test(document.getElementById('user-dropdown-version')?.textContent), { timeout: 5000 }).catch(() => {});
+      const shown = await page.$eval('#user-dropdown-version', el => el.textContent);
+      check(shown.startsWith(`SimHub v${appVersion}-dev`), `Signed in, the menu shows the version, marked as a development build (${shown})`);
+
       // A scenario to export as PDF, created through the page's own API client.
       const created = await page.evaluate(() => api.createScenario({ code: 'SEC-PDF', title: 'Security PDF check', overview: { summary: 'CSP check' } }).then(s => s.id).catch(e => 'ERR ' + e.message));
       check(!String(created).startsWith('ERR'), `The web client can save changes with its CSRF token (${created})`);
@@ -147,9 +156,9 @@ async function run() {
       await page.goto(`${A.base}/#/users`, { waitUntil: 'networkidle2' });
       await page.waitForSelector('#audit-tbody tr', { timeout: 8000 }).catch(() => {});
       check(await page.$$eval('#audit-tbody tr', rows => rows.length) > 0, 'The audit log appears on the Users page');
-      await page.click('#nav-btn-planner');
+      await page.click('#nav-btn-reviews');
       await wait(400);
-      check(await page.$eval('#view-planner', el => el.classList.contains('active')), 'Navigation buttons work without inline handlers');
+      check(await page.$eval('#view-reviews', el => el.classList.contains('active')), 'Navigation buttons work without inline handlers');
       check(cspErrors.length === 0, `No Content Security Policy violations in the browser${cspErrors.length ? ': ' + cspErrors[0] : ''}`);
       check(pageErrors.length === 0, `No script errors${pageErrors.length ? ': ' + pageErrors[0] : ''}`);
       await browser.close();
@@ -207,6 +216,30 @@ async function run() {
     for (let i = 0; i < 4; i++) r = await call(A.base, 'POST', '/api/login/mfa', { body: { mfaToken: t2, code: '123456' } });
     r = await call(A.base, 'POST', '/api/login/mfa', { body: { mfaToken: t2, code: '123456' } });
     check(r.status === 401 && r.body?.restart === true, 'Too many wrong codes end the attempt');
+
+    // Each correct password used to reset the limit and buy five more
+    // guesses, so the code could be guessed over enough sign-ins. A fresh
+    // account, so the limits it reaches don't affect the tests below.
+    const guesser = { email: 'guesser@example.org', password: 'guesser-passphrase' };
+    await call(A.base, 'POST', '/api/users', { token: bossToken, body: { email: guesser.email, name: 'Guesser', role: 'Read-Only', password: 'guesser-temp-pass' } });
+    let g = await call(A.base, 'POST', '/api/login', { body: { email: guesser.email, password: 'guesser-temp-pass' } });
+    const gToken = g.body?.token;
+    await call(A.base, 'POST', '/api/me/password', { token: gToken, body: { currentPassword: 'guesser-temp-pass', newPassword: guesser.password } });
+    const gSecret = (await call(A.base, 'POST', '/api/me/mfa/setup', { token: gToken })).body?.secret;
+    await call(A.base, 'POST', '/api/me/mfa/enable', { token: gToken, body: { code: totp.codeAt(gSecret, totp.counterAt(Date.now())) } });
+    let wrongCodesTried = 0;
+    for (let i = 0; i < 4; i++) {
+      g = await call(A.base, 'POST', '/api/login', { body: guesser });
+      if (!g.body?.mfaToken) break;
+      for (let k = 0; k < 3; k++) {
+        const step = await call(A.base, 'POST', '/api/login/mfa', { body: { mfaToken: g.body.mfaToken, code: '000000' } });
+        // A wrong code that was actually checked (not an ended attempt).
+        if (step.status === 401 && !step.body?.restart) wrongCodesTried++;
+      }
+    }
+    check(wrongCodesTried === 10, 'Wrong codes are limited per account, however many times the password is entered');
+    g = await call(A.base, 'POST', '/api/login', { body: guesser });
+    check(g.status === 429 && !g.body?.mfaToken, 'At the limit, even the right password cannot start another attempt');
 
     // ------------------------------------------------------------------
     console.log('\nBrowser: two-step sign-in screens');
@@ -306,6 +339,9 @@ async function run() {
     const defaultToken = r.body?.token;
     r = await call(E.base, 'GET', '/api/scenarios', { token: defaultToken });
     check(r.status === 403 && r.body?.mustChangePassword === true, 'Nothing else works until the password is changed');
+    r = await call(E.base, 'GET', '/api/version', { token: defaultToken });
+    check(r.status === 200 && r.body?.version === JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version,
+      'The version can be checked before the password is changed (to quote it when asking for help)');
     r = await call(E.base, 'POST', '/api/me/password', { token: defaultToken, body: { currentPassword: 'admin123@', newPassword: 'admin123@' } });
     check(r.status === 400, 'The default cannot be kept as the new password');
     r = await call(E.base, 'POST', '/api/me/password', { token: defaultToken, body: { currentPassword: 'admin123@', newPassword: 'my-own-passphrase' } });

@@ -328,8 +328,10 @@ async function runTests() {
     // TEST 8c: Programme organiser (membership changes, duplicate)
     // -------------------------------------------------------------
     console.log('\nTesting Programme Organiser...');
-    const progA = (await request('/api/programmes', 'POST', { id: 'prog_qa_a', name: 'QA Programme A', scenarioIds: [] }, adminToken)).body;
-    const progB = (await request('/api/programmes', 'POST', { id: 'prog_qa_b', name: 'QA Programme B', scenarioIds: [] }, adminToken)).body;
+    const progA = (await request('/api/programmes?replace=true', 'POST', { id: 'prog_qa_a', name: 'QA Programme A', scenarioIds: [] }, adminToken)).body;
+    const progB = (await request('/api/programmes?replace=true', 'POST', { id: 'prog_qa_b', name: 'QA Programme B', scenarioIds: [] }, adminToken)).body;
+    const progDup = await request('/api/programmes', 'POST', { id: 'prog_qa_a', name: 'Overwrite attempt', scenarioIds: [] }, adminToken);
+    assert(progDup.status === 409, 'Creating a programme with an existing id is refused without ?replace=true');
     await request('/api/scenarios', 'POST', { id: 'scenario_qa_two', code: 'QA-TWO', title: 'QA Two' }, adminToken);
     const progIds = async (id) => (await request('/api/programmes', 'GET', null, adminToken)).body.find(p => p.id === id).scenarioIds;
     const membership = (body, token = adminToken) => request('/api/programmes/membership', 'POST', body, token);
@@ -383,6 +385,39 @@ async function runTests() {
     await request(`/api/programmes/${progB.id}`, 'DELETE', null, adminToken);
 
     // -------------------------------------------------------------
+    // TEST 8c: Session checklists (everyone reads, Admins edit)
+    // -------------------------------------------------------------
+    console.log('\nTesting Session Checklists...');
+    await request('/api/checklists', 'DELETE', null, adminToken); // start from the defaults
+    const clFaculty = await request('/api/checklists', 'GET', null, facultyToken);
+    assert(clFaculty.status === 200 && clFaculty.body.lists?.length === 2 && clFaculty.body.custom === false,
+      'Read-Only users can read the checklists (the two built-in ones)');
+    const clLists = clFaculty.body.lists;
+    const clFacultyPut = await request('/api/checklists', 'PUT', { lists: clLists, baseUpdatedAt: null }, facultyToken);
+    assert(clFacultyPut.status === 403, 'Read-Only users cannot edit the checklists');
+    const clFacultyReset = await request('/api/checklists', 'DELETE', null, facultyToken);
+    assert(clFacultyReset.status === 403, 'Read-Only users cannot restore the checklists');
+
+    const clBad = await request('/api/checklists', 'PUT', { lists: [], baseUpdatedAt: null }, adminToken);
+    assert(clBad.status === 400 && /at least one/.test(clBad.body.error), 'An empty set of checklists is refused with a reason');
+
+    const clEdited = structuredClone(clLists);
+    clEdited[0].groups[0].items.push({ text: '  Is the  oxygen   supply on? ', details: ['Wall O2', ''] });
+    const clSave = await request('/api/checklists', 'PUT', { lists: clEdited, baseUpdatedAt: null }, adminToken);
+    const clAdded = clSave.body.lists?.[0].groups[0].items.at(-1);
+    assert(clSave.status === 200 && clSave.body.custom === true && clSave.body.updatedAt && clSave.body.updatedBy,
+      'An Admin saves an edit, and who and when are recorded');
+    assert(clAdded?.text === 'Is the oxygen supply on?' && clAdded.details.length === 1 && /^q-/.test(clAdded.id),
+      'A new question is tidied and given an id');
+    const clStale = await request('/api/checklists', 'PUT', { lists: clLists, baseUpdatedAt: null }, adminToken);
+    assert(clStale.status === 409 && clStale.body.conflict === true, 'A save from an out-of-date copy is refused, not lost');
+    const clRead = await request('/api/checklists', 'GET', null, facultyToken);
+    assert(clRead.body.lists[0].groups[0].items.at(-1).text === 'Is the oxygen supply on?', 'Everyone sees the saved edit');
+    const clReset = await request('/api/checklists', 'DELETE', null, adminToken);
+    assert(clReset.status === 200 && clReset.body.custom === false && clReset.body.lists[0].groups[0].items.length === 8,
+      'Restoring brings back the original wording');
+
+    // -------------------------------------------------------------
     // TEST 8d: Schema, validation, API keys and drafts
     // -------------------------------------------------------------
     console.log('\nTesting Schema, API Keys and Drafts...');
@@ -411,7 +446,7 @@ async function runTests() {
     assert((await request('/api/backup/export', 'GET', null, apiKey)).status === 403, 'An API key cannot export backups');
     assert((await request('/api/scenarios/scenario_qa_test', 'DELETE', null, apiKey)).status === 403, 'An API key can never delete');
 
-    const draftProg = (await request('/api/programmes', 'POST', { id: 'prog_qa_drafts', name: 'QA Drafts', scenarioIds: [] }, adminToken)).body;
+    const draftProg = (await request('/api/programmes?replace=true', 'POST', { id: 'prog_qa_drafts', name: 'QA Drafts', scenarioIds: [] }, adminToken)).body;
     const draftRes = await request('/api/scenarios', 'POST', {
       id: 'scenario_should_be_ignored', code: 'QA-DRAFT', title: 'QA Draft from an agent', version: '0.1',
       overview: { summary: 'Drafted by an agent.', duration: 15 }, programmeId: draftProg.id
@@ -509,7 +544,7 @@ async function runTests() {
 
     // An Editor's draft waits outside its programme, stays editable by them,
     // and joins the programme when they mark it ready.
-    const edProg = (await request('/api/programmes', 'POST', { id: 'prog_qa_editor', name: 'QA Editor programme', scenarioIds: [] }, adminToken)).body;
+    const edProg = (await request('/api/programmes?replace=true', 'POST', { id: 'prog_qa_editor', name: 'QA Editor programme', scenarioIds: [] }, adminToken)).body;
     await request('/api/users', 'POST', { email: 'qa.editor@simhub.local', name: 'QA Editor', role: 'Editor', password: 'QaEditor123!', programmeIds: [edProg.id] }, adminToken);
     const edLogin = await ensureRotatedLogin(BASE_URL, 'qa.editor@simhub.local', 'QaEditor123!');
     const editorToken = edLogin.body?.token;
@@ -706,7 +741,7 @@ async function runTests() {
     assert(reordered.status === 200 && reordered.body[0].id === allCats[allCats.length - 1].id, 'Categories can be reordered');
     assert((await request('/api/categories/reorder', 'POST', { ids: [catA.body.id] }, adminToken)).status === 400, 'Reordering must list every category');
 
-    const catProg = await request('/api/programmes', 'POST', { id: 'prog_qa_cat', name: 'QA Categorised', categoryId: catA.body.id, scenarioIds: [] }, adminToken);
+    const catProg = await request('/api/programmes?replace=true', 'POST', { id: 'prog_qa_cat', name: 'QA Categorised', categoryId: catA.body.id, scenarioIds: [] }, adminToken);
     assert(catProg.status === 201 && catProg.body.categoryId === catA.body.id, 'A programme can belong to a category');
     assert((await request('/api/programmes/prog_qa_cat', 'PUT', { name: 'QA Categorised', categoryId: 'cat_missing', scenarioIds: [] }, adminToken)).status === 400, 'Unknown categories are refused');
     const moved = await request('/api/programmes/prog_qa_cat', 'PUT', { name: 'QA Categorised', categoryId: catB.body.id, scenarioIds: [] }, adminToken);
@@ -876,6 +911,45 @@ async function runTests() {
       await request(`/api/scenarios/${id}`, 'DELETE', null, adminToken);
       await request(`/api/recycle-bin/${id}`, 'DELETE', null, adminToken);
     }
+
+    // -------------------------------------------------------------
+    // ROBUSTNESS: malformed requests, edit conflicts, stale grants
+    // -------------------------------------------------------------
+    console.log('\n--- Robustness ---');
+    const noBody = await new Promise((resolve) => {
+      const r = http.request(`${BASE_URL}/api/login`, { method: 'POST' }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+      r.end();
+    });
+    assert(noBody === 400, 'A request with no body is answered 400, not a server error');
+    const unknownPost = await request('/api/no-such-endpoint', 'POST', {}, adminToken);
+    assert(unknownPost.status === 404 && unknownPost.body.error === 'API endpoint not found.', 'An unknown API path answers JSON for every method');
+
+    // An edit made to an out-of-date copy is refused, so it can't silently
+    // undo a save made in between (such as a review recorded elsewhere).
+    const cfCreate = await request('/api/scenarios', 'POST', { code: 'QA-CONFLICT', title: 'QA conflict check' }, adminToken);
+    const cfId = cfCreate.body.id;
+    const cfOpened = (await request(`/api/scenarios/${cfId}`, 'GET', null, adminToken)).body;
+    assert(typeof cfOpened.updatedAt === 'string', 'A saved scenario carries the time of its last save');
+    const cfFirst = await request(`/api/scenarios/${cfId}`, 'PUT', { ...cfOpened, title: 'First save', baseUpdatedAt: cfOpened.updatedAt }, adminToken);
+    assert(cfFirst.status === 200 && cfFirst.body.updatedAt !== cfOpened.updatedAt, 'A save made to the latest copy succeeds and moves updatedAt on');
+    const cfStale = await request(`/api/scenarios/${cfId}`, 'PUT', { ...cfOpened, title: 'Stale save', baseUpdatedAt: cfOpened.updatedAt }, adminToken);
+    assert(cfStale.status === 409 && cfStale.body.conflict === true, 'A save made to an out-of-date copy is refused as a conflict');
+    assert((await request(`/api/scenarios/${cfId}`, 'GET', null, adminToken)).body.title === 'First save', 'The refused save changes nothing');
+    const cfScript = await request(`/api/scenarios/${cfId}`, 'PUT', { ...cfOpened, title: 'Script save' }, adminToken);
+    assert(cfScript.status === 200, 'Clients that do not send a base version (scripts, API keys) still save');
+    await request(`/api/scenarios/${cfId}`, 'DELETE', null, adminToken);
+    await request(`/api/recycle-bin/${cfId}`, 'DELETE', null, adminToken);
+
+    // Deleting a programme takes it out of Editors' allocations, so a later
+    // programme with the same id doesn't hand them edit rights again.
+    const gpId = `prog_qa_grant_${Date.now()}`;
+    await request('/api/programmes?replace=true', 'POST', { id: gpId, name: 'QA grant check', scenarioIds: [] }, adminToken);
+    const gpEmail = `qa.grant.${Date.now()}@simhub.local`;
+    await request('/api/users', 'POST', { email: gpEmail, name: 'QA Grant', role: 'Editor', password: 'QaGrant123!', programmeIds: [gpId] }, adminToken);
+    await request(`/api/programmes/${gpId}`, 'DELETE', null, adminToken);
+    const gpUser = (await request('/api/users', 'GET', null, adminToken)).body.find(u => u.email === gpEmail);
+    assert(gpUser && !gpUser.programmeIds.includes(gpId), 'Deleting a programme removes it from Editors’ allocations');
+    await request(`/api/users/${encodeURIComponent(gpEmail)}`, 'DELETE', null, adminToken);
 
     // -------------------------------------------------------------
     // SUMMARY OF INTEGRATION TEST

@@ -622,4 +622,12 @@ function importTheme(buffer, fileName = 'Imported theme.thx') {
   return { scenario, attachments, notes };
 }
 
-module.exports = { buildTheme, importTheme, themeFileName, safeName, LAB_TYPES };
+// Approximate .thx size for a scenario before building it: the template,
+// the XML (a few times the scenario's JSON at most) and the lab files, which
+// are stored as-is. `labBytes` is the total size of its PDF/PNG/JPEG files.
+const TEMPLATE_BYTES = TEMPLATE_FILES.reduce((n, name) => n + fs.statSync(path.join(TEMPLATE_DIR, name)).size, 0);
+function estimateThemeBytes(scenario, labBytes = 0) {
+  return TEMPLATE_BYTES + 4 * Buffer.byteLength(JSON.stringify(scenario)) + labBytes + 4096;
+}
+
+module.exports = { buildTheme, importTheme, themeFileName, safeName, estimateThemeBytes, exportProblems: manikin.exportProblems, LAB_TYPES };

@@ -84,7 +84,8 @@ const app = {
 
     // 8. Closing or reloading the tab with unsaved editor changes asks first.
     window.addEventListener('beforeunload', (e) => {
-      if (this.currentView === 'scenario-form' && components.isEditorDirty()) {
+      if ((this.currentView === 'scenario-form' && components.isEditorDirty())
+        || (this.currentView === 'checklists' && checklists.isDirty())) {
         e.preventDefault();
         e.returnValue = '';
       }
@@ -121,6 +122,29 @@ const app = {
       chip.classList.add('open');
       chip.setAttribute('aria-expanded', 'true');
     }
+  },
+
+  // Which version of SimHub is running (see lib/version.js), fetched once
+  // per sign-in and shown at the foot of the menu under the user's name and
+  // in the guide's "About this version". Resolves to null if unavailable.
+  buildInfo: null,
+  buildInfoPromise: null,
+  loadBuildInfo() {
+    if (!this.buildInfoPromise) {
+      this.buildInfoPromise = api.getAppVersion().then(info => {
+        this.buildInfo = info;
+        const label = document.getElementById('user-dropdown-version');
+        if (label) {
+          label.textContent = `SimHub v${info.display}`;
+          label.setAttribute('aria-label', `SimHub version ${info.display}${info.release ? '' : ', development build'}. About this version`);
+        }
+        return info;
+      }).catch(() => {
+        this.buildInfoPromise = null; // try again next time it's needed
+        return null;
+      });
+    }
+    return this.buildInfoPromise;
   },
 
   closeUserMenu() {
@@ -300,6 +324,8 @@ const app = {
     avatar.innerText = components.initials(user.name);
     avatar.className = `user-avatar ${components.avatarClass(user.name || user.email)}`;
     
+    this.loadBuildInfo();
+
     const badge = document.getElementById('user-display-badge');
     badge.innerText = user.role;
     badge.className = user.role === 'Admin' ? 'badge badge-admin'
@@ -455,6 +481,7 @@ const app = {
     document.getElementById('login-screen').style.display = 'flex';
     document.getElementById('app-shell').style.display = 'none';
     this.updateDocumentTitle(null);
+    analytics.trackView('sign-in');
   },
 
   async logout() {
@@ -490,7 +517,7 @@ const app = {
       }
     });
 
-    // New scenario navbar nav-button — also available to Editors who hold at
+    // New scenario (the top bar's ink button) — also available to Editors who hold at
     // least one programme allocation (the .admin-only loop above hid/disabled
     // it for non-admins, so re-enable it here when appropriate).
     const newScenarioNav = document.getElementById('nav-btn-new-scenario');
@@ -500,11 +527,13 @@ const app = {
       if (canCreate) newScenarioNav.removeAttribute('disabled');
     }
 
-    // Admin users navbar nav-button
+    // Users, in the account menu (Admins)
     const adminUsersNav = document.getElementById('nav-btn-admin-users');
     if (adminUsersNav) {
       adminUsersNav.style.display = isAdmin ? 'flex' : 'none';
     }
+    const analyticsNav = document.getElementById('nav-btn-analytics');
+    if (analyticsNav) analyticsNav.style.display = isAdmin ? 'flex' : 'none';
   },
 
   // --- SPA ROUTING ---
@@ -533,23 +562,46 @@ const app = {
       return false;
     }
 
+    // Leaving the checklists with unsaved edits asks too.
+    if (!force && this.currentView === 'checklists' && viewId !== 'checklists' && typeof checklists !== 'undefined' && checklists.isDirty()) {
+      const fromHistory = this.applyingRoute;
+      const wantedHash = location.hash;
+      this.leavePending = true;
+      checklists.confirmLeave().then(ok => {
+        this.leavePending = false;
+        if (ok) {
+          if (fromHistory) this.applyRoute(wantedHash);
+          else this.navigate(viewId, { force: true });
+        } else if (fromHistory) {
+          history.pushState(null, '', this.routeFor('checklists'));
+        }
+      });
+      return false;
+    }
+    if (this.currentView === 'checklists' && viewId !== 'checklists' && typeof checklists !== 'undefined') checklists.draft = null;
+
     if (viewId !== this.currentView) this.clearActionToasts();
+    if (this.currentView === 'guide' && viewId !== 'guide') guide.leave();
     this.currentView = viewId;
     const backToTop = document.getElementById('btn-back-to-top');
     if (backToTop) backToTop.hidden = true;
+    this.closeUserMenu();
 
-    // Highlight the matching header tab
-    const activeNavId = (viewId === 'dashboard' || viewId === 'programme') ? 'nav-btn-home'
-      // The editor counts as "New scenario" only for a new one; editing an
-      // existing scenario stays under Programmes, where it was opened.
-      : viewId.startsWith('scenario-form')
-        ? (document.getElementById('form-scenario-id')?.value ? 'nav-btn-home' : 'nav-btn-new-scenario')
-      : viewId === 'admin-users' ? 'nav-btn-admin-users'
-      : viewId === 'planner' ? 'nav-btn-planner'
+    // Highlight the matching header tab. Library is every scenario (the
+    // programme view with no programme chosen); a programme stays under Home.
+    const activeNavId = viewId === 'dashboard' ? 'nav-btn-home'
+      : viewId === 'programme' ? (components.activeProgrammeId ? 'nav-btn-home' : 'nav-btn-library')
+      : viewId === 'planner' ? 'nav-btn-library'
       : viewId === 'reviews' ? 'nav-btn-reviews'
-      : viewId === 'insights' ? 'nav-btn-insights' : null;
-    document.querySelectorAll('header nav button').forEach(btn => {
-      const on = btn.id === activeNavId;
+      : viewId === 'insights' ? 'nav-btn-insights'
+      : viewId === 'checklists' ? 'nav-btn-checklists'
+      : viewId === 'guide' ? 'nav-btn-guide' : null;
+    // The phone tab bar mirrors the top nav; "More" holds Insights, the
+    // guide and the Admin pages.
+    const inMore = ['nav-btn-insights', 'nav-btn-guide'].includes(activeNavId) || ['admin-users', 'recycle-bin', 'iris-import', 'analytics'].includes(viewId);
+    document.querySelectorAll('header nav button, #nav-btn-guide, #tab-bar [data-nav]').forEach(btn => {
+      const key = btn.dataset.nav || btn.id;
+      const on = key === 'more' ? inMore : key === activeNavId;
       btn.classList.toggle('active', on);
       if (on) btn.setAttribute('aria-current', 'page');
       else btn.removeAttribute('aria-current');
@@ -586,24 +638,37 @@ const app = {
       irisImport.render();
     } else if (viewId === 'insights') {
       insights.open();
+    } else if (viewId === 'analytics') {
+      analytics.open();
+    } else if (viewId === 'checklists') {
+      checklists.open(this.pendingChecklist || null);
+      this.pendingChecklist = null;
+    } else if (viewId === 'guide') {
+      guide.open();
     }
 
     this.updateDocumentTitle(viewId);
     this.syncUrl(viewId);
+    analytics.trackView(viewId);
     return true;
   },
 
   // --- ROUTES ---
   // Each main view and record has a stable address, so a reload keeps the
   // page and Back/Forward work:
-  //   #/                         Programmes (dashboard), ?q= keeps a search
+  //   #/                         Home (dashboard), ?q= keeps a search
   //   #/programmes/<id | all>    a programme's scenarios, ?q= keeps a filter
   //   #/scenarios/<id>           a scenario, ?view=brief|full|files
   //   #/scenarios/<id>/edit      the editor
   //   #/scenarios/new            a new scenario
   //   #/reviews                  the review schedule, ?status= ?q= ?programme=
   //   #/insights                 the library at a glance, ?programme=
-  //   #/organiser  #/users  #/recycle-bin  #/import (Admins: import from iRIS)
+  //   #/checklists               session checklists, ?list= picks one
+  //   #/guide                    the guide's home, ?q= keeps a search
+  //   #/guide/<article>          a guide article, ?section= scrolls to one part
+  //   #/organiser (?show=unassigned: only scenarios in no programme)
+  //   #/users  #/recycle-bin  #/import (Admins: import from iRIS)
+  //   #/analytics (Admins: site usage from Umami), ?range=24h|7d|30d|90d
 
   parseRoute(hash) {
     const [path, query = ''] = String(hash || '').replace(/^#/, '').split('?');
@@ -615,13 +680,39 @@ const app = {
     if (parts[0] === 'scenarios' && parts[1] === 'new') return { name: 'new' };
     if (parts[0] === 'scenarios' && parts[1] && parts[2] === 'edit') return { name: 'edit', id: parts[1] };
     if (parts[0] === 'scenarios' && parts[1]) return { name: 'scenario', id: parts[1], view: params.get('view') };
-    if (parts[0] === 'organiser') return { name: 'planner' };
+    if (parts[0] === 'organiser') return { name: 'planner', show: params.get('show') };
     if (parts[0] === 'reviews') return { name: 'reviews', status: params.get('status') || 'all', q, programme: params.get('programme') || 'all' };
     if (parts[0] === 'insights') return { name: 'insights', programme: params.get('programme') || 'all' };
+    if (parts[0] === 'checklists') return { name: 'checklists', list: params.get('list') };
+    if (parts[0] === 'guide') return { name: 'guide', article: parts[1] || null, section: params.get('section'), q };
     if (parts[0] === 'users') return { name: 'admin-users' };
     if (parts[0] === 'recycle-bin') return { name: 'recycle-bin' };
     if (parts[0] === 'import') return { name: 'iris-import' };
+    if (parts[0] === 'analytics') return { name: 'analytics', range: params.get('range') };
     return { name: 'unknown' };
+  },
+
+  // Phones: the tab bar's More menu.
+  openMoreMenu() {
+    const anchor = document.getElementById('tab-more');
+    if (!anchor) return;
+    components.openMenu(anchor, [
+      { icon: 'fa-chart-simple', label: 'Insights', onClick: () => this.navigate('insights') },
+      { icon: 'fa-table-columns', label: 'Organiser', onClick: () => this.navigate('planner') },
+      { icon: 'fa-book-open', label: 'Guide', onClick: () => guide.openHome() },
+      ...(api.isAdmin() ? ['sep', { icon: 'fa-users', label: 'Users', onClick: () => this.navigate('admin-users') },
+        { icon: 'fa-trash-can', label: 'Recycle bin', onClick: () => this.navigate('recycle-bin') },
+        { icon: 'fa-chart-line', label: 'Analytics', onClick: () => this.navigate('analytics') }] : []),
+      'sep',
+      { icon: 'fa-compass', label: 'Take the tour', onClick: () => this.replayTour() }
+    ]);
+  },
+
+  // From the home page's "Not in a programme": the Organiser showing only
+  // the scenarios in no programme.
+  openOrganiserUnassigned() {
+    components.plannerState().only = 'none';
+    this.navigate('planner');
   },
 
   routeFor(viewId) {
@@ -639,7 +730,7 @@ const app = {
         const id = document.getElementById('form-scenario-id')?.value;
         return id ? `#/scenarios/${encodeURIComponent(id)}/edit` : '#/scenarios/new';
       }
-      case 'planner': return '#/organiser';
+      case 'planner': return components.planner?.only === 'none' ? '#/organiser?show=unassigned' : '#/organiser';
       case 'reviews': {
         const st = components.reviewsState();
         const params = new URLSearchParams();
@@ -650,9 +741,12 @@ const app = {
         return query ? `#/reviews?${query}` : '#/reviews';
       }
       case 'insights': return insights.programme && insights.programme !== 'all' ? `#/insights?programme=${encodeURIComponent(insights.programme)}` : '#/insights';
+      case 'checklists': return checklists.route();
+      case 'guide': return guide.route();
       case 'admin-users': return '#/users';
       case 'recycle-bin': return '#/recycle-bin';
       case 'iris-import': return '#/import';
+      case 'analytics': return analytics.range !== '7d' ? `#/analytics?range=${encodeURIComponent(analytics.range)}` : '#/analytics';
       default: return null;
     }
   },
@@ -715,12 +809,29 @@ const app = {
         case 'iris-import':
           this.navigate(api.isAdmin() ? 'iris-import' : 'dashboard');
           break;
+        case 'analytics':
+          if (!api.isAdmin()) { this.navigate('dashboard'); break; }
+          if (analytics.RANGES[route.range]) analytics.range = route.range;
+          this.navigate('analytics');
+          break;
         case 'planner':
+          components.plannerState().only = route.show === 'unassigned' ? 'none' : null;
           this.navigate('planner');
           break;
         case 'insights':
           insights.programme = route.programme;
           this.navigate('insights');
+          break;
+        case 'checklists':
+          this.pendingChecklist = route.list;
+          this.navigate('checklists');
+          break;
+        case 'guide':
+          if (route.article && !guide.article(route.article)) {
+            this.showNotFound('There’s no guide article at that address. It may have been renamed.');
+            break;
+          }
+          guide.show(route);
           break;
         case 'reviews': {
           const st = components.reviewsState();
@@ -760,9 +871,12 @@ const app = {
       planner: 'Organiser',
       reviews: 'Reviews',
       insights: 'Insights',
+      checklists: 'Checklists',
+      guide: guide.pageTitle(),
       'admin-users': 'Users',
       'recycle-bin': 'Recycle bin',
       'iris-import': 'Import from iRIS',
+      analytics: 'Analytics',
       'scenario-form': text('#editor-title'),
       'scenario-detail': text('#scenario-detail-content .doc-title'),
       'not-found': 'Not found'
