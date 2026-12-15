@@ -29,7 +29,7 @@ const FILES = {
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 // Files that tell people which image to run. They name the release line
 // (major.minor), so they follow the newest release's.
-const IMAGE = 'ghcr.io/authortom/simhub';
+const IMAGE = 'ghcr.io/hecldev/simhub';
 const IMAGE_DOCS = ['compose.yaml', 'deploy/compose.https.yaml', 'README.md', 'docs/backup-and-recovery.md'];
 const IMAGE_LINE = new RegExp(`${IMAGE.replace(/[.]/g, '\\.')}:(\\d+\\.\\d+)(?![.\\d])`, 'g');
 const line = (v) => v.split('.').slice(0, 2).join('.');
@@ -187,7 +187,7 @@ Next:
        git switch main && git pull
        git tag -a v${version} -m "SimHub v${version}" && git push origin v${version}
      The publish workflow checks the tag matches, then builds the image
-     (ghcr.io/authortom/simhub:${version}) and the GitHub release.`);
+     (ghcr.io/hecldev/simhub:${version}) and the GitHub release.`);
 }
 
 if (require.main === module) {

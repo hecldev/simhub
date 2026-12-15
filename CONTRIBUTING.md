@@ -128,7 +128,7 @@ git push origin v0.11.0
 
 The publish workflow then checks the tag matches `package.json` (a mismatch
 publishes nothing), runs every CI gate, publishes
-`ghcr.io/authortom/simhub:0.11.0` and `:0.11`, and creates the GitHub release
+`ghcr.io/hecldev/simhub:0.11.0` and `:0.11`, and creates the GitHub release
 with that version's change log section and the test and scan evidence.
 `npm run release -- check` runs the same version check locally.
 
