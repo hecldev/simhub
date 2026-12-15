@@ -27,7 +27,7 @@ permissions:
 env:
   REGISTRY: ghcr.io
   # ghcr requires a lowercase image name
-  IMAGE_NAME: ghcr.io/authortom/simhub
+  IMAGE_NAME: ghcr.io/hecldev/simhub
 
 jobs:
   ci:

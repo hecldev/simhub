@@ -10,7 +10,7 @@
 
 services:
   simhub:
-    image: ghcr.io/authortom/simhub:latest
+    image: ghcr.io/hecldev/simhub:latest
     # build: ..
     container_name: simhub
     restart: unless-stopped

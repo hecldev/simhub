@@ -17,7 +17,7 @@ credited in the changelog unless you'd rather not be.
 | Latest release and `main` | Yes |
 | Older releases | No: upgrade to the latest |
 
-Security fixes are released as a new image (`ghcr.io/authortom/simhub`) and
+Security fixes are released as a new image (`ghcr.io/hecldev/simhub`) and
 noted in [CHANGELOG.md](CHANGELOG.md).
 
 ## Patch deadlines

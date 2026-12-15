@@ -19,8 +19,8 @@
 services:
   simhub:
     # Published automatically to GitHub Container Registry on every push to
-    # main. GHCR forces the owner/repo to lowercase, hence "authortom".
-    image: ghcr.io/authortom/simhub:latest
+    # main. GHCR forces the owner/repo to lowercase, hence "hecldev".
+    image: ghcr.io/hecldev/simhub:latest
     # build: .
     container_name: simhub
 

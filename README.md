@@ -192,9 +192,9 @@ down gracefully so no data is lost on restarts.
 
 ```bash
 curl -fsSL -o compose.yaml \
-  https://raw.githubusercontent.com/authorTom/simhub/main/compose.yaml
+  https://raw.githubusercontent.com/hecldev/simhub/main/compose.yaml
 curl -fsSL -o .env.example \
-  https://raw.githubusercontent.com/authorTom/simhub/main/.env.example
+  https://raw.githubusercontent.com/hecldev/simhub/main/.env.example
 cp .env.example .env    # then edit if you need TRUST_PROXY, a different port, etc.
 
 docker compose up -d                     # start (pulls the image)
@@ -219,7 +219,7 @@ docker run -d --name simhub \
   -p 3000:3000 \
   -v simhub-data:/app/data \
   --restart unless-stopped \
-  ghcr.io/authortom/simhub:latest
+  ghcr.io/hecldev/simhub:latest
 ```
 
 Updating:
@@ -234,14 +234,14 @@ pinned tag instead of `latest`.
 
 | Tag | Meaning |
 | :--- | :--- |
-| `ghcr.io/authortom/simhub:latest` | Current state of `main` |
-| `ghcr.io/authortom/simhub:sha-<commit>` | Immutable build of a specific commit (best for pinning and rollback) |
-| `ghcr.io/authortom/simhub:<version>` | Published when a `v*` release tag is pushed |
+| `ghcr.io/hecldev/simhub:latest` | Current state of `main` |
+| `ghcr.io/hecldev/simhub:sha-<commit>` | Immutable build of a specific commit (best for pinning and rollback) |
+| `ghcr.io/hecldev/simhub:<version>` | Published when a `v*` release tag is pushed |
 
 To build the image yourself instead — on an air-gapped network, for instance:
 
 ```bash
-git clone https://github.com/authorTom/simhub.git
+git clone https://github.com/hecldev/simhub.git
 cd simhub
 docker build -t simhub .
 docker run -d --name simhub -p 3000:3000 -v simhub-data:/app/data --restart unless-stopped simhub
@@ -253,7 +253,7 @@ The quickest way to try it on your own machine. The only prerequisite is
 [Node.js](https://nodejs.org/) (the free LTS version).
 
 ```bash
-git clone https://github.com/authorTom/simhub.git
+git clone https://github.com/hecldev/simhub.git
 cd simhub
 npm install
 npm run seed     # loads a complete worked example scenario
