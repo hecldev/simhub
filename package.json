@@ -43,12 +43,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/authorTom/simhub.git"
+    "url": "git+https://github.com/hecldev/simhub.git"
   },
   "bugs": {
-    "url": "https://github.com/authorTom/simhub/issues"
+    "url": "https://github.com/hecldev/simhub/issues"
   },
-  "homepage": "https://github.com/authorTom/simhub#readme",
+  "homepage": "https://github.com/hecldev/simhub#readme",
   "dependencies": {
     "express": "^5.3.0"
   },

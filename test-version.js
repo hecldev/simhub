@@ -25,8 +25,8 @@ test('a build from a release tag shows the bare version and links its release', 
   assert.equal(info.release, true);
   assert.equal(info.commit, SHA);
   assert.equal(info.builtAt, '2026-11-15T10:00:00.000Z');
-  assert.equal(info.releaseUrl, `https://github.com/authorTom/simhub/releases/tag/v${version}`);
-  assert.equal(info.commitUrl, `https://github.com/authorTom/simhub/commit/${SHA}`);
+  assert.equal(info.releaseUrl, `https://github.com/hecldev/simhub/releases/tag/v${version}`);
+  assert.equal(info.commitUrl, `https://github.com/hecldev/simhub/commit/${SHA}`);
 });
 
 test('any other build is marked -dev, with its commit when known', () => {
@@ -153,16 +153,16 @@ test('bumping sets the version everywhere and leaves a passing check', () => {
 test('a feature release moves the compose files and docs to its release line', () => {
   const root = scratchRepo();
   fs.mkdirSync(path.join(root, 'deploy'));
-  fs.writeFileSync(path.join(root, 'compose.yaml'), 'image: ghcr.io/authortom/simhub:0.10\n');
-  fs.writeFileSync(path.join(root, 'deploy/compose.https.yaml'), 'image: ghcr.io/authortom/simhub:0.10\n');
-  fs.writeFileSync(path.join(root, 'README.md'), '`ghcr.io/authortom/simhub:0.10` newest; `ghcr.io/authortom/simhub:0.10.0` exact; `ghcr.io/authortom/simhub:latest` main\n');
+  fs.writeFileSync(path.join(root, 'compose.yaml'), 'image: ghcr.io/hecldev/simhub:0.10\n');
+  fs.writeFileSync(path.join(root, 'deploy/compose.https.yaml'), 'image: ghcr.io/hecldev/simhub:0.10\n');
+  fs.writeFileSync(path.join(root, 'README.md'), '`ghcr.io/hecldev/simhub:0.10` newest; `ghcr.io/hecldev/simhub:0.10.0` exact; `ghcr.io/hecldev/simhub:latest` main\n');
   assert.deepEqual(release.check({ root }).problems, []);
 
   const { moved } = release.bump('minor', { root, date: '2026-12-01' });
   assert.deepEqual(moved.sort(), ['README.md', 'compose.yaml', 'deploy/compose.https.yaml']);
-  assert.equal(fs.readFileSync(path.join(root, 'compose.yaml'), 'utf8'), 'image: ghcr.io/authortom/simhub:0.11\n');
+  assert.equal(fs.readFileSync(path.join(root, 'compose.yaml'), 'utf8'), 'image: ghcr.io/hecldev/simhub:0.11\n');
   assert.equal(fs.readFileSync(path.join(root, 'README.md'), 'utf8'),
-    '`ghcr.io/authortom/simhub:0.11` newest; `ghcr.io/authortom/simhub:0.11.0` exact; `ghcr.io/authortom/simhub:latest` main\n');
+    '`ghcr.io/hecldev/simhub:0.11` newest; `ghcr.io/hecldev/simhub:0.11.0` exact; `ghcr.io/hecldev/simhub:latest` main\n');
   assert.deepEqual(release.check({ root }).problems, []);
 
   // A fix release stays on its line.
@@ -170,8 +170,8 @@ test('a feature release moves the compose files and docs to its release line', (
   assert.deepEqual(release.bump('patch', { root, date: '2026-12-02' }).moved, []);
 
   // Left behind, it's caught.
-  fs.writeFileSync(path.join(root, 'compose.yaml'), 'image: ghcr.io/authortom/simhub:0.10\n');
-  assert.match(release.check({ root }).problems.join(' '), /compose\.yaml points at ghcr\.io\/authortom\/simhub:0\.10/);
+  fs.writeFileSync(path.join(root, 'compose.yaml'), 'image: ghcr.io/hecldev/simhub:0.10\n');
+  assert.match(release.check({ root }).problems.join(' '), /compose\.yaml points at ghcr\.io\/hecldev\/simhub:0\.10/);
 });
 
 test('a failed bump changes nothing', () => {

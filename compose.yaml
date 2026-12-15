@@ -23,8 +23,8 @@ services:
     # haven't chosen: to move to 0.11, change it here after reading its notes
     # (CHANGELOG.md). Pin ":0.10.0" to stay on exactly one release, or use
     # ":latest" to follow main between releases. GHCR forces the owner/repo
-    # to lowercase, hence "authortom".
-    image: ghcr.io/authortom/simhub:0.10
+    # to lowercase, hence "hecldev".
+    image: ghcr.io/hecldev/simhub:0.10
     # build: .
     container_name: simhub
 

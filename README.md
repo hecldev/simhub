@@ -207,9 +207,9 @@ down gracefully so no data is lost on restarts.
 
 ```bash
 curl -fsSL -o compose.yaml \
-  https://raw.githubusercontent.com/authorTom/simhub/main/compose.yaml
+  https://raw.githubusercontent.com/hecldev/simhub/main/compose.yaml
 curl -fsSL -o .env.example \
-  https://raw.githubusercontent.com/authorTom/simhub/main/.env.example
+  https://raw.githubusercontent.com/hecldev/simhub/main/.env.example
 cp .env.example .env    # then edit if you need TRUST_PROXY, a different port, etc.
 
 docker compose up -d                     # start (pulls the image)
@@ -234,7 +234,7 @@ docker run -d --name simhub \
   -p 3000:3000 \
   -v simhub-data:/app/data \
   --restart unless-stopped \
-  ghcr.io/authortom/simhub:0.10
+  ghcr.io/hecldev/simhub:0.10
 ```
 
 Updating:
@@ -248,14 +248,14 @@ mean your faculty are not even signed out. The compose files follow `:0.10`,
 so `pull` brings fixes (0.10.1, 0.10.2, …) but a feature release such as 0.11
 only when you change the tag, after reading its notes in
 [CHANGELOG.md](CHANGELOG.md) or on the
-[releases page](https://github.com/authorTom/simhub/releases).
+[releases page](https://github.com/hecldev/simhub/releases).
 
 | Tag | Meaning |
 | :--- | :--- |
-| `ghcr.io/authortom/simhub:0.10` | Newest 0.10.x release (recommended) |
-| `ghcr.io/authortom/simhub:0.10.0` | Exactly one release (best for pinning and rollback) |
-| `ghcr.io/authortom/simhub:latest` | Current state of `main`, between releases |
-| `ghcr.io/authortom/simhub:sha-<commit>` | Immutable build of a specific commit |
+| `ghcr.io/hecldev/simhub:0.10` | Newest 0.10.x release (recommended) |
+| `ghcr.io/hecldev/simhub:0.10.0` | Exactly one release (best for pinning and rollback) |
+| `ghcr.io/hecldev/simhub:latest` | Current state of `main`, between releases |
+| `ghcr.io/hecldev/simhub:sha-<commit>` | Immutable build of a specific commit |
 
 The version you're running is at the foot of the menu under your name in
 SimHub. A release shows as `v0.10.0`; anything built between releases ends in
@@ -264,7 +264,7 @@ SimHub. A release shows as `v0.10.0`; anything built between releases ends in
 To build the image yourself instead — on an air-gapped network, for instance:
 
 ```bash
-git clone https://github.com/authorTom/simhub.git
+git clone https://github.com/hecldev/simhub.git
 cd simhub
 docker build -t simhub .
 docker run -d --name simhub -p 3000:3000 -v simhub-data:/app/data --restart unless-stopped simhub
@@ -276,7 +276,7 @@ The quickest way to try it on your own machine. The only prerequisite is
 [Node.js](https://nodejs.org/) (the free LTS version).
 
 ```bash
-git clone https://github.com/authorTom/simhub.git
+git clone https://github.com/hecldev/simhub.git
 cd simhub
 npm install
 npm run seed     # loads a complete worked example scenario

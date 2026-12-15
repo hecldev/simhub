@@ -100,7 +100,7 @@ damaged data in place for investigation. Mounting the new volume at
 docker compose stop simhub
 docker run --rm -v simhub-restored:/app/data -v /srv/simhub-backups:/backups:ro \
   -v /srv/simhub/simhub_backup_key:/key:ro -e SIMHUB_BACKUP_KEY_FILE=/key \
-  ghcr.io/authortom/simhub:0.10 \
+  ghcr.io/hecldev/simhub:0.10 \
   node scripts/restore.js /backups/<file>.simhub-backup --to /app/data
 # then change the volume in compose.yaml from simhub-data to simhub-restored
 docker compose up -d
